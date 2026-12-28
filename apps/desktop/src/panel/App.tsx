@@ -19,9 +19,13 @@ import type {
   ServerEvent,
   Settings,
   Snapshot,
+  VoicePrepareResult,
+  VoiceSaveResult,
+  VoiceTestResult,
 } from '../shared/protocol';
 import { EMOTIONS, bubbleLanguageLabel, providerLabel } from '../shared/protocol';
 import { AvatarInspector } from './AvatarInspector';
+import { VoiceWizard } from './VoiceWizard';
 
 // ---------------------------------------------------------------------------
 // Small UI primitives
@@ -233,6 +237,14 @@ export function App() {
   const [personaTest, setPersonaTest] = useState<PersonaTestResult | null>(null);
   const [personaAction, setPersonaAction] = useState<PersonaAction | null>(null);
   const [avatarModels, setAvatarModels] = useState<AvatarModelsResult | null>(null);
+  const [voicePrep, setVoicePrep] = useState<VoicePrepareResult | null>(null);
+  const [voiceSample, setVoiceSample] = useState<VoiceTestResult | null>(null);
+  const [voiceSaveResult, setVoiceSaveResult] = useState<VoiceSaveResult | null>(null);
+  const resetVoiceWizard = useCallback(() => {
+    setVoicePrep(null);
+    setVoiceSample(null);
+    setVoiceSaveResult(null);
+  }, []);
   const personaCompanionRef = useRef<string>('');
   const personaDraftRef = useRef<PersonaDraft | null>(null);
   personaDraftRef.current = personaDraft;
@@ -434,6 +446,36 @@ export function App() {
         }
         case 'avatar.models.result': {
           setAvatarModels(payload as AvatarModelsResult);
+          break;
+        }
+        case 'voice.prepare.result': {
+          setVoicePrep(payload as VoicePrepareResult);
+          if (payload?.ok) {
+            pushToast(
+              `Kreator głosu: klip gotowy (${Number(payload.durationS ?? 0).toFixed(1)} s, transkrypt ${String(payload.transcript ?? '').length} znaków).`,
+              'ok',
+            );
+          } else {
+            pushToast(`Kreator głosu: ${payload?.detail ?? 'nie udało się przetworzyć klipu'}`, 'error');
+          }
+          break;
+        }
+        case 'voice.test.result': {
+          setVoiceSample(payload as VoiceTestResult);
+          if (payload?.ok) {
+            pushToast(`Próbka głosu gotowa (${payload.latencyMs ?? '?'} ms, ${Number(payload.audioSeconds ?? 0).toFixed(2)} s audio).`, 'ok');
+          } else {
+            pushToast(`Test głosu: ${payload?.detail ?? 'błąd syntezy'}`, 'error');
+          }
+          break;
+        }
+        case 'voice.save.result': {
+          setVoiceSaveResult(payload as VoiceSaveResult);
+          if (payload?.ok) {
+            pushToast(`Profil głosu zapisany: ${payload?.profile?.id ?? ''} (${payload?.profile?.engine ?? ''}).`, 'ok');
+          } else {
+            pushToast(`Zapis profilu głosu: ${payload?.detail ?? 'błąd'}`, 'error');
+          }
           break;
         }
         case 'persona.result': {
@@ -882,6 +924,10 @@ export function App() {
           onPersonaSave={requestPersonaSave}
           avatarModels={avatarModels}
           onAvatarModelsRefresh={requestAvatarModels}
+          voicePrep={voicePrep}
+          voiceSample={voiceSample}
+          voiceSaveResult={voiceSaveResult}
+          onVoiceWizardReset={resetVoiceWizard}
         />
       )}
 
@@ -1725,6 +1771,10 @@ function CompanionSettingsModal({
   onPersonaSave,
   avatarModels,
   onAvatarModelsRefresh,
+  voicePrep,
+  voiceSample,
+  voiceSaveResult,
+  onVoiceWizardReset,
 }: {
   companion: Companion;
   settings: Settings;
@@ -1753,6 +1803,10 @@ function CompanionSettingsModal({
   onPersonaSave: () => void;
   avatarModels: AvatarModelsResult | null;
   onAvatarModelsRefresh: () => void;
+  voicePrep: VoicePrepareResult | null;
+  voiceSample: VoiceTestResult | null;
+  voiceSaveResult: VoiceSaveResult | null;
+  onVoiceWizardReset: () => void;
 }) {
   const [confirm, setConfirm] = useState<string | null>(null);
   const [personaTestText, setPersonaTestText] = useState('Hej, co tam? Opowiedz mi coś krótko.');
@@ -1762,6 +1816,10 @@ function CompanionSettingsModal({
   useEffect(() => {
     if (tab === 'avatar' && !avatarModels) onAvatarModelsRefresh();
   }, [tab, avatarModels, onAvatarModelsRefresh]);
+  useEffect(() => {
+    // Zmiana postaci w obrębie otwartego modala czyści szkic kreatora głosu (draft należy do postaci).
+    onVoiceWizardReset();
+  }, [companion.id, onVoiceWizardReset]);
 
   const personaBusy = !!personaAction?.pending;
   const maxExamples = personaData?.limits?.maxExamples ?? 20;
@@ -2225,6 +2283,16 @@ function CompanionSettingsModal({
           <div className="info-box warn">
             <strong>Prywatność:</strong> klip referencyjny, model głosu i wygenerowane próbki zostają wyłącznie na tym komputerze. Klon prawdziwej seiyuu jest przeznaczony tylko do prywatnego użytku — bez publikacji i streamu.
           </div>
+          <VoiceWizard
+            companionId={companion.id}
+            companionName={companion.name}
+            currentVoice={{ profile: companion.voice.profile, engine: companion.voice.engine, mode: companion.voice.mode }}
+            send={send}
+            prepare={voicePrep}
+            test={voiceSample}
+            save={voiceSaveResult}
+            onReset={onVoiceWizardReset}
+          />
         </>
       )}
 

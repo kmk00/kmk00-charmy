@@ -1879,6 +1879,144 @@ async function runAvatarScenario(client: AutoCoreClient, dir: string): Promise<v
   await sleep(400);
 }
 
+async function runVoiceScenario(client: AutoCoreClient, dir: string): Promise<void> {
+  log('[auto] scenario: voice');
+  if (!panelWin) return;
+  const js = async (code: string): Promise<any> => {
+    try {
+      return await panelWin!.webContents.executeJavaScript(code, true);
+    } catch (err) {
+      log('[auto] voice js error:', String(err), '||', code.replace(/\s+/g, ' ').slice(0, 120));
+      throw err;
+    }
+  };
+  const q = (sel: string): string =>
+    `(() => { const el = document.querySelector(${JSON.stringify(sel)}); return el ? el.innerText : ''; })()`;
+  const waitText = async (sel: string, needles: string[], timeoutMs: number, label: string): Promise<string> => {
+    const deadline = Date.now() + timeoutMs;
+    let text = '';
+    while (Date.now() < deadline) {
+      text = String(await js(q(sel)));
+      if (needles.some((n) => text.includes(n))) return text;
+      await sleep(300);
+    }
+    log(`[auto] voice timeout waiting for ${label}: ${text.slice(0, 160)}`);
+    return text;
+  };
+  const scrollTo = async (sel: string, block: ScrollLogicalPosition = 'start'): Promise<void> => {
+    await js(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (el) el.scrollIntoView({ block: ${JSON.stringify(block)} }); })()`);
+    await sleep(450);
+  };
+
+  panelWin.webContents.send('charmy:automation', { action: 'ui.companion', companionId: 'kana', tab: 'voice' });
+  await sleep(1000);
+  // góra zakładki Głos (silnik/tryb/test TTS) — kreator jest poniżej
+  await js(`(() => { const m = document.querySelector('.modal-body'); if (m) m.scrollTop = 0; })()`);
+  await sleep(300);
+  await captureWindow(panelWin, dir, 'voice-1-tab.png');
+  const tabText = String(await js(`(() => { const m = document.querySelector('.modal-body'); return m ? m.innerText : ''; })()`));
+
+  // Krok 1: wgraj prawdziwy klip (placeholder ref_ja.wav, 8.3 s japońskiej mowy) przez <input type=file>
+  await scrollTo('[data-voice="root"]');
+  const clipPath = process.env.CHARMY_VOICE_CLIP || path.join(ROOT, 'data', 'voices', 'placeholder', 'ref_ja.wav');
+  const clipB64 = fs.readFileSync(clipPath).toString('base64');
+  const clipName = path.basename(clipPath);
+  const injected = await js(`(() => {
+    const input = document.querySelector('[data-voice="file"]');
+    if (!input) return 'no-input';
+    const bin = atob(${JSON.stringify(clipB64)});
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const file = new File([bytes], ${JSON.stringify(clipName)}, { type: 'audio/wav' });
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    return 'injected:' + bytes.length;
+  })()`);
+  log(`[auto] voice clip ${injected} (${clipName})`);
+  const status1 = await waitText('[data-voice="status"]', ['Klip gotowy', 'Błąd'], 120000, 'prepare');
+  await sleep(600);
+  await scrollTo('[data-voice="warnings"]', 'end').catch(() => undefined);
+  await js(`(() => { const el = document.querySelector('[data-voice="root"]'); if (el) el.scrollIntoView({ block: 'start' }); })()`);
+  await sleep(400);
+  await captureWindow(panelWin, dir, 'voice-2-prepared.png');
+  const prepared = await js(`(() => ({
+    status: (document.querySelector('[data-voice="status"]') || {}).innerText || '',
+    chips: Array.from(document.querySelectorAll('[data-voice="root"] .pack-chip')).map((el) => el.textContent),
+    transcript: (document.querySelector('[data-voice="transcript"]') || {}).value || '',
+    warnings: Array.from(document.querySelectorAll('[data-voice="warnings"] li')).map((el) => el.textContent),
+    hasClipAudio: !!document.querySelector('[data-voice="clip-audio"]'),
+    saveDisabledBefore: !!document.querySelector('[data-voice="save"]')?.disabled,
+  }))()`);
+  await captureWindow(panelWin, dir, 'voice-3-transcript.png');
+
+  // Krok 3: synteza próbki prawdziwym workerem Qwen3-TTS (pierwsza synteza ładuje model)
+  await scrollTo('[data-voice="test"]', 'center');
+  const clickedTest = await js(`(() => { const b = document.querySelector('[data-voice="test"]'); if (b && !b.disabled) { b.click(); return true; } return false; })()`);
+  log(`[auto] voice click test: ${clickedTest}`);
+  const testStatus = await waitText('[data-voice="test-status"]', ['OK ·', 'Błąd syntezy'], 240000, 'test');
+  await sleep(800);
+  await js(`(() => { const b = document.querySelector('[data-voice="test"]'); if (b) b.scrollIntoView({ block: 'center' }); })()`);
+  await sleep(400);
+  await captureWindow(panelWin, dir, 'voice-4-tested.png');
+  const testInfo = await js(`(() => ({
+    status: (document.querySelector('[data-voice="test-status"]') || {}).innerText || '',
+    hasTestAudio: !!document.querySelector('[data-voice="test-audio"]'),
+    audioSrcBytes: ((document.querySelector('[data-voice="test-audio"]') || {}).src || '').length,
+  }))()`);
+
+  // Krok 4: zapis profilu i ustawienie dla postaci
+  await scrollTo('[data-voice="save"]', 'center');
+  const clickedSave = await js(`(() => { const b = document.querySelector('[data-voice="save"]'); if (b && !b.disabled) { b.click(); return true; } return false; })()`);
+  log(`[auto] voice click save: ${clickedSave}`);
+  const saveStatus = await waitText('[data-voice="save-status"]', ['Zapisano profil', 'Błąd zapisu'], 20000, 'save');
+  await sleep(900);
+  await js(`(() => { const el = document.querySelector('[data-voice="root"]'); const last = el ? el.lastElementChild : null; if (last) last.scrollIntoView({ block: 'end' }); })()`);
+  await sleep(400);
+  await captureWindow(panelWin, dir, 'voice-5-saved.png');
+  const savedUi = await js(`(() => ({
+    status: (document.querySelector('[data-voice="save-status"]') || {}).innerText || '',
+    currentChips: Array.from(document.querySelectorAll('[data-voice="root"] .info-box .pack-chip')).map((el) => el.textContent),
+  }))()`);
+
+  // Weryfikacja plików i snapshotu
+  const voiceDir = path.join(DATA_DIR, 'voices', 'kana-voice');
+  const files = fs.existsSync(voiceDir) ? fs.readdirSync(voiceDir).sort() : [];
+  let profile: any = null;
+  try {
+    profile = JSON.parse(fs.readFileSync(path.join(voiceDir, 'profile.json'), 'utf-8'));
+  } catch {
+    profile = null;
+  }
+  const kana = (client.snapshot?.companions || []).find((c: any) => c.id === 'kana');
+  const summary = {
+    tabHasWizard: tabText.includes('Kreator głosu (M3-04)'),
+    injected,
+    prepared: { status: prepared.status, chips: prepared.chips, transcript: prepared.transcript, warnings: prepared.warnings, hasClipAudio: prepared.hasClipAudio },
+    prepareOk: status1.includes('Klip gotowy'),
+    transcriptChars: String(prepared.transcript || '').length,
+    clickedTest,
+    testStatus,
+    testOk: testStatus.includes('OK ·'),
+    testInfo,
+    clickedSave,
+    saveStatus,
+    saveOk: saveStatus.includes('Zapisano profil'),
+    savedUi,
+    files,
+    profile: profile
+      ? { id: profile.id, name: profile.name, engine: profile.engine, language: profile.language, durationS: profile.durationS, transcript: profile.transcript, sampleRate: profile.sampleRate, rmsDb: profile.rmsDb }
+      : null,
+    snapshotVoice: kana ? { mode: kana.voice.mode, profile: kana.voice.profile, engine: kana.voice.engine, refAudio: kana.voice.refAudio, refText: kana.voice.refText } : null,
+  };
+  log('[auto] voice summary:', JSON.stringify({ ...summary, prepared: { ...summary.prepared, transcript: `${summary.transcriptChars} chars` } }));
+  fs.writeFileSync(path.join(dir, 'voice_summary.json'), JSON.stringify(summary, null, 2));
+  fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify(client.events.map((ev) => ({ type: ev.type, payload: ev.payload })), null, 2));
+  panelWin.webContents.send('charmy:automation', { action: 'ui.close' });
+  await sleep(400);
+}
+
 async function runAutomation(): Promise<void> {
   const dir = process.env.CHARMY_SHOT_DIR;
   if (!dir) return;
@@ -1940,6 +2078,10 @@ async function runAutomation(): Promise<void> {
     }
     if (scenario === 'avatar') {
       await runAvatarScenario(client, dir);
+      return;
+    }
+    if (scenario === 'voice') {
+      await runVoiceScenario(client, dir);
       return;
     }
 

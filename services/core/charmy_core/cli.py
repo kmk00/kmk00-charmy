@@ -53,6 +53,8 @@ def run(argv: list[str] | None = None) -> int:
         log_level="info",
         access_log=False,
         lifespan="on",
+        # Kreator głosu (M3-04) wysyła klip audio jako base64 (limit 15 MB → ~20 MB base64).
+        ws_max_size=32 * 1024 * 1024,
     )
     server = uvicorn.Server(uv_config)
     print(f"charmy-core: listening on http://127.0.0.1:{actual_port} (runtime: {runtime_path})", file=sys.stderr)

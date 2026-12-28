@@ -38,8 +38,9 @@ from .packs import Pack, load_packs
 from .parser import Line, LineStreamParser, normalize_line_dict, parse_json_loose
 from .prompts import build_chat_messages, build_extraction_messages, current_time_context
 from .settings import EffectiveSettings, SettingsError, SettingsManager
-from .tts import TTSError, TTSManager
+from .tts import TTSError, TTSManager, parse_wav_pcm
 from .util import append_jsonl, utc_now_iso
+from .voice_wizard import VoiceWizardError, get_draft, prepare_clip, save_voice_profile, validate_transcript
 
 DEFAULT_TTS_TEST_TEXT = "こんにちは、ちゃんと聞こえてる？"
 _CHAT_MAX_TOKENS = 420
@@ -867,6 +868,9 @@ class Orchestrator:
             "persona.test": self.handle_persona_test,
             "persona.save": self.handle_persona_save,
             "avatar.models": self.handle_avatar_models,
+            "voice.prepare": self.handle_voice_prepare,
+            "voice.test": self.handle_voice_test,
+            "voice.save": self.handle_voice_save,
             "context.update": self.handle_context_update,
             "autonomy.dnd": self.handle_autonomy_dnd,
             "autonomy.mute": self.handle_autonomy_mute,
@@ -1755,6 +1759,230 @@ class Orchestrator:
             )
             return
         await self.hub.send_to(client, "avatar.models.result", result)
+
+    # ---------------------------------------------------- voice wizard (M3-04)
+    DEFAULT_VOICE_TEST_TEXT = "こんにちは、ちゃんと聞こえてる？"
+
+    async def handle_voice_prepare(self, client: Client, payload: dict[str, Any]) -> None:
+        raw = payload.get("audioBase64")
+        if not isinstance(raw, str) or not raw.strip():
+            await self.hub.send_to(
+                client,
+                "voice.prepare.result",
+                {"ok": False, "kind": "voice_prepare", "detail": "Brak pliku audio (pole 'audioBase64').", "code": "voice_empty"},
+            )
+            return
+        try:
+            audio = base64.b64decode(raw, validate=True)
+        except Exception:
+            await self.hub.send_to(
+                client,
+                "voice.prepare.result",
+                {"ok": False, "kind": "voice_prepare", "detail": "Plik audio nie jest poprawnym base64.", "code": "voice_invalid"},
+            )
+            return
+        filename = payload.get("fileName") if isinstance(payload.get("fileName"), str) else "clip"
+        try:
+            result = await asyncio.to_thread(prepare_clip, self.config, audio, filename=filename)
+        except VoiceWizardError as exc:
+            await self.hub.send_to(
+                client,
+                "voice.prepare.result",
+                {"ok": False, "kind": "voice_prepare", "detail": str(exc), "code": exc.code, "hint": exc.hint},
+            )
+            return
+        except Exception as exc:  # pragma: no cover - defensywnie
+            self.logger.warning("voice.prepare nieudany: %s", exc.__class__.__name__)
+            await self.hub.send_to(
+                client,
+                "voice.prepare.result",
+                {"ok": False, "kind": "voice_prepare", "detail": "Nie udało się przetworzyć klipu audio."},
+            )
+            return
+        transcript = ""
+        detected_lang = ""
+        asr_error: str | None = None
+        lang_pref = payload.get("language") if payload.get("language") in {"auto", "ja", "pl", "en"} else "auto"
+        try:
+            draft_wav = (self.config.data_dir / "voice-drafts" / result["draftId"] / "ref.wav").read_bytes()
+            transcript, detected_lang = await self.asr.transcribe(draft_wav, lang_pref)
+        except ASRError as exc:
+            asr_error = exc.message
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # pragma: no cover - defensywnie
+            self.logger.warning("ASR w kreatorze głosu nieudany: %s", exc.__class__.__name__)
+            asr_error = "Nie udało się rozpoznać mowy."
+        if asr_error:
+            result["warnings"] = list(result.get("warnings") or []) + [
+                "Nie udało się automatycznie rozpoznać mowy — wpisz transkrypt ręcznie."
+            ]
+        result.update({"transcript": transcript.strip(), "transcriptLang": detected_lang, "asrError": asr_error})
+        self.logger.info(
+            "Kreator głosu: szkic %s (%.1f s, RMS %.1f dBFS, transkrypt %d znaków, ASR: %s)",
+            result["draftId"],
+            result["durationS"],
+            result["rmsDb"],
+            len(result["transcript"]),
+            asr_error or "ok",
+        )
+        await self.hub.send_to(client, "voice.prepare.result", result)
+
+    async def handle_voice_test(self, client: Client, payload: dict[str, Any]) -> None:
+        cid, err = self._resolve_companion_id(payload)
+        if err is not None:
+            await self.hub.send_to(
+                client, "voice.test.result", {"ok": False, "kind": "voice_test", "detail": err[1], "code": err[0]}
+            )
+            return
+        assert cid is not None
+        pack = self.packs[cid]
+        draft_id = payload.get("draftId")
+        try:
+            draft = get_draft(self.config, draft_id)
+            raw_transcript = payload.get("transcript")
+            if not isinstance(raw_transcript, str) or not raw_transcript.strip():
+                raw_transcript = draft["meta"].get("transcript") if isinstance(draft["meta"].get("transcript"), str) else ""
+            transcript = validate_transcript(raw_transcript)
+        except VoiceWizardError as exc:
+            await self.hub.send_to(
+                client,
+                "voice.test.result",
+                {"ok": False, "kind": "voice_test", "detail": str(exc), "code": exc.code},
+            )
+            return
+        eff = self.settings.effective(pack)
+        raw_engine = payload.get("engine")
+        engine = raw_engine.strip().lower() if isinstance(raw_engine, str) and raw_engine.strip() else str(eff.voice.get("engine") or "qwen3-tts")
+        if engine not in {"qwen3-tts", "voxcpm2"}:
+            await self.hub.send_to(
+                client,
+                "voice.test.result",
+                {"ok": False, "kind": "voice_test", "detail": f"Nieznany silnik głosu: {engine!r}.", "code": "voice_invalid_engine"},
+            )
+            return
+        raw_text = payload.get("text")
+        text = (raw_text.strip() if isinstance(raw_text, str) and raw_text.strip() else self.DEFAULT_VOICE_TEST_TEXT)[:200]
+        voice = {
+            **eff.voice,
+            "profile": f"draft-{draft['draftId']}",
+            "engine": engine,
+            "mode": "clone",
+            "refAudio": str(draft["wavPath"]),
+            "refText": transcript,
+        }
+        t0 = time.perf_counter()
+        error_result: dict[str, Any] | None = None
+        wav: bytes | None = None
+        try:
+            wav = await self.tts.synthesize(text, voice)
+        except TTSError as exc:
+            error_result = {
+                "ok": False,
+                "kind": "voice_test",
+                "detail": exc.message,
+                "hint": exc.hint,
+                "code": exc.reason,
+            }
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # pragma: no cover - defensywnie
+            self.logger.warning("voice.test nieudany: %s", exc.__class__.__name__)
+            error_result = {"ok": False, "kind": "voice_test", "detail": "Nie udało się zsyntetyzować próbki głosu."}
+        if error_result is not None:
+            await self.hub.send_to(client, "voice.test.result", error_result)
+            return
+        latency = int((time.perf_counter() - t0) * 1000)
+        sample_rate, channels, pcm = parse_wav_pcm(wav or b"")
+        audio_seconds = len(pcm) / float(sample_rate * channels * 2) if sample_rate else 0.0
+        self.logger.info(
+            "Kreator głosu: test syntezy %s (%s) — %d ms, %.2f s audio", draft["draftId"], engine, latency, audio_seconds
+        )
+        await self.hub.send_to(
+            client,
+            "voice.test.result",
+            {
+                "ok": True,
+                "kind": "voice_test",
+                "companionId": cid,
+                "draftId": draft["draftId"],
+                "engine": engine,
+                "text": text,
+                "latencyMs": latency,
+                "sampleRate": sample_rate,
+                "audioSeconds": round(audio_seconds, 2),
+                "sizeBytes": len(wav or b""),
+                "wavBase64": base64.b64encode(wav or b"").decode("ascii"),
+            },
+        )
+
+    async def handle_voice_save(self, client: Client, payload: dict[str, Any]) -> None:
+        cid, err = self._resolve_companion_id(payload)
+        if err is not None:
+            await self.hub.send_to(
+                client, "voice.save.result", {"ok": False, "kind": "voice_save", "detail": err[1], "code": err[0]}
+            )
+            return
+        assert cid is not None
+        pack = self.packs[cid]
+        try:
+            saved = save_voice_profile(self.config, cid, payload)
+        except VoiceWizardError as exc:
+            await self.hub.send_to(
+                client,
+                "voice.save.result",
+                {"ok": False, "kind": "voice_save", "companionId": cid, "detail": str(exc), "code": exc.code},
+            )
+            return
+        except Exception as exc:  # pragma: no cover - defensywnie
+            self.logger.warning("voice.save nieudany: %s", exc.__class__.__name__)
+            await self.hub.send_to(
+                client,
+                "voice.save.result",
+                {"ok": False, "kind": "voice_save", "companionId": cid, "detail": "Nie udało się zapisać profilu głosu."},
+            )
+            return
+        eff = self.settings.effective(pack)
+        applied = False
+        warnings = list(saved.pop("warnings", []) or [])
+        try:
+            self.settings.update_companion(
+                cid,
+                {
+                    "voice": {
+                        "profile": saved["id"],
+                        "engine": saved["engine"],
+                        "mode": "clone",
+                        "placeholderVoice": eff.voice.get("placeholderVoice") or "Ono_Anna",
+                        "refAudio": saved["refAudio"],
+                        "refText": saved["refText"],
+                    }
+                },
+            )
+            applied = True
+        except SettingsError as exc:  # pragma: no cover - defensywnie
+            warnings.append(f"Profil zapisany, ale nie udało się zastosować ustawień: {exc}")
+        self.logger.info(
+            "Zapisano profil głosu %s dla %s (silnik %s, %.1f s, zastosowany: %s)",
+            saved["id"],
+            cid,
+            saved["engine"],
+            float(saved.get("durationS") or 0.0),
+            applied,
+        )
+        await self.hub.broadcast("snapshot", self.build_snapshot())
+        await self.hub.send_to(
+            client,
+            "voice.save.result",
+            {
+                "ok": True,
+                "kind": "voice_save",
+                "companionId": cid,
+                "profile": saved["profile"],
+                "applied": applied,
+                "warnings": warnings,
+            },
+        )
 
     # ----------------------------------------------------- context / autonomy
     async def handle_context_update(self, client: Client, payload: dict[str, Any]) -> None:

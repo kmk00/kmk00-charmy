@@ -240,6 +240,79 @@ export interface AvatarModelInfo {
   motionsCount: number;
 }
 
+// --- Kreator głosu (M3-04) ---
+
+export interface VoicePrepareResult {
+  ok: boolean;
+  kind?: string;
+  detail?: string;
+  code?: string;
+  hint?: string;
+  draftId?: string;
+  sourceName?: string;
+  durationS?: number;
+  originalDurationS?: number | null;
+  trimmedS?: number;
+  sampleRate?: number;
+  channels?: number;
+  rmsDb?: number;
+  peakDb?: number;
+  sizeBytes?: number;
+  warnings?: string[];
+  refWavBase64?: string;
+  transcript?: string;
+  transcriptLang?: string;
+  asrError?: string | null;
+}
+
+export interface VoiceTestResult {
+  ok: boolean;
+  kind?: string;
+  detail?: string;
+  hint?: string;
+  code?: string;
+  companionId?: string;
+  draftId?: string;
+  engine?: string;
+  text?: string;
+  latencyMs?: number;
+  sampleRate?: number;
+  audioSeconds?: number;
+  sizeBytes?: number;
+  wavBase64?: string;
+}
+
+export interface VoiceProfileInfo {
+  schema?: number;
+  id: string;
+  name?: string;
+  engine: string;
+  language?: string;
+  durationS?: number | null;
+  sampleRate?: number;
+  rmsDb?: number | null;
+  transcript?: string;
+  sourceName?: string | null;
+  createdAt?: string;
+  appVersion?: string;
+  refAudio?: string;
+  refAudioPath?: string;
+  refText?: string;
+  backup?: string | null;
+  files?: string[];
+}
+
+export interface VoiceSaveResult {
+  ok: boolean;
+  kind?: string;
+  detail?: string;
+  code?: string;
+  companionId?: string;
+  profile?: VoiceProfileInfo;
+  applied?: boolean;
+  warnings?: string[];
+}
+
 export interface PersonaExampleLine {
   ja: string;
   gloss: string;

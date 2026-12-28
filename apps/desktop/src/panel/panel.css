@@ -2040,3 +2040,116 @@ textarea {
   line-height: 1.5;
   color: #cdc8e8;
 }
+
+/* --- Kreator głosu (M3-04) --- */
+.voice-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+.voice-step {
+  border: 1px solid var(--border, #2a2f3a);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.voice-step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.voice-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e85d8a;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  flex: none;
+}
+.voice-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.voice-upload-label {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+.voice-upload-label input[type='file'] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+}
+.voice-status {
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+.voice-status.pending {
+  background: rgba(232, 93, 138, 0.12);
+  border-color: rgba(232, 93, 138, 0.35);
+}
+.voice-status.ok {
+  background: rgba(62, 190, 120, 0.12);
+  border-color: rgba(62, 190, 120, 0.35);
+}
+.voice-warnings {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: #f0b35a;
+}
+.voice-audio {
+  width: 100%;
+  height: 34px;
+}
+.voice-transcript {
+  width: 100%;
+  min-height: 68px;
+  resize: vertical;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #2a2f3a);
+  background: rgba(0, 0, 0, 0.25);
+  color: inherit;
+}
+.voice-counter {
+  font-size: 11px;
+  opacity: 0.65;
+  text-align: right;
+}
+.voice-inline-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 180px;
+}
+.voice-inline-field.grow {
+  flex: 1;
+}
+.voice-inline-field .field-label {
+  font-size: 11px;
+  opacity: 0.75;
+}
+.voice-error {
+  color: #ff7b86;
+}
