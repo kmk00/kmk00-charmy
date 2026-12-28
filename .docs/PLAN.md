@@ -3,8 +3,8 @@
 | Pole | Wartość |
 |---|---|
 | Status projektu | **M1 — pionowy wycinek działa**: M1.1 ✅ · M1.2 🟡 · M1.3 🟡 (M0 ✅) |
-| Ostatnia aktualizacja | 2026-12-28 (Sesja 8) |
-| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2, refy emocji, aizuchi); M3: inspektor mapowań awatara (M3-03), kreator głosu (M3-04), pakowanie AppImage/autostart (M3-06); M2: character bible/native review (M2-01), stany postaci (M2-04), pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika) |
+| Ostatnia aktualizacja | 2026-12-28 (Sesja 9) |
+| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2, refy emocji, aizuchi); M3: kreator głosu (M3-04), pakowanie AppImage/autostart (M3-06), diagnostyka/onboarding; M2: character bible/native review (M2-01), stany postaci (M2-04), pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika) |
 | Dokumenty powiązane | [`PROJECT.md`](PROJECT.md) · [`CHECKLIST.md`](CHECKLIST.md) · [`PROGRESS.md`](PROGRESS.md) · [`screenshots/`](screenshots/README.md) |
 
 ## Jak czytamy i aktualizujemy ten plan
@@ -26,7 +26,15 @@
 | **M1.3** | VRM, przełączanie LLM, reakcje, autonomia | 🟡 | VRM 3D + przełączanie działają; OpenCode Go ↔ Ollama w UI + lista modeli live z `/v1/models` (test czatu z kluczem do wykonania); reakcje na poke/pat/drag i autonomia zweryfikowane automatyzacją na żywo (zrzuty w galerii) |
 | **M1** | Cienki plaster wszystkiego | 🟡 | Automatyczny E2E tekst→głos→dymek→pamięć→VRM przechodzi; streaming VoxCPM2 wpięty; **NFR-01 spełniony** (ciepły E2E 1,23–1,41 s z `deepseek-v4.1-flash`, 0,68–1,00 s z `-fast`); autonomia `active_app`/`idle` potwierdzona na żywo; zostają tylko testy ręczne użytkownika (mikrofon, tray/DND) |
 | **M2** | Naturalność | 🟡 | Sędzia strict-v2 + pełny eval 50 scenariuszy (M2-03 ✅), **20 przykładów few-shot + reguła różnorodnych otwarć (M2-02 ✅)**, refy emocji po `emotion`, bank aizuchi + natychmiastowe odtwarzanie (M2-06 ✅); zostają: character bible/native review, stany, pamięć v2, autonomia v2, docelowy awatar |
-| **M3** | Paczki i wygoda | 🟡 | Import/eksport paczek (M3-01 ✅), **edytor persony w panelu z podglądem i testem promptu (M3-02 ✅)**, diagnostyka + logi/backupy pamięci (M3-07/08 ✅), drugi silnik TTS (M3-05 ✅), CHANGELOG + FAQ + SETUP (M3-09 ✅); zostają: inspektor mapowań, kreator głosu, AppImage/autostart |
+| **M3** | Paczki i wygoda | 🟡 | Import/eksport paczek (M3-01 ✅), edytor persony (M3-02 ✅), **inspektor mapowań awatara z podglądem na żywo (M3-03 ✅)**, diagnostyka + logi/backupy pamięci (M3-07/08 ✅), drugi silnik TTS (M3-05 ✅), CHANGELOG + FAQ + SETUP (M3-09 ✅); zostają: kreator głosu, pakowanie AppImage/autostart |
+
+### Stan po Sesji 9 (2026-12-28)
+
+- **Inspektor mapowań awatara (M3-03, ADR-036):** `avatar-mappings.json` jako jedno źródło prawdy dla `live2d.ts`/`vrm.ts`, panelu (`AvatarInspector.tsx`) i Core (`avatar_inspector.py` → WS `avatar.models`); `Stage.getDebugInfo()` (Live2D: 42 parametry Cubism + aktywne cele; VRM: 15 ekspresji/visemów + wagi). Tab „Awatar” w panelu: podgląd na żywo Live2D i VRM, 11 emocji + suwak intensywności + 8 ruchów, tabele mapowań, parametry live, pliki modelu. Testy: 4 w `test_avatar_inspector.py`; na żywo scenariusz `avatar` (statusy „Podgląd gotowy (żywy)”, wartości celów zgodne z wzorami).
+- **M2-02 iteracja 2 (ADR-037):** przeredagowane skopiowane linie (kana #18 → blackout, #1, shiori #19), mniej `はあ？` w przykładach, stopka anty-kopiowania w prompcie. Deterministyczny eval bez sędziego (`report_20261228-192542.md`, 62/80 wywołań, 0 błędów): few-shot copy **0** (było 2), boundary 0/12, 100% JSON, avg 2,45 linii; repeat flags 5 (szum pojedynczej próbki; wcześniej 6/3/1).
+- **Testy:** `./scripts/check.sh` → `142 passed, 1 skipped` (core), `tsc --noEmit` OK, build OK (lazy chunki live2d/vrm w panelu).
+- **Zrzuty ekranu:** `M3-13`…`M3-16` (inspektor awatara: Live2D, aktywna emocja, mapowania, VRM) — subagent `docs-screenshots`.
+- **Nadal otwarte:** testy ręczne użytkownika (mikrofon/PTT, tray/DND), klip referencyjny + odsłuch, M3-04/06 (+ onboarding), M2-01/04/07/08/10.
 
 ### Stan po Sesji 8 (2026-12-28)
 

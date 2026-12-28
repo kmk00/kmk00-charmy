@@ -24,6 +24,38 @@ Chronologiczny zapis pracy nad projektem. Każdy wpis: data, zrobione, decyzje, 
 
 ---
 
+## 2026-12-28 — Sesja 9: inspektor mapowań awatara z podglądem na żywo (M3-03) i druga iteracja anty-kopiowania przykładów (M2-02)
+
+**Zrobione:**
+- **M3-03 — inspektor mapowań awatara (ADR-036):**
+  - `apps/desktop/src/shared/avatar-mappings.json` (schema 1) = jedno źródło prawdy: dla `live2d/haru` i `vrm/vrm-sample` pełne mapowania 11 emocji (parametry Cubism / wagi ekspresji VRM), 8 ruchów (czas, opis, wzór), lip sync (`vowelForm` / `visemes`+`vowelToPreset`), look-at, strefy dotyku (`head`/`cheek`/`body`), wzory i notatki; `avatarMappings.ts` — typowany dostęp.
+  - `live2d.ts` i `vrm.ts` czytają mapowania z JSON (refaktor bez zmiany zachowania: `MOODS`/`NEUTRAL`/`VOWEL_FORM`/`EMOTION_WEIGHTS`/`EXPR_KEYS`/`VISEMES`/czasy ruchów). `Stage.getDebugInfo()` (`types.ts`, obie sceny): Live2D → realne identyfikatory parametrów Cubism + aktywne wartości docelowe; VRM → nazwy ekspresji/visemów + wagi.
+  - Core `services/core/charmy_core/avatar_inspector.py` + WS `avatar.models` → `avatar.models.result`: katalog z plikami modeli/rozmiarami, `available`, `errors[]` (brak pliku, brak emocji/ruchu/strefy, zły lipSync), `avatar_catalog_invalid` przy braku/uszkodzonym katalogu. Testy `services/core/tests/test_avatar_inspector.py` (4): kompletność prawdziwego katalogu, walidacja błędów, WS ok, WS brak katalogu.
+  - Panel: nowy tab **„Awatar”** w ustawieniach postaci (`AvatarInspector.tsx`) — podgląd na żywo (dynamiczny import tych samych klas scen; `key` na canvasie → świeży kontekst WebGL przy zmianie modelu), 11 przycisków emocji + suwak intensywności + 8 przycisków ruchów + Reset, odczyt „Aktywne mapowanie” z wartościami docelowymi, tabele emocji/ruchów/lip sync/look-at/stref dotyku, lista realnych parametrów modelu (live), pliki modelu i notatki; `index.html` panelu ładuje `./vendor/live2dcubismcore.min.js` + `'unsafe-eval'` (jak overlay); prototyp typów w `protocol.ts`, style w `panel.css`.
+  - **Na żywo (Electron, scenariusz `avatar`, izolowany data/packs dir):** Live2D Kana — `Podgląd gotowy (żywy)`, 42 parametry Cubism (28 chipsów + „Pokaż wszystkie”), klik `teasing` → `[data-avatar-target]`: `BrowLY=0.15, BrowRY=0.03, BrowLAngle=0.24, BrowRAngle=-0.06, EyeLSmile=0.39, EyeRSmile=0.54, MouthForm=0.4, Cheek=0.2, …`, ruch `nod`, tabele 11 emocji / 8 ruchów / 3 stref; VRM Shiori — `Podgląd gotowy (żywy)`, 15 ekspresji/visemów, `neutral → relaxed=0.034`, klik `happy` → `happy=0.578, relaxed=0.082` (zgodne ze wzorem `(0.2+0.8·0.6)·0.85`). Naprawiono błąd „Cannot read properties of null (reading 'precision')” przy przejściu Live2D→VRM przez wymuszenie nowego elementu `<canvas>` (`key`).
+- **M2-02 — iteracja 2 (ADR-037):** przeredagowano skopiowane linie: kana #18 meta_ai → nowa sytuacja „blackout w bloku” (`停電？ また？`), kana #1 druga linia (`で、今日はどうしたのよ。用があるから来たんでしょ。`), shiori #19 druga linia (`お茶でも淹れて、いつものようにお喋りしましょう。`); jeden z dwóch otwieraczy `はあ？` w przykładach Kany → `プレゼンの練習？`; w `prompts.py` stopka sekcji few-shot: „STYLE REFERENCES ONLY: never reuse their sentences, phrases or situational answers verbatim…”. `test_packs` 11 passed, `test_prompts` OK, `--dry-run` OK (20/20 przykładów).
+  - **Deterministyczny eval 50 scenariuszy bez sędziego (`report_20261228-192542.md`, 62/80 wywołań, 0 błędów, ~2 min):** `deepseek-v4.1-flash` — 100% JSON/strict/JA/gloss, 0 assistant-speak, avg 2,45 linii, **few-shot copy 0** (było 2), boundary heuristic 0/12 (było 1/12), avg 2127 ms, 527k tokenów; repeat flags 5 (między przebiegami 6 → 3 → 1 → 5 — pojedyncza próbka ma duży szum; „はあ？ 何言ってんのよ…” nadal w kana-11/15/24/25). Char/nat nie liczone w tym przebiegu (brak sędziego); ostatnie oceny sędziego: 4,16/4,16 (Sesja 8).
+- **Dokumentacja:** `CONTRACT.md` v0.8 (§5.8 inspektor awatarów + `avatar.models`), ADR-036/037, PLAN (M3-03 ✅), CHECKLIST (M3-03 ✅, M2-02 iteracja 2), PROGRESS, RESEARCH §8.18, README, `.docs/README.md`.
+- **Testy:** `./scripts/check.sh` → **`142 passed, 1 skipped`** (core: +4 testy avatar_inspector), `tsc --noEmit` OK, build OK; Vite wygenerował lazy chunki `live2d` (620 kB) i `vrm` (782 kB) dla podglądu w panelu.
+
+**Wnioski / problemy:**
+- JSON mapowań jest teraz realnym single source of truth — inspektor pokazuje to, czego faktycznie używa renderer (te same stałe), a `getDebugInfo()` pokazuje żywe parametry modelu (Live2D 42, VRM 15). Nowy awatar wymaga wpisu w JSON + pliku w `public/avatars/` (przyszły kreator M3 może to wspomóc).
+- Podgląd VRM w panelu wymaga świeżego canvasa przy zmianie modelu (PIXI/three nie mogą współdzielić jednego canvasa) — obsłużone przez `key={...}`.
+- Kopiowanie przykładów udało się wyeliminować (0), ale różnorodność otwarć jest niestabilna między próbkami; potrzebny większy sampling lub mocniejsza zmiana persony głosowej (M2-01).
+
+**Screenshoty (subagent `docs-screenshots`):**
+- `M3-13-panel-avatar-live2d.png` — tab „Awatar” Kany: karta informacyjna (Live2D · haru, 19 plików · 3.0 MB, pliki modelu OK), podgląd na żywo (Haru), tabela „Emocje → mapowanie (parametry Cubism)”.
+- `M3-14-panel-avatar-live2d-active.png` — po kliknięciu „przekomarzanie” (teasing): aktywny wiersz w tabeli i podświetlony chip emocji.
+- `M3-15-panel-avatar-mappings.png` — przewinięte tabele mapowań + panel podglądu z aktywnym teasing (suwak intensywności 0.60, przyciski ruchów).
+- `M3-16-panel-avatar-vrm.png` — Kurose Shiori (VRM 3D · vrm-sample): podgląd na żywo VRM, tabela „Emocje → mapowanie (wagi ekspresji)” (11 emocji), wzór wag.
+
+**Następny krok:**
+- M3: kreator głosu (M3-04), pakowanie AppImage/autostart (M3-06), onboarding/diagnostyka UI.
+- M2: character bible/native review (M2-01), stany postaci (M2-04), pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika); opcjonalnie pełny eval z sędzią po iteracji 2.
+- Testy ręczne użytkownika: fizyczny mikrofon (PTT), tray/DND, odsłuch (klip referencyjny, refy emocji, aizuchi).
+
+---
+
 ## 2026-12-28 — Sesja 8: edytor persony w panelu (M3-02), 20 przykładów few-shot + reguła otwarć (M2-02) i ponowny eval 50 scenariuszy
 
 **Zrobione:**

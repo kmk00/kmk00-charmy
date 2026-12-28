@@ -38,6 +38,8 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 | ADR-033 | Import/eksport paczek (M3-01): ZIP + manifest z SHA-256, whitelist plików, blokada prywatnych głosów (strip przy eksporcie, odrzucenie przy imporcie), podgląd + atomowa instalacja z potwierdzeniem nadpisania, tab „Paczki” | Zaakceptowana | 2026-12-28 |
 | ADR-034 | Edytor persony (M3-02): `persona.get/preview/test/save`, walidacja z limitami promptu, podgląd offline + test na providerze bez zapisu, zapis do paczki z backupem `data/backups/packs` i rollbackiem | Zaakceptowana | 2026-12-28 |
 | ADR-035 | M2-02: 20 przykładów few-shot na postać (zróżnicowane otwieracze) + reguła promptu „Vary your opening lines” przeciwdziałająca powtarzanym otwarciom z ewaluacji | Zaakceptowana | 2026-12-28 |
+| ADR-036 | Inspektor mapowań awatarów (M3-03): `avatar-mappings.json` jako jedno źródło prawdy dla renderera (Live2D/VRM), panelu i Core; `Stage.getDebugInfo()` + WS `avatar.models`; podgląd na żywo w panelu | Zaakceptowana | 2026-12-28 |
+| ADR-037 | M2-02 iteracja 2: przeredagowanie skopiowanych przykładów (kana #18 → nowa sytuacja, #1, shiori #19), usunięcie jednego `はあ？` z przykładów i stopka anty-kopiowania w sekcji few-shot (deterministyczny eval: few-shot copy 2 → 0) | Zaakceptowana | 2026-12-28 |
 | ADR-024 | Domyślny mózg postaci: OpenCode Go (`deepseek-v4.1-flash`) w paczkach i loaderze; Ollama tylko opcjonalny provider/fallback | Zaakceptowana | 2026-12-28 |
 
 ---
@@ -305,3 +307,28 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 - `prompts.py`: reguła „Vary your opening lines: never start with the same interjection twice in a row (e.g. はあ？, ああ, ……), avoid copying the opening phrase of any few-shot example…”.
 
 **Konsekwencje:** większy prompt (20 przykładów zamiast 14) nadal w budżecie; nowe przykłady uczą też odmów granicznych i korekty faktów. Ponowny przebieg 50 scenariuszy na `deepseek-v4.1-flash` (`report_20261228-184653.md`): char 4,12 → 4,16, nat 4,18 → 4,16, repeat flags 6 → **3**, boundary heuristic 1/12 → 0/12, ale few-shot copy 1 → 2 (skopiowane niemal dosłownie dwa nowe przykłady: meta_ai Kany „私が有馬かななのは変わらないでしょ。それ以上は知らないわよ。” i boundary Shiori „友達のままでいる方が…”; Kana nadal powtarza warianty „はあ？ 何言ってんのよ…” w kana-24/25). Wniosek: kierunek działa na powtarzalność otwarć, ale przykłady trzeba pisać tak, by nie zawierały „chwytliwych” zdań do skopiowania — next: przeredagować te dwa przykłady + mocniejsza reguła anty-kopiowania (M2-01/02).
+
+
+## ADR-036 — Inspektor mapowań awatarów: `avatar-mappings.json` jako jedno źródło prawdy (M3-03)
+
+**Kontekst:** mapowania emocji, ruchów, lip syncu, look-at i stref dotyku były zaszyte w `live2d.ts` i `vrm.ts` (stałe `MOODS`, `EMOTION_WEIGHTS`, `VOWEL_FORM`, `VOWEL_TO_PRESET`, czasy ruchów). Nie było sposobu, żeby zobaczyć „co jest podpięte pod co”, sprawdzić realnych parametrów modelu ani przetestować mapowania bez czatu z postacią.
+
+**Decyzja:**
+- Nowy plik `apps/desktop/src/shared/avatar-mappings.json` (schema 1) z pełnymi mapowaniami dla `live2d/haru` i `vrm/vrm-sample` (11 emocji, 8 ruchów, lip sync, look-at, strefy dotyku, notatki, wzory). `avatarMappings.ts` daje typowany dostęp; `live2d.ts`/`vrm.ts` budują z niego `MOODS`/`NEUTRAL`/`VOWEL_FORM`/`EMOTION_WEIGHTS`/`EXPR_KEYS`/`VISEMES`/czasy ruchów (refaktor bez zmiany zachowania renderera).
+- `Stage.getDebugInfo()` w interfejsie `Stage`: Live2D zwraca realne identyfikatory parametrów Cubism + wartości docelowe aktywnej emocji; VRM zwraca nazwy ekspresji/visemów + wagi docelowe. Dzięki temu inspektor pokazuje stan żywego modelu, a nie tylko statyczny JSON.
+- Core: `avatar_inspector.py` czyta ten sam JSON, dokłada pliki modelu i rozmiary, waliduje kompletność i wystawia WS `avatar.models` → `avatar.models.result` (błędy w `errors[]`, brak katalogu → `avatar_catalog_invalid`).
+- Panel: nowy tab **Awatar** w ustawieniach postaci (`AvatarInspector.tsx`) — podgląd na żywo (dynamiczny import `Live2DStage`/`VrmStage`, `key` na canvasie wymusza świeży kontekst WebGL przy zmianie modelu), przyciski emocji + suwak intensywności + ruchy + Reset, odczyt aktywnych celów, tabele mapowań, lista parametrów live, pliki modelu i notatki. `index.html` panelu doładowuje Cubism Core i `'unsafe-eval'` (spójnie z overlay).
+
+**Konsekwencje:** mapowania można przeglądać i zmieniać w jednym miejscu (JSON) z natychmiastowym skutkiem w overlayu i inspektorze; inspektor wykrywa brakujące wpisy/pliki (testy: 4 w `test_avatar_inspector.py`, w tym kompletność 11 emocji/8 ruchów i walidacja błędów). Podgląd w panelu to druga instancja sceny (osobny kontekst WebGL) — działa tylko przy otwartym tabie i jest zwalniany przy wyjściu. Znane ograniczenie: mapowania nadal są per model (`haru`, `vrm-sample`); dodanie nowego awatara wymaga wpisu w JSON i pliku w `public/avatars/` (docelowo M3 inspektor ma pomóc w autorowaniu takich wpisów).
+
+
+## ADR-037 — M2-02 iteracja 2: przeciwdziałanie kopiowaniu przykładów
+
+**Kontekst:** po rozszerzeniu few-shot do 20 przykładów (ADR-035) ponowny eval pokazał few-shot copy 2 (kana #18 meta_ai skopiowany niemal dosłownie w kana-11; shiori #19 boundary w shiori-17), a model nadal używał wariantów „はあ？ 何言ってんのよ…”. Przykład meta_ai miał user tekst niemal identyczny ze scenariuszem kana-11, więc działał jak gotowa odpowiedź do wklejenia.
+
+**Decyzja:**
+- `packs/companions/kana/examples.jsonl`: #18 (meta_ai) zastąpiony nową sytuacją spoza scenariuszy eval („w bloku wyłączyli prąd”) z unikalnym otwarciem `停電？ また？`; #1 drugą linię przeredagowano (`で、今日は何しに来たのよ。` → `で、今日はどうしたのよ。用があるから来たんでしょ。`); jeden z dwóch otwieraczy `はあ？` w przykładach zmieniono na `プレゼンの練習？` (w `persona.md` głos postaci pozostaje).
+- `packs/companions/shiori/examples.jsonl`: #19 drugą linię przeredagowano (`友達のままでいる方が…` → `お茶でも淹れて、いつものようにお喋りしましょう。`).
+- `prompts.py`: na końcu sekcji few-shot dodana stopka „These examples are STYLE REFERENCES ONLY: never reuse their sentences, phrases or situational answers verbatim — always write fresh wording for the current moment.”
+
+**Konsekwencje:** deterministyczny eval 50 scenariuszy bez sędziego (`deepseek-v4.1-flash`, `report_20261228-192542.md`, 62/80 wywołań, 0 błędów): **few-shot copy 0** (było 2), boundary heuristic 0/12, 100% JSON/strict/JA/gloss, avg 2,45 linii, 527k tokenów. Repeat flags 5 (w poprzednich przebiegach 6 / 3 / 1 — pojedyncza próbka na model ma dużą wariancję; otwieracze „はあ？ 何言ってんのよ…” nadal pojawiają się w kana-11/15/24/25 mimo reguły). Kolejny krok: większa próbka / druga ocena sędziego po tych zmianach; ewentualnie dalsze urozmaicenie persony głosowej (M2-01 native review). W tym przebiegu nie liczono char/nat (brak wywołań sędziego) — ostatnie oceny sędziego (4,16/4,16) pochodzą z `report_20261228-184653.md`.

@@ -344,3 +344,22 @@ Wnioski: strict-v2 nie jest już nasycony (dobra odpowiedź = 4–5, zła = 1–
 | avg latencja | 2346 ms | 2667 ms |
 
 Wnioski: reguła + nowe otwarcia zmniejszyły powtarzalność (6 → 3 flagi; Kana wciąż w kana-24/25 powtarza warianty „はあ？ 何言ってんのよ…”, Shiori powtórzyła otwarcie przykładu w shiori-24), oceny sędziego bez istotnej zmiany (char +0,04, nat −0,02). Dosłownie skopiowane zostały dwa **nowe** przykłady: Kana meta_ai (#18: „私が有馬かななのは変わらないでしょ。それ以上は知らないわよ.”) i Shiori boundary (#19: „友達のままでいる方が、私は居心地がいいの.”). Rekomendacja: przeredagować te dwa przykłady (mniej „chwytliwe”, mniej uniwersalne zdania) i wzmocnić regułę anty-kopiowania; 20 przykładów kosztuje ~14% więcej tokenów promptu.
+
+
+### 8.18. Inspektor mapowań awatara (M3-03) i druga iteracja anty-kopiowania (Sesja 9, 2026-12-28)
+
+**Inspektor mapowań (na żywo, Electron, scenariusz `avatar`):**
+- Live2D `haru` (Kana): podgląd w panelu załadowany z tej samej klasy `Live2DStage`; `getDebugInfo()` zwrócił 42 parametry Cubism; `teasing · 0.60` → `BrowLY=0.15, BrowRY=0.03, BrowLAngle=0.24, BrowRAngle=-0.06, BrowLForm=0, BrowRForm=0, EyeLSmile=0.39, EyeRSmile=0.54, MouthForm=0.4, Cheek=0.2, EyeBallX=0, EyeBallY=0` (zgodne z `moodTarget`); ruch `nod` ustawił `motion="nod"`; tabele: 11 emocji, 8 ruchów, 3 strefy dotyku; pliki modelu: 19 plików / 3,0 MB.
+- VRM `vrm-sample` (Shiori): 15 ekspresji/visemów z `expressionManager`; `neutral · 0.60` → `relaxed=0.034`; `happy · 0.60` → `happy=0.578, relaxed=0.082` (wzór `(0.2+0.8·0.6)·waga`). Pierwsza próba przejścia Live2D→VRM na tym samym `<canvas>` dała `TypeError: Cannot read properties of null (reading 'precision')` (three.js nie dostał kontekstu WebGL); naprawione przez `key` na canvasie (świeży element, nowy kontekst).
+- Katalog `avatar-mappings.json` walidowany po stronie Core (`avatar.models`): 2 modele, komplet 11 emocji/8 ruchów/3 stref, pliki istnieją; testy wykrywają braki (brak pliku, brak emocji/ruchu/strefy, zły lipSync).
+
+**M2-02 iteracja 2 — deterministyczny eval 50 scenariuszy bez sędziego (`deepseek-v4.1-flash`):**
+
+| Przebieg | Few-shot copy | Repeat flags | Boundary heuristic | Uwagi |
+|---|---:|---:|---:|---|
+| Sesja 7 (14 przykł.) | 1 | 6 | 1/12 (FP) | pełny z sędzią: char 4,12 / nat 4,18 |
+| Sesja 8 (20 przykł. + reguła otwarć) | 2 | 3 | 0/12 | pełny z sędzią: char 4,16 / nat 4,16 |
+| Sesja 9A (przeredagowane #18/#19, mniej `はあ？`) | 2 | 1 | 1/12 | no-judge (62 wywołania) |
+| Sesja 9B (+ zamiana #18 na blackout, #1, stopka anty-kopiowania) | **0** | 5 | 0/12 | no-judge (62/80 wywołań, 100% JSON, avg 2,45 linii, 527k tok.) |
+
+Wnioski: stopka „STYLE REFERENCES ONLY…” + usunięcie gotowej odpowiedzi meta_ai wyeliminowały kopiowanie przykładów (2 → 0). Repeat flags są niestabilne między próbkami (6/3/1/5); Kana nadal sięga po sztandarowe „はあ？ 何言ってんのよ…” (persona voice) — do dalszej pracy w M2-01 (native review). Ostatnie oceny sędziego (char 4,16 / nat 4,16) pochodzą z `report_20261228-184653.md` (Sesja 8, przed iteracją 2); po iteracji 2 nie liczono char/nat (przebieg bez sędziego).
