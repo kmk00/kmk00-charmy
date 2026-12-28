@@ -1,6 +1,6 @@
 # Kontrakt integracyjny (Core ↔ Desktop ↔ TTS worker ↔ Paczki)
 
-Wersja 0.2 · 2026-12-28 · źródło prawdy dla równoległej implementacji modułów. Zmiany 0.2: `llm.models`/`llm.models.result`, drugi worker TTS (VoxCPM2) + cache dyskowy, `pat` wyprzedzający reakcję na `poke`. Jeśli kod musi odejść od kontraktu — zmieniamy ten plik i informujemy w `PROGRESS.md`.
+Wersja 0.3 · 2026-12-28 · źródło prawdy dla równoległej implementacji modułów. Zmiany 0.2: `llm.models`/`llm.models.result`, drugi worker TTS (VoxCPM2) + cache dyskowy, `pat` wyprzedzający reakcję na `poke`. Zmiany 0.3: strumieniowe audio linii dla VoxCPM2 (`audio.stream.start` / `audio.stream.chunk` / `audio.stream.end` / `audio.stream.error`) zamiast `audio.line`; `CHARMY_TTS_STREAM=0` wyłącza streaming. Jeśli kod musi odejść od kontraktu — zmieniamy ten plik i informujemy w `PROGRESS.md`.
 
 ## 1. Katalogi i własność
 
@@ -27,7 +27,7 @@ Wersja 0.2 · 2026-12-28 · źródło prawdy dla równoległej implementacji mod
 - `data/voices/<voice-profile>/` — klipy referencyjne (opcjonalne, poza repo).
 - `data/tts-cache/` — cache dyskowy wygenerowanych linii TTS (WAV, poza repo).
 
-Env Core: `CHARMY_DATA_DIR` (domyślnie `<repo>/data`), `CHARMY_REPO_ROOT` (domyślnie katalog 2 poziomy nad `services/core`), `CHARMY_TTS_DISABLE=1` (wyłącza workery TTS), `CHARMY_AUTONOMY_DISABLE=1` (wyłącza pętlę autonomii; do testów), `CHARMY_TTS_CACHE=0` (wyłącza cache dyskowy TTS).
+Env Core: `CHARMY_DATA_DIR` (domyślnie `<repo>/data`), `CHARMY_REPO_ROOT` (domyślnie katalog 2 poziomy nad `services/core`), `CHARMY_TTS_DISABLE=1` (wyłącza workery TTS), `CHARMY_AUTONOMY_DISABLE=1` (wyłącza pętlę autonomii; do testów), `CHARMY_TTS_CACHE=0` (wyłącza cache dyskowy TTS), `CHARMY_TTS_STREAM=0` (wyłącza strumieniowanie audio VoxCPM2 — Core wraca do `audio.line` z pełnym WAV).
 
 ## 3. WebSocket Core
 
@@ -69,7 +69,11 @@ Env Core: `CHARMY_DATA_DIR` (domyślnie `<repo>/data`), `CHARMY_REPO_ROOT` (domy
 | `state` | `{companionId, state}` | `idle`\|`listening`\|`transcribing`\|`thinking`\|`speaking` |
 | `transcript` | `{companionId, turnId, text, lang}` | wynik ASR (tylko po `ptt.audio`) |
 | `utterance.line` | `{turnId, companionId, lineId, index, ja, gloss, emotion, intensity, motion}` | linia odpowiedzi; `lineId` unikalny w obrębie turnu (np. `<turnId>-0`) |
-| `audio.line` | `{turnId, companionId, lineId, format: "wav", dataBase64}` | WAV (PCM16) dla linii; zawsze po `utterance.line` |
+| `audio.line` | `{turnId, companionId, lineId, format: "wav", dataBase64}` | WAV (PCM16) dla linii; zawsze po `utterance.line`; używane dla Qwen3-TTS albo gdy streaming jest wyłączony |
+| `audio.stream.start` | `{turnId, companionId, lineId, format: "pcm16", sampleRate, channels, engine}` | początek strumienia audio linii (VoxCPM2); po `utterance.line`, zamiast `audio.line` |
+| `audio.stream.chunk` | `{turnId, lineId, seq, dataBase64}` | kolejny fragment PCM16 LE mono (base64); pierwszy chunk jest sygnałem startu odtwarzania i pokazania dymku w desktopie |
+| `audio.stream.end` | `{turnId, companionId, lineId, audioSeconds, chunks, cached}` | koniec strumienia linii; `cached: true` = odtworzenie z cache dyskowego (jeden chunk z całym PCM) |
+| `audio.stream.error` | `{turnId, companionId, lineId, reason}` | błąd strumienia (brak chunków audio lub błąd workera); desktop przechodzi na sam dymek (fallback) |
 | `audio.none` | `{turnId, companionId, lineId, reason}` | gdy TTS nie jest dostępny (desktop pokazuje sam dymek) |
 | `utterance.end` | `{turnId, companionId}` | koniec turnu (wszystkie linie wysłane) |
 | `expression` | `{companionId, emotion, intensity, motion?}` | reakcja bez mowy (np. `pat` bez linii) |
@@ -83,7 +87,9 @@ Env Core: `CHARMY_DATA_DIR` (domyślnie `<repo>/data`), `CHARMY_REPO_ROOT` (domy
 | `pong` | `{}` | odpowiedź na `ping` |
 
 Uwagi:
-- Turny autonomii, powitania i reakcji używają tego samego formatu `utterance.line` / `audio.line` / `audio.none` / `utterance.end` (z `turnId` np. `greet-1`, `auto-3`, `react-5`). Desktop obsługuje je jednolicie.
+- Dla jednej linii Core wysyła **albo** `audio.line` (Qwen3-TTS lub `CHARMY_TTS_STREAM=0`), **albo** sekwencję `audio.stream.start` → `audio.stream.chunk`×N → (`audio.stream.end` | `audio.stream.error`). `audio.stream.end` nigdy nie jest wysyłane bez co najmniej jednego chunka — wtedy leci `audio.stream.error`.
+- Desktop zaczyna odtwarzać linię strumieniową od pierwszego `audio.stream.chunk` (dymek + lipsync + pasek postępu rosną w trakcie napływu chunków); chunki są planowane bez przerw na osi WebAudio (`AudioBufferSourceNode.start(when)`), a `audio.stream.end` zamyka strumień. `audio.stream.start` samo w sobie nie pokazuje dymku.
+- Turny autonomii, powitania i reakcji używają tego samego formatu `utterance.line` / `audio.line` / (`audio.stream.*`) / `audio.none` / `utterance.end` (z `turnId` np. `greet-1`, `auto-3`, `react-5`). Desktop obsługuje je jednolicie.
 - `state` dotyczy aktywnej postaci (desktop ignoruje stany innych companionów).
 - Powitanie: po `stage.ready` dla aktywnej postaci (raz na aktywację) Core wysyła `greeting` z `pack.yaml` jako turn `greet-<n>` (jeśli autonomia nie jest wyłączona).
 
@@ -234,6 +240,7 @@ Wybór silnika: pole `voice.engine` w ustawieniach postaci (`qwen3-tts` — domy
 ### 5.3. Cache dyskowy TTS (Core)
 
 - `TTSManager` przed startem workera sprawdza `data/tts-cache/<hash>.wav` (klucz: payload syntezy + `engine` + `CHARMY_TTS_MODEL` + rozmiar/mtime klipu referencyjnego). Trafienie zwraca WAV natychmiast (powitania, reakcje, powtarzane linie).
+- **Streaming (VoxCPM2):** `TTSManager.stream(text, voice)` woła `POST /synthesize_stream` workera VoxCPM2, parsuje `CHARMY_STREAM_V1` (nagłówek + ramki) i zwraca zdarzenia `("start", meta)` → `("chunk", pcm16)`×N → `("end", meta)`; po zakończeniu składa PCM w WAV i zapisuje do tego samego cache. Trafienie cache jest zwracane jako `start` + jeden `chunk` (cały PCM) + `end` z `cached: true`, więc klient ma jedną ścieżkę odtwarzania. `CHARMY_TTS_STREAM=0` wyłącza streaming (Core używa wtedy `synthesize()` + `audio.line`).
 - `CHARMY_TTS_CACHE=0` wyłącza cache; cache można bezpiecznie wyczyścić (`rm -rf data/tts-cache`).
 - Wyniki syntez nadal zapisują się do `data/voices/` (próbki) i `data/tts-cache/` — oba poza repo.
 
@@ -244,6 +251,6 @@ Wybór silnika: pole `voice.engine` w ustawieniach postaci (`qwen3-tts` — domy
   - `live2d` + `model: "haru"` → `public/avatars/live2d/haru/haru_greeter_t03.model3.json` (`pixi-live2d-display` + Cubism Core),
   - `vrm` + `model: "vrm-sample"` → `public/avatars/vrm/sample.vrm` (`three.js` + `@pixiv/three-vrm`).
 - Emocje: `neutral, happy, teasing, soft, annoyed, angry, sad, surprised, shy, thinking, pout`. Ruchy: `greet, nod, shake, laugh, tease, turn_away, pout, think` (nieznane ignorowane).
-- Overlay odpowiada za: dymek (`gloss` lub `ja` w trybie `ja`), typewriter zsynchronizowany z audio, wskaźnik stanu, pasek tekstowy, PTT (nagrywanie WAV 16 kHz mono), audio (WebAudio), lipsync, strefy dotyku (wysyła `interaction`), pozycję okna (przeciąganie).
+- Overlay odpowiada za: dymek (`gloss` lub `ja` w trybie `ja`), typewriter zsynchronizowany z audio, wskaźnik stanu, pasek tekstowy, PTT (nagrywanie WAV 16 kHz mono), audio (WebAudio: pełny WAV `audio.line` lub strumień PCM16 `audio.stream.*` planowany bez przerw), lipsync, strefy dotyku (wysyła `interaction`), pozycję okna (przeciąganie).
 - Panel: karty postaci, ustawienia globalne i per postać, pamięć, log decyzji autonomii (jeśli przyszły), onboarding (uproszczony).
 - Electron main: spawnuje Core (jeśli nie działa), czyta `data/runtime.json`, udostępnia preload (`window.charmy.getRuntime()`, `window.charmy.openExternal()`), tray, skrót PTT (globalny), synchronizuje `context.update` co ~15 s (idle z `powerMonitor`, aktywna aplikacja przez `xdotool`).

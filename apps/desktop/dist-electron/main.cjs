@@ -4277,6 +4277,7 @@ var AutoCoreClient = class {
           resolve();
         }
         if (ev.type === "snapshot") this.snapshot = ev.payload;
+        ev._at = Date.now();
         this.events.push(ev);
         if (this.events.length > 400) this.events.shift();
         for (const w of [...this.waiters]) {
@@ -4333,6 +4334,9 @@ function approxWavDurationMs(ev) {
   } catch {
     return null;
   }
+}
+function isLineAudioStart(ev, lineId) {
+  return (ev?.type === "audio.line" || ev?.type === "audio.none" || ev?.type === "audio.stream.chunk") && ev.payload?.lineId === lineId;
 }
 function bubbleWaitMs(ev) {
   if (ev?.type !== "audio.line") return 1100;
@@ -4397,7 +4401,7 @@ async function waitForReactionAndCapture(client, dir, fromIdx, fileName) {
   const turnId = String(line.payload.turnId);
   const audio = await client.waitFor(
     "reaction audio",
-    (ev) => (ev.type === "audio.line" || ev.type === "audio.none") && ev.payload?.lineId === line.payload.lineId,
+    (ev) => isLineAudioStart(ev, line.payload.lineId),
     9e4,
     fromIdx
   );
@@ -4464,7 +4468,7 @@ async function runInteractionScenario(client, dir) {
     const turnId = targetLine.payload.turnId;
     const audio = await client.waitFor(
       "pat audio",
-      (ev) => (ev.type === "audio.line" || ev.type === "audio.none") && ev.payload?.lineId === targetLine.payload.lineId,
+      (ev) => isLineAudioStart(ev, targetLine.payload.lineId),
       9e4,
       idx
     );
@@ -4491,7 +4495,7 @@ async function captureAutonomyBubble(client, dir, fromIdx, fileName) {
   if (!line) return false;
   const audio = await client.waitFor(
     "autonomy audio",
-    (ev) => (ev.type === "audio.line" || ev.type === "audio.none") && ev.payload?.lineId === line.payload.lineId,
+    (ev) => isLineAudioStart(ev, line.payload.lineId),
     12e4,
     fromIdx
   );
@@ -4538,7 +4542,7 @@ async function runPttScenario(client, dir) {
     if (line) {
       const audio = await client.waitFor(
         "ptt reply audio",
-        (ev) => (ev.type === "audio.line" || ev.type === "audio.none") && ev.payload?.lineId === line.payload.lineId,
+        (ev) => isLineAudioStart(ev, line.payload.lineId),
         9e4,
         idx
       );
@@ -4616,6 +4620,101 @@ async function runAutonomyScenario(client, dir) {
   );
   log("[auto] autonomy scenario done; decisions:", decisions.join(" | "));
 }
+async function runStreamScenario(client, dir) {
+  log("[auto] scenario: stream");
+  const findKana = () => (client.snapshot?.companions || []).find((c) => c.id === "kana");
+  const kanaSnap = findKana();
+  if (!kanaSnap) {
+    log("[auto] stream: no kana companion");
+    return;
+  }
+  client.send("settings.update", {
+    scope: "companion",
+    companionId: "kana",
+    patch: {
+      llm: { provider: "mock", model: "mock-1" },
+      voice: { ...kanaSnap.voice, engine: "voxcpm2" }
+    }
+  });
+  const applied = await client.waitFor(
+    "kana streaming settings",
+    (ev) => {
+      if (ev.type !== "snapshot") return false;
+      const k = (ev.payload?.companions || []).find((c) => c.id === "kana");
+      return k?.voice?.engine === "voxcpm2" && k?.llm?.provider === "mock";
+    },
+    15e3,
+    client.events.length
+  );
+  if (!applied) {
+    log("[auto] stream: kana settings not applied");
+    return;
+  }
+  await sleep(600);
+  const kana = await ensureKanaGreeted(client);
+  if (!kana || !overlayWin) return;
+  const results = [];
+  for (let round = 0; round < 2; round++) {
+    const idx = client.events.length;
+    const sentAt = Date.now();
+    client.send("user.text", { text: "Streaming test: say something short." });
+    const firstLine = await client.waitFor(
+      "stream first line",
+      (ev) => ev.type === "utterance.line" && ev.payload?.companionId === "kana" && !String(ev.payload?.turnId || "").startsWith("greet") && !String(ev.payload?.turnId || "").startsWith("react"),
+      6e4,
+      idx
+    );
+    if (!firstLine) {
+      log("[auto] stream: no utterance.line");
+      break;
+    }
+    const lineAt = firstLine._at ?? Date.now();
+    const turnId = String(firstLine.payload.turnId);
+    const lineId = String(firstLine.payload.lineId);
+    const firstChunk = await client.waitFor(
+      "stream first chunk",
+      (ev) => ev.type === "audio.stream.chunk" && ev.payload?.lineId === lineId,
+      12e4,
+      idx
+    );
+    const chunkAt = firstChunk?._at ?? Date.now();
+    await sleep(800);
+    const capturedAt = Date.now();
+    await captureWindow(overlayWin, dir, round === 0 ? "stream-1-overlay.png" : "stream-2-overlay-cache.png");
+    const streamEnd = await client.waitFor(
+      "stream line end",
+      (ev) => ev.type === "audio.stream.end" && ev.payload?.lineId === lineId,
+      12e4,
+      idx
+    );
+    const streamEndAt = streamEnd?._at ?? Date.now();
+    await client.waitFor("stream turn end", (ev) => ev.type === "utterance.end" && ev.payload?.turnId === turnId, 12e4, idx);
+    await sleep(300);
+    await captureWindow(panelWin, dir, round === 0 ? "stream-1-panel.png" : "stream-2-panel-cache.png");
+    const evs = client.events.slice(idx);
+    results.push({
+      round,
+      turnId,
+      lineAtMs: lineAt - sentAt,
+      firstChunkAtMs: firstChunk ? chunkAt - sentAt : null,
+      ttsFirstChunkAfterLineMs: firstChunk ? chunkAt - lineAt : null,
+      streamEndAtMs: streamEnd ? streamEndAt - sentAt : null,
+      capturedMsAfterFirstChunk: capturedAt - (chunkAt || sentAt),
+      chunks: evs.filter((e) => e.type === "audio.stream.chunk").length,
+      starts: evs.filter((e) => e.type === "audio.stream.start").length,
+      ends: evs.filter((e) => e.type === "audio.stream.end").map((e) => ({ cached: e.payload?.cached, chunks: e.payload?.chunks, audioSeconds: e.payload?.audioSeconds })),
+      legacyAudioLines: evs.filter((e) => e.type === "audio.line").length,
+      capturedWhileStreaming: streamEnd ? capturedAt < streamEndAt : null
+    });
+    log(`[auto] stream round ${round}:`, JSON.stringify(results[results.length - 1]));
+    await sleep(2400);
+  }
+  import_node_fs.default.writeFileSync(import_node_path.default.join(dir, "stream_summary.json"), JSON.stringify(results, null, 2));
+  import_node_fs.default.writeFileSync(
+    import_node_path.default.join(dir, "events.json"),
+    JSON.stringify(client.events.map((ev) => ({ type: ev.type, payload: ev.payload })), null, 2)
+  );
+}
 async function runAutomation() {
   const dir = process.env.CHARMY_SHOT_DIR;
   if (!dir) return;
@@ -4651,6 +4750,10 @@ async function runAutomation() {
       await runPttScenario(client, dir);
       return;
     }
+    if (scenario === "stream") {
+      await runStreamScenario(client, dir);
+      return;
+    }
     const companions = client.snapshot?.companions || [];
     const first = companions.find((c) => c.avatar?.type === "live2d") || companions[0];
     const second = companions.find((c) => c.id !== first?.id);
@@ -4673,7 +4776,7 @@ async function runAutomation() {
       if (greetLine) {
         const greetAudio = await client.waitFor(
           "first greeting audio",
-          (ev) => (ev.type === "audio.line" || ev.type === "audio.none") && ev.payload?.lineId === greetLine.payload.lineId,
+          (ev) => isLineAudioStart(ev, greetLine.payload.lineId),
           12e4,
           firstIdx
         );
@@ -4704,7 +4807,7 @@ async function runAutomation() {
       const lineId = chatEvent.payload.lineId;
       const audioEv = await client.waitFor(
         "chat first audio",
-        (ev) => (ev.type === "audio.line" || ev.type === "audio.none") && ev.payload?.lineId === lineId,
+        (ev) => isLineAudioStart(ev, lineId),
         15e4,
         startIdx
       );
@@ -4750,7 +4853,7 @@ async function runAutomation() {
       if (greetLine) {
         const greetAudio = await client.waitFor(
           "second companion audio",
-          (ev) => (ev.type === "audio.line" || ev.type === "audio.none") && ev.payload?.lineId === greetLine.payload.lineId,
+          (ev) => isLineAudioStart(ev, greetLine.payload.lineId),
           12e4,
           idx2
         );

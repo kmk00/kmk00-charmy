@@ -379,6 +379,9 @@ class Orchestrator:
         await self.hub.broadcast("utterance.line", self._line_payload(turn_id, companion_id, line_id, index, line))
         if timing is not None and timing.get("t_first_line") is None:
             timing["t_first_line"] = self._elapsed_ms(t0)
+        if self.tts.supports_stream(voice):
+            # VoxCPM2: strumień PCM (pierwszy chunk ~TTFA), zamiast czekania na cały WAV
+            return await self._emit_streaming_audio(turn_id, companion_id, line_id, line, voice, timing, t0)
         wav: bytes | None = None
         failure_reason: str | None = None
         try:
@@ -416,6 +419,100 @@ class Orchestrator:
                 timing["t_tts_first"] = now_ms
             if timing.get("t_audio_sent") is None:
                 timing["t_audio_sent"] = now_ms
+        return True
+
+    async def _emit_streaming_audio(
+        self,
+        turn_id: str,
+        companion_id: str,
+        line_id: str,
+        line: Line,
+        voice: dict[str, Any],
+        timing: dict[str, int | None] | None,
+        t0: float,
+    ) -> bool:
+        """Strumieniuje audio linii (``audio.stream.start/chunk/end``) zamiast pełnego ``audio.line``."""
+        stream_obj = self.tts.stream(line.ja, voice)
+        started = False
+        chunks = 0
+        failure: str | None = None
+        try:
+            async for kind, data in stream_obj:
+                if kind == "start":
+                    started = True
+                    info = data if isinstance(data, dict) else {}
+                    await self.hub.broadcast(
+                        "audio.stream.start",
+                        {
+                            "turnId": turn_id,
+                            "companionId": companion_id,
+                            "lineId": line_id,
+                            "format": "pcm16",
+                            "sampleRate": int(info.get("sample_rate") or 48000),
+                            "channels": int(info.get("channels") or 1),
+                            "engine": info.get("engine"),
+                        },
+                    )
+                elif kind == "chunk":
+                    if not isinstance(data, (bytes, bytearray)) or not data:
+                        continue
+                    await self.hub.broadcast(
+                        "audio.stream.chunk",
+                        {
+                            "turnId": turn_id,
+                            "lineId": line_id,
+                            "seq": chunks,
+                            "dataBase64": base64.b64encode(bytes(data)).decode("ascii"),
+                        },
+                    )
+                    chunks += 1
+                    if timing is not None and timing.get("t_tts_first") is None:
+                        now_ms = self._elapsed_ms(t0)
+                        timing["t_tts_first"] = now_ms
+                        timing["t_audio_sent"] = now_ms
+                elif kind == "end":
+                    if chunks == 0:
+                        # Zero audio chunks: the post-loop failure path sends audio.stream.error
+                        # instead of end, so clients never get an "end" without audio.
+                        continue
+                    meta = data if isinstance(data, dict) else {}
+                    await self.hub.broadcast(
+                        "audio.stream.end",
+                        {
+                            "turnId": turn_id,
+                            "companionId": companion_id,
+                            "lineId": line_id,
+                            "audioSeconds": meta.get("audio_seconds") or 0,
+                            "chunks": chunks,
+                            "cached": bool(meta.get("cached")),
+                        },
+                    )
+        except asyncio.CancelledError:
+            raise
+        except TTSError as exc:
+            failure = exc.reason
+            self.logger.warning("TTS (stream) niedostępny dla %s: %s – %s", line_id, exc.reason, exc.message)
+        except Exception as exc:  # pragma: no cover - defensywnie
+            failure = "tts_error"
+            self.logger.warning("Nieoczekiwany błąd strumienia TTS dla %s: %s", line_id, exc.__class__.__name__)
+        finally:
+            with contextlib.suppress(Exception):
+                await stream_obj.aclose()
+        if failure is not None or chunks == 0:
+            reason = failure or "tts_error"
+            if started:
+                await self.hub.broadcast(
+                    "audio.stream.error",
+                    {"turnId": turn_id, "companionId": companion_id, "lineId": line_id, "reason": reason},
+                )
+            else:
+                await self.hub.broadcast(
+                    "audio.none",
+                    {"turnId": turn_id, "companionId": companion_id, "lineId": line_id, "reason": reason},
+                )
+            if timing is not None and timing.get("t_audio_sent") is None:
+                timing["t_audio_sent"] = self._elapsed_ms(t0)
+            return False
         return True
 
     # ================================================================== errors

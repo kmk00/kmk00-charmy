@@ -26,12 +26,23 @@ export interface OverlayUi {
   onLog(message: string): void;
 }
 
+interface StreamItem {
+  sampleRate: number;
+  /** Chunks that arrived before this line became the active playback. */
+  chunks: ArrayBuffer[];
+  chunksTotal: number;
+  ended: boolean;
+  audioSeconds?: number;
+  playing: boolean;
+}
+
 interface QueueItem {
   turnId: string;
   companionId: string;
   lineId: string;
   line: LinePayload;
   audio?: ArrayBuffer;
+  stream?: StreamItem;
 }
 
 const EMOTION_SET = new Set<string>([
@@ -312,6 +323,83 @@ export class OverlayController {
         this.enqueue(item);
         break;
       }
+      // Streaming TTS (VoxCPM2): the line starts playing on the first PCM chunk, so the
+      // bubble + voice appear as soon as audio is synthesized instead of after the whole WAV.
+      case 'audio.stream.start': {
+        const item = this.pending.get(payload?.lineId);
+        if (!item) break;
+        const sr = Number(payload?.sampleRate);
+        item.stream = {
+          sampleRate: sr > 0 ? sr : 48000,
+          chunks: [],
+          chunksTotal: 0,
+          ended: false,
+          playing: false,
+        };
+        break;
+      }
+      case 'audio.stream.chunk': {
+        const lineId = payload?.lineId as string;
+        let item = this.pending.get(lineId);
+        const fromPending = Boolean(item);
+        if (!item) item = this.findQueued(lineId);
+        if (!item || !item.stream) break;
+        let buf: ArrayBuffer;
+        try {
+          buf = base64ToArrayBuffer(String(payload?.dataBase64 || ''));
+        } catch (err) {
+          this.ui.onLog(`bad stream chunk: ${String(err)}`);
+          break;
+        }
+        if (buf.byteLength < 2) break;
+        item.stream.chunksTotal += buf.byteLength;
+        if (fromPending) {
+          this.pending.delete(lineId);
+          item.stream.chunks.push(buf);
+          this.enqueue(item);
+        } else if (item.stream.playing && this.playing === item) {
+          this.player.pushStream(buf);
+        } else {
+          item.stream.chunks.push(buf);
+        }
+        break;
+      }
+      case 'audio.stream.end': {
+        const lineId = payload?.lineId as string;
+        const item = this.pending.get(lineId) ?? this.findQueued(lineId);
+        if (!item || !item.stream) break;
+        item.stream.ended = true;
+        const seconds = Number(payload?.audioSeconds);
+        if (seconds > 0) item.stream.audioSeconds = seconds;
+        if (this.pending.get(lineId) === item) {
+          // Stream finished without a single audio chunk: show the text bubble anyway.
+          this.pending.delete(lineId);
+          this.enqueue(item);
+        } else if (item.stream.playing && this.playing === item) {
+          this.player.endStream(item.stream.audioSeconds);
+        }
+        break;
+      }
+      case 'audio.stream.error': {
+        const lineId = payload?.lineId as string;
+        const item = this.pending.get(lineId) ?? this.findQueued(lineId);
+        if (!item) break;
+        if (item.stream) item.stream.ended = true;
+        if (this.pending.get(lineId) === item) {
+          this.pending.delete(lineId);
+          this.enqueue(item);
+        } else if (this.playing === item) {
+          const text = (item.line.gloss || item.line.ja || '').trim();
+          if (!item.stream || item.stream.chunksTotal === 0) {
+            this.player.stop(false);
+            this.stage?.setMouth({ open: 0, vowel: null });
+            this.simulateLine(item, text);
+          } else {
+            this.player.endStream(item.stream.audioSeconds);
+          }
+        }
+        break;
+      }
       case 'utterance.end': {
         const turnId = payload?.turnId as string;
         if (!turnId) break;
@@ -447,6 +535,11 @@ export class OverlayController {
   }
 
   // ------------------------------------------------------------------ playback queue
+  private findQueued(lineId: string): QueueItem | undefined {
+    if (this.playing && this.playing.lineId === lineId) return this.playing;
+    return this.queue.find((q) => q.lineId === lineId);
+  }
+
   private enqueue(item: QueueItem): void {
     if (item.turnId !== this.currentTurnId) return;
     this.queue.push(item);
@@ -471,6 +564,33 @@ export class OverlayController {
       return;
     }
     this.ui.onBubble({ text, progress: 0, kind: 'line' });
+
+    if (item.stream) {
+      const st = item.stream;
+      if (st.chunksTotal === 0 && st.ended) {
+        this.simulateLine(item, text);
+        return;
+      }
+      const vowels = textToVowels(line.ja || '');
+      const estimateMs = st.audioSeconds ? st.audioSeconds * 1000 : Math.max(1200, text.length * 180);
+      st.playing = true;
+      this.player.startStream(st.sampleRate, vowels, estimateMs, {
+        onTick: (progress, mouth) => {
+          if (this.playing !== item) return;
+          this.stage?.setMouth(mouth);
+          this.ui.onBubble({ text, progress, kind: 'line' });
+        },
+        onEnd: () => {
+          if (this.playing === item) {
+            st.playing = false;
+            this.finishLine(item);
+          }
+        },
+      });
+      for (const chunk of st.chunks.splice(0)) this.player.pushStream(chunk);
+      if (st.ended) this.player.endStream(st.audioSeconds);
+      return;
+    }
 
     if (item.audio && item.audio.byteLength > 44) {
       this.player

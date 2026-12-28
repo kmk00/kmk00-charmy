@@ -26,7 +26,7 @@ def make_fake_tts_repo(tmp_path: Path) -> Path:
         '[project]\nname = "fake-tts"\nversion = "0.0.1"\nrequires-python = ">=3.10"\n', encoding="utf-8"
     )
     worker = r'''
-import argparse, json, os, sys
+import argparse, json, os, struct, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 WAV = (
@@ -44,6 +44,7 @@ def log(entry):
             fh.write(json.dumps(entry) + "\n")
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
     def log_message(self, *args):
         pass
     def _json(self, code, obj):
@@ -73,6 +74,32 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("X-Synth-Ms", "5")
             self.end_headers()
             self.wfile.write(WAV)
+        elif self.path == "/synthesize_stream":
+            log({"path": "/synthesize_stream", "body": body})
+            hdr = {"charmy_stream": "v1", "engine": "voxcpm2", "format": "pcm16", "channels": 1, "sample_rate": 24000}
+            pcm = b"\x10\x00\xf0\xff" * 120  # 240 samples = 10 ms @ 24 kHz
+            meta = json.dumps({"event": "end", "audio_seconds": 0.01}).encode("utf-8")
+            frames = b"CHARMY_STREAM_V1 " + json.dumps(hdr).encode("utf-8") + b"\n"
+            if body.get("text") == "stream-error":
+                err = json.dumps({"detail": "boom"}).encode("utf-8")
+                frames += struct.pack(">BI", 3, len(err)) + err
+            else:
+                frames += (
+                    struct.pack(">BI", 1, len(pcm)) + pcm
+                    + struct.pack(">BI", 2, len(meta)) + meta
+                )
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            # Partial chunks: header + half a frame, then the rest, then trailer.
+            cut = max(1, len(frames) // 2)
+            for part in (frames[:cut], frames[cut:]):
+                self.wfile.write(f"{len(part):x}\r\n".encode() + part + b"\r\n")
+                self.wfile.flush()
+                time.sleep(0.02)
+            self.wfile.write(b"0\r\n\r\n")
+            self.wfile.flush()
         elif self.path == "/unload":
             log({"path": "/unload"})
             self._json(200, {"ok": True})
@@ -87,6 +114,13 @@ if __name__ == "__main__":
     ThreadingHTTPServer((args.host, args.port), Handler).serve_forever()
 '''
     (project / "worker.py").write_text(worker, encoding="utf-8")
+    # Atrapa workera VoxCPM2 (ten sam serwer obsługuje /synthesize_stream)
+    vox = repo / "services" / "tts-voxcpm"
+    vox.mkdir(parents=True, exist_ok=True)
+    (vox / "pyproject.toml").write_text(
+        '[project]\nname = "fake-tts-voxcpm"\nversion = "0.0.1"\nrequires-python = ">=3.10"\n', encoding="utf-8"
+    )
+    (vox / "worker.py").write_text(worker, encoding="utf-8")
     return repo
 
 
@@ -326,3 +360,150 @@ async def test_tts_disk_cache_serves_repeated_line_without_worker_call(tmp_path:
         assert len([e for e in entries if e["path"] == "/synthesize"]) == 2
     finally:
         await mgr.stop()
+
+
+def test_pcm16_wav_roundtrip() -> None:
+    from charmy_core.tts import parse_wav_pcm, pcm16_to_wav
+
+    pcm = b"\x01\x00\x02\x00\xff\x7f\x00\x80"
+    wav = pcm16_to_wav(pcm, 24000, 1)
+    assert wav[:4] == b"RIFF" and wav[8:12] == b"WAVE"
+    sr, ch, parsed = parse_wav_pcm(wav)
+    assert (sr, ch, parsed) == (24000, 1, pcm)
+    with pytest.raises(ValueError):
+        parse_wav_pcm(b"not a wav file at all......................................")
+
+
+@pytest.mark.asyncio
+async def test_stream_voxcpm2_parses_charmy_stream_frames_and_caches(tmp_path: Path, monkeypatch) -> None:
+    repo = make_fake_tts_repo(tmp_path)
+    log_path = tmp_path / "tts_requests.jsonl"
+    monkeypatch.setenv("CHARMY_FAKE_TTS_LOG", str(log_path))
+    monkeypatch.delenv("CHARMY_TTS_CACHE", raising=False)
+    cfg = Config(
+        repo_root=repo,
+        data_dir=tmp_path / "data",
+        packs_dir=tmp_path / "packs",
+        tts_disable=False,
+        tts_start_timeout_s=40.0,
+        tts_timeout_s=15.0,
+        token="t",
+    )
+    voice = {"profile": "kana", "engine": "voxcpm2", "mode": "placeholder", "placeholderVoice": "Ono_Anna"}
+    mgr = TTSManager(cfg)
+    try:
+        assert mgr.supports_stream(voice) is True
+        assert mgr.supports_stream({**voice, "engine": "qwen3-tts"}) is False
+        events = [ev async for ev in mgr.stream("こんにちは", voice)]
+        kinds = [k for k, _ in events]
+        assert kinds == ["start", "chunk", "end"]
+        start = events[0][1]
+        assert start["sample_rate"] == 24000 and start["channels"] == 1 and start["engine"] == "voxcpm2" and start["cached"] is False
+        pcm = events[1][1]
+        assert len(pcm) == 480
+        end = events[2][1]
+        assert end["cached"] is False and end["chunks"] == 1 and abs(end["audio_seconds"] - 0.01) < 1e-6
+        # cache: powtórka nie woła workera
+        again = [ev async for ev in mgr.stream("こんにちは", voice)]
+        assert [k for k, _ in again] == ["start", "chunk", "end"]
+        assert again[0][1]["cached"] is True and again[1][1] == pcm and again[2][1]["cached"] is True
+        entries = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        assert len([e for e in entries if e["path"] == "/synthesize_stream"]) == 1
+        assert len(list((tmp_path / "data" / "tts-cache").glob("*.wav"))) == 1
+    finally:
+        await mgr.stop()
+
+
+@pytest.mark.asyncio
+async def test_stream_error_frame_maps_to_tts_error(tmp_path: Path, monkeypatch) -> None:
+    repo = make_fake_tts_repo(tmp_path)
+    monkeypatch.setenv("CHARMY_FAKE_TTS_LOG", str(tmp_path / "tts_requests.jsonl"))
+    monkeypatch.delenv("CHARMY_TTS_CACHE", raising=False)
+    cfg = Config(
+        repo_root=repo,
+        data_dir=tmp_path / "data",
+        packs_dir=tmp_path / "packs",
+        tts_disable=False,
+        tts_start_timeout_s=40.0,
+        tts_timeout_s=15.0,
+        token="t",
+    )
+    voice = {"profile": "kana", "engine": "voxcpm2", "mode": "placeholder", "placeholderVoice": "Ono_Anna"}
+    mgr = TTSManager(cfg)
+    try:
+        got = []
+        with pytest.raises(TTSError) as exc:
+            async for ev in mgr.stream("stream-error", voice):
+                got.append(ev)
+        assert exc.value.reason == "tts_error" and "boom" in exc.value.message
+        # nagłówek mógł zostać wysłany przed ramką błędu, ale żaden chunk audio nie wyciekł
+        assert [k for k, _ in got] in ([], ["start"])
+        # błąd nie trafia do cache
+        again = []
+        with pytest.raises(TTSError):
+            async for ev in mgr.stream("stream-error", voice):
+                again.append(ev)
+        assert again == [] or again[0][0] == "start"
+    finally:
+        await mgr.stop()
+
+
+def test_ws_turn_streams_audio_for_voxcpm2_pack(tmp_path: Path, packs_dir: Path, monkeypatch) -> None:
+    import yaml
+
+    repo = make_fake_tts_repo(tmp_path)
+    log_path = tmp_path / "tts_requests.jsonl"
+    monkeypatch.setenv("CHARMY_FAKE_TTS_LOG", str(log_path))
+    monkeypatch.delenv("CHARMY_TTS_CACHE", raising=False)
+    pack_path = packs_dir / "kana" / "pack.yaml"
+    pack = yaml.safe_load(pack_path.read_text(encoding="utf-8"))
+    pack["voice"]["engine"] = "voxcpm2"
+    pack_path.write_text(yaml.safe_dump(pack, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    cfg = Config(
+        repo_root=repo,
+        data_dir=tmp_path / "data",
+        packs_dir=packs_dir,
+        tts_disable=False,
+        autonomy_disable=True,
+        token="test-token",
+        tts_start_timeout_s=40.0,
+        tts_timeout_s=15.0,
+        extraction_timeout_s=2.0,
+    )
+    app = create_app(cfg)
+    with TestClient(app) as tc:
+        with tc.websocket_connect("/ws") as ws:
+            hello(ws)
+            send(ws, "user.text", {"text": "Hej"})
+            events = recv_until_idle(ws)
+            compact = []
+            for e in events:
+                p = e.get("payload", {})
+                if e["type"] == "state":
+                    compact.append(("state", p.get("state")))
+                elif e["type"] in ("utterance.line", "audio.stream.start", "audio.stream.chunk", "audio.stream.end", "audio.line"):
+                    compact.append((e["type"], p.get("lineId")))
+            assert ("audio.line", "turn-1-0") not in compact and ("audio.line", "turn-1-1") not in compact
+            assert compact[:4] == [
+                ("state", "thinking"),
+                ("state", "speaking"),
+                ("utterance.line", "turn-1-0"),
+                ("audio.stream.start", "turn-1-0"),
+            ]
+            line0 = compact[2:compact.index(("utterance.line", "turn-1-1"))]
+            assert line0[1:] == [
+                ("audio.stream.start", "turn-1-0"),
+                ("audio.stream.chunk", "turn-1-0"),
+                ("audio.stream.end", "turn-1-0"),
+            ]
+            chunks = [e for e in events if e["type"] == "audio.stream.chunk" and e["payload"]["lineId"] == "turn-1-0"]
+            assert base64.b64decode(chunks[0]["payload"]["dataBase64"]) == b"\x10\x00\xf0\xff" * 120
+            starts = [e for e in events if e["type"] == "audio.stream.start"]
+            assert starts[0]["payload"]["sampleRate"] == 24000 and starts[0]["payload"]["engine"] == "voxcpm2"
+            ends = [e for e in events if e["type"] == "audio.stream.end"]
+            assert len(ends) == 2 and ends[0]["payload"]["chunks"] == 1 and ends[0]["payload"]["cached"] is False
+            # druga linia tego samego tekstu? (przykładowe odpowiedzi mocka są różne) — sprawdzamy tylko brak audio.line
+            recv_until_type(ws, "memory.snapshot")
+    entries = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len([e for e in entries if e["path"] == "/synthesize_stream"]) >= 1
+    assert not any(e["path"] == "/synthesize" for e in entries)
