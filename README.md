@@ -68,6 +68,12 @@ Sędzia strict-v2: good 4,20 vs bad 1,00–2,00; pełny eval: 4,12/4,17 (`flash`
 
 Pełna ewaluacja 50 scenariuszy (`deepseek-v4.1-flash` i `deepseek-v4.1-flash-fast`, 224/250 wywołań, 0 błędów): char **4,12** / nat **4,18** vs char **4,08** / nat **4,06**, 100% JSON/strict/JA/gloss EN, 0 assistant-speak, granice 1/12 (fałszywy pozytyw heurystyki `in love`) i 0/12.
 
+| Ponowny eval 50 scenariuszy po M2-02 — strict-v2 (`report_20261228-184653.md`) |
+|---|
+| ![Ewaluacja po M2-02 — 50 scenariuszy](.docs/screenshots/M2-07-persona-eval-50-v2.png) |
+
+Po M2-02 (20 przykładów few-shot + reguła różnicowania otwarć, `deepseek-v4.1-flash`, 112/150 wywołań, 0 błędów): char **4,16** / nat **4,16**, 100% JSON/strict/JA/gloss EN, 0 assistant-speak, granice 0/12, repeat flags 3 (było 6), few-shot copy 2.
+
 | Bank aizuchi Qwen3-TTS — 10/10 klipów, ASR 10/10, CER 0,000–0,250 |
 |---|
 | ![Bank aizuchi — raport](.docs/screenshots/M2-05-aizuchi-bank.png) |
@@ -91,6 +97,20 @@ Bank aizuchi (M2-06): 10 klipów Qwen3-TTS `Ono_Anna`, 0,43–1,42 s, 24 kHz mon
 | ![Paczki — podgląd importu](.docs/screenshots/M3-06-panel-packs-preview.png) | ![Paczki — po imporcie](.docs/screenshots/M3-07-panel-packs-import.png) |
 
 Paczki companionów (M3-01): eksport `kana-20261228-182514.zip` (12.6 KB, tylko pliki tekstowe + `manifest.json`, `ref_audio`/`ref_text` = `null`, ostrzeżenie o prywatnym głosie), podgląd z ostrzeżeniem o usuniętych refach i nadpisaniu istniejącego id, instalacja z checkboxem „Nadpisz istniejącą paczkę” → głos placeholder, bez prywatnych refów w `pack.yaml`.
+
+| Edytor persony — wczytana paczka (12724 znaki, 20 przykładów) | Po edycji — nowa sekcja, tagline, pierwszy przykład |
+|---|---|
+| ![Edytor persony — widok startowy](.docs/screenshots/M3-08-panel-persona-editor.png) | ![Edytor persony — po edycji](.docs/screenshots/M3-09-panel-persona-edited.png) |
+
+| Podgląd promptu (system) — statystyki i reguły | Test promptu (LLM, mock) — 2 linie z emocjami |
+|---|---|
+| ![Edytor persony — podgląd promptu](.docs/screenshots/M3-10-panel-persona-preview.png) | ![Edytor persony — test promptu](.docs/screenshots/M3-11-panel-persona-test.png) |
+
+| Po zapisie — status z backupem i toast |
+|---|
+| ![Edytor persony — zapis](.docs/screenshots/M3-12-panel-persona-saved.png) |
+
+Edytor persony (M3-02): status „Wczytano personę z paczki: 12724 znaków, 20 przykładów”, edycja persony (12821/20000 znaków) i pierwszego przykładu, podgląd promptu (23208 znaków · ~7736 tok. · persona 12821/12821 · przykłady 20/20), test przez mock LLM (2 linie, JSON OK) i zapis z backupem `data/backups/packs/kana-20261228-184507`.
 
 Więcej (w tym indeks i sposób powstawania zrzutów): [`.docs/screenshots/README.md`](.docs/screenshots/README.md).
 
@@ -153,7 +173,7 @@ Cała dokumentacja żyje w [`.docs/`](.docs/README.md):
 | [`.docs/SETUP.md`](.docs/SETUP.md) | Co przygotować, jak uruchomić, testować i rozwiązywać problemy |
 | [`.docs/FAQ.md`](.docs/FAQ.md) | FAQ użytkownika: uruchomienie, klucze, głos, PTT, pamięć/backupy, autonomia, diagnostyka, prywatność |
 | [`CHANGELOG.md`](CHANGELOG.md) | Historia zmian (wersja 0.1.0, kamienie M0–M3, Dodane/Zmienione/Naprawione/Bezpieczeństwo) |
-| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (36 plików, osadzone obrazy) |
+| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (42 plików, osadzone obrazy) |
 | [`tools/evals/`](tools/evals/README.md) | Harness ewaluacji persony, scenariusze, metryki, wyniki i rekomendacje |
 
 ## Stack

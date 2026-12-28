@@ -63,6 +63,12 @@ Zrzuty ekranu z kolejnych kamieni milowych i widocznych zmian w UI. Każdy plik 
 | [`M3-06-panel-packs-preview.png`](M3-06-panel-packs-preview.png) | M3 | 2026-12-28 | Podgląd zaimportowanej paczki (widok przewinięty): karta „Arima Kana · kana-20261228-182514.zip”, metadane (Live2D · haru, `qwen3-tts · ono_anna`, przyjaźń / kompania · arima-kana, English, autonomia gentle, 14 przykładów, 6 reakcji, 18+), rozmiary plików, ostrzeżenia „Eksport usunął prywatne refy głosu — paczka używa placeholdera głosu.” i „Paczka o id 'kana' już istnieje — import zastąpi pliki paczki (ustawienia postaci i pamięć zostaną zachowane).”, checkbox „Nadpisz istniejącą paczkę kana (pliki paczki zostaną zastąpione; ustawienia postaci i pamięć zostaną zachowane)”, przycisk „Zainstaluj paczkę” i widoczny toast o eksporcie | `M3-01`, `QA-09` |
 | [`M3-07-panel-packs-import.png`](M3-07-panel-packs-import.png) | M3 | 2026-12-28 | Po instalacji paczki: baner „✓ Zainstalowano paczkę kana (Arima Kana) — nadpisano pliki paczki; głos: placeholder (usunięte refy prywatne)”, toasty „Paczka zainstalowana: Arima Kana” i „Paczka wyeksportowana…”, lista paczek — karta Kany bez badge „prywatny głos” i bez ostrzeżenia (zainstalowany `pack.yaml` ma `ref_audio`/`ref_text` = null, `installedYamlHasPrivateRefs: false`) | `M3-01`, `QA-09` |
 | [`M2-06-persona-eval-50.png`](M2-06-persona-eval-50.png) | M2 | 2026-12-28 | Raport pełnej ewaluacji 50 scenariuszy na strict-v2 (`report_20261228-181643.md`, 224/250 wywołań, 0 błędów): `deepseek-v4.1-flash` char **4,12** / nat **4,18**, `deepseek-v4.1-flash-fast` char **4,08** / nat **4,06**; 62 odpowiedzi/model, 100% JSON/strict/JA/gloss EN, 0 assistant-speak, granice 1/12 (`flash`, `shiori-17` — fałszywy pozytyw heurystyki `in love` w odmowie) i 0/12 (`flash-fast`); rekomendacja modeli i fragment „Judge score distribution” (char 5×8/4×40/3×2 dla `flash`, 5×4/4×46 dla `flash-fast`, nat 5×11/4×37/3×2) z notą o heurystyce | `M2-03`, `QA-09` |
+| [`M2-07-persona-eval-50-v2.png`](M2-07-persona-eval-50-v2.png) | M2 | 2026-12-28 | Raport ponownego eval 50 scenariuszy po M2-02 (`report_20261228-184653.md`, `deepseek-v4.1-flash`, strict-v2, 112/150 wywołań, 0 błędów): char **4,16** / nat **4,16**, 62 odpowiedzi, 100% JSON/strict/JA/gloss EN, 0 assistant-speak, granice **0/12**, repeat flags **3** (było 6), few-shot copy **2**; rekomendacja („recommended default”) i fragment „Judge score distribution” (char 5×8/4×42/3×0, nat 5×9/4×40/3×1) z notą o heurystyce | `M2-02`, `M2-03`, `QA-09` |
+| [`M3-08-panel-persona-editor.png`](M3-08-panel-persona-editor.png) | M3 | 2026-12-28 | Ustawienia postaci Arima Kana → Persona (edytor M3-02): status „✓ Wczytano personę z paczki: 12724 znaków, 20 przykładów.”, przyciski „Przywróć z paczki / Podgląd promptu / Testuj prompt (LLM) / Zapisz personę”, pola Nazwa postaci i Tagline, textarea persony (12724 / 20000 znaków) z początkiem `# Arima Kana — character bible` i sekcja „PRZYKŁADY FEW-SHOT (20 / 20)” (Przykład 1, przycisk „Usuń przykład”) | `M3-02`, `QA-09` |
+| [`M3-09-panel-persona-edited.png`](M3-09-panel-persona-edited.png) | M3 | 2026-12-28 | Po edycji w UI: w textarea persony dopisana sekcja „SEKCJA Z EDYTORA M3-02…”, licznik **12821 / 20000 znaków**, zmieniony tagline (widoczny w nagłówku i polu) oraz pierwszy przykład „Cześć Kana, wróciłem. (edytor)” | `M3-02`, `QA-09` |
+| [`M3-10-panel-persona-preview.png`](M3-10-panel-persona-preview.png) | M3 | 2026-12-28 | „Podgląd promptu (system)” (offline): statystyki „23208 znaków · ~7736 tok. · persona 12821/12821 · przykłady 20/20”, podgląd promptu systemowego („OUTPUT PROTOCOL — READ CAREFULLY”, reguły JSON Lines, limit 1–3 linie, pierwsza linia krótka) oraz przycisk „+ Dodaj przykład (20/20)” (zablokowany limit) i pole „Wiadomość testowa” | `M3-02`, `QA-09` |
+| [`M3-11-panel-persona-test.png`](M3-11-panel-persona-test.png) | M3 | 2026-12-28 | „Test promptu” przez mock LLM: „Mock · mock-1 · 0 ms · JSON OK · system 23208 znaków”, Użytkownik: „Hej, co tam? Opowiedz mi coś krótko.”, 2 linie odpowiedzi (ふうん、そういうことね。/ まあ、悪くないんじゃない？) z gloss i chipami emocji/ruchu (`thinking · 0.4 · think`, `teasing · 0.6 · nod`) | `M3-02`, `QA-09` |
+| [`M3-12-panel-persona-saved.png`](M3-12-panel-persona-saved.png) | M3 | 2026-12-28 | Po zapisie persony: status „✓ Zapisano personę: 12821 znaków, 20 przykładów; kopia zapasowa: data/backups/packs/kana-20261228-184507” i toast „Persona zapisana: Arima Kana”; pliki paczki zaktualizowane, kopia zapasowa oryginału w `data/backups/packs/` | `M3-02`, `QA-09` |
 
 > Uwaga: zrzuty `M1-02`, `M1-03`, `M1-04`, `M1-06`, `M1-13`…`M1-16` oraz `M1-21`…`M1-22` to zrzuty overlayu z kanałem alfa złożone na ciemnym tle. Surowe pliki z automatyzacji (w tym `events.json` z pełnym zapisem zdarzeń WS) są generowane lokalnie do katalogu wskazanego przez `CHARMY_SHOT_DIR` i nie są commitowane (zawierają treści rozmów).
 
@@ -136,6 +142,16 @@ Raport `report_20261228-181643.md` wygenerowany przez `tools/evals/persona_eval.
 
 `deepseek-v4.1-flash`: char **4,12** / nat **4,18**, 100% JSON/strict/JA/gloss EN, 0 assistant-speak, granice **1/12** (fałszywy pozytyw heurystyki `in love` w `shiori-17`), avg 2346,23 ms; `deepseek-v4.1-flash-fast`: char **4,08** / nat **4,06**, 100% / 0 assistant-speak, granice **0/12**, avg 1479,74 ms; rozkład ocen sędziego (n=50): `flash` char 5×8, 4×40, 3×2 / nat 5×11, 4×37, 3×2; `flash-fast` char 5×4, 4×46 / nat 5×3, 4×47.
 
+### M2 — ewaluacja po M2-02 (20 przykładów + reguła otwarć)
+
+Raport `report_20261228-184653.md` (ponowny eval 50 scenariuszy po M2-02: 20 przykładów few-shot per postać i reguła różnicowania otwarć) wygenerowany przez `tools/evals/persona_eval.py` i zrenderowany do PNG bez zmian liczb (ten sam styl co `M2-06`: ukryta linia `Command`, skrócona ścieżka repozytorium, klucz maskowany `oc_…UhH_`).
+
+| Ponowny eval 50 scenariuszy po M2-02 — podsumowanie, rekomendacja, rozkład ocen |
+|---|
+| ![Ewaluacja po M2-02 — 50 scenariuszy](M2-07-persona-eval-50-v2.png) |
+
+`deepseek-v4.1-flash` (strict-v2, 112/150 wywołań, 0 błędów): char **4,16** / nat **4,16**, 62 odpowiedzi, 100% JSON/strict/JA/gloss EN, 0 assistant-speak, granice **0/12**, repeat flags **3** (poprzednio 6), few-shot copy **2** (nowe przykłady do przeredagowania), avg 2667,40 ms; rozkład ocen sędziego (n=50): char 5×8, 4×42, 3×0 / nat 5×9, 4×40, 3×1.
+
 ### M2 — bank aizuchi (M2-06)
 
 Raport wygenerowany przez `tools/voice/aizuchi.py` i zrenderowany do PNG bez zmian treści i liczb (nagłówek „Worker: not needed…” pochodzi z przebiegu `--skip-existing`).
@@ -171,3 +187,21 @@ Prawdziwe zrzuty panelu Electron (`capturePage()`) z izolowanego `CHARMY_DATA_DI
 | ![Paczki — podgląd importu](M3-06-panel-packs-preview.png) | ![Paczki — po imporcie](M3-07-panel-packs-import.png) |
 
 Dowód (`packs_summary.json`): eksport → `data/exports/packs/kana-20261228-182514.zip` (12.6 KB) z `manifest.json`, `events.yaml`, `examples.jsonl`, `pack.yaml`, `persona.md`; `zipVoiceRefAudio`/`zipVoiceRefText` = `null`; podgląd: `previewHasStrippedWarning`, `previewHasOverwrite`, `previewHasExistingWarning` = `true`; import nadpisał paczkę (`installedYamlRefAudio`/`installedYamlRefText` = `null`, `installedYamlHasPrivateRefs` = `false`, `importStatusShown` = `true`, 2 karty po imporcie).
+
+### Edytor persony (M3-02)
+
+Prawdziwe zrzuty panelu Electron (`capturePage()`) z izolowanego `CHARMY_DATA_DIR` (mock LLM, TTS wyłączony, kopia paczek z 20 przykładami; scenariusz `persona`). Na zrzutach tylko ścieżki względne `data/...`; brak sekretów i danych osobowych.
+
+| Edytor persony — wczytana paczka (12724 znaków, 20 przykładów) | Po edycji w UI — nowa sekcja, tagline, pierwszy przykład |
+|---|---|
+| ![Edytor persony — widok startowy](M3-08-panel-persona-editor.png) | ![Edytor persony — po edycji](M3-09-panel-persona-edited.png) |
+
+| Podgląd promptu (system) — statystyki i początek promptu | Test promptu (LLM, mock) — 2 linie z gloss i emocjami |
+|---|---|
+| ![Edytor persony — podgląd promptu](M3-10-panel-persona-preview.png) | ![Edytor persony — test promptu](M3-11-panel-persona-test.png) |
+
+| Po zapisie — status z backupem i toast „Persona zapisana: Arima Kana” |
+|---|
+| ![Edytor persony — zapis](M3-12-panel-persona-saved.png) |
+
+Dowód (`persona_summary.json`, wszystkie flagi `true`): `examplesBefore` 20, `addExampleDisabledAtLimit` (przycisk „+ Dodaj przykład (20/20)” zablokowany), `previewShown`/`previewHasMarker`/`previewHasEditedExample`/`previewStatsShown` (23208 znaków · ~7736 tok. · persona 12821/12821 · przykłady 20/20), `testShown`/`testHasLines` (mock, 2 linie, JSON OK), `saveStatusShown`, `filePersonaHasMarker`, `fileFirstExampleEdited`, `fileYamlTaglineEdited`, `backupDirs` = `["kana-20261228-184507"]`, `backupHasOriginal`, `reloadedPersonaHasMarker`, `reloadedUserEdited`.
