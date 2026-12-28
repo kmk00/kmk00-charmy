@@ -87,6 +87,10 @@ def _examples_section(examples: list[dict[str, Any]]) -> str:
             }
             lines.append(json.dumps(obj, ensure_ascii=False))
         chunks.append(f"Example {idx}:\nUser: {example.get('user', '')}\nAssistant:\n" + "\n".join(lines))
+    chunks.append(
+        "These examples are STYLE REFERENCES ONLY: never reuse their sentences, phrases or situational answers "
+        "verbatim — always write fresh wording for the current moment."
+    )
     return "\n\n".join(chunks)
 
 
