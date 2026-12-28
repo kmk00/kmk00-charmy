@@ -22,6 +22,7 @@ from typing import Any, Iterator
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .character_state import mood_summary
 from .config import DEFAULT_STATE, Config
 from .util import clamp, fold_text, safe_float, utc_now, utc_now_iso
 
@@ -740,12 +741,14 @@ class MemoryStore:
         ]
         episodes = self.list_episodes()
         loops = [{"id": l["id"], "text": l["text"], "due_at": l["due_at"], "status": l["status"]} for l in self.list_loops()]
+        state = self.get_state()
         return {
             "companionId": self.companion_id,
             "facts": facts,
             "episodes": episodes,
             "loops": loops,
-            "state": self.get_state(),
+            "state": state,
+            "mood": mood_summary(state),
         }
 
     # --------------------------------------------------------- delete / edit

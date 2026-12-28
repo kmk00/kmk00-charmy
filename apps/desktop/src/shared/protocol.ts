@@ -522,12 +522,25 @@ export interface RelationState {
   valence: number;
 }
 
+export interface MoodInfo {
+  key: string;
+  label: string;
+  tone: string;
+  maxLines: number;
+  neutralEmotion: string | null;
+  preferEmotions: string[];
+  avoidEmotions: string[];
+  intensityScale: number;
+  motionHint: string;
+}
+
 export interface MemorySnapshot {
   companionId: string;
   facts: MemoryFact[];
   episodes: MemoryEpisode[];
   loops: MemoryLoop[];
   state: RelationState;
+  mood?: MoodInfo;
 }
 
 export interface ServerEvent {

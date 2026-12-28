@@ -16,6 +16,7 @@ from typing import Any
 
 from .aizuchi import pick_aizuchi
 from .asr import ASRError, ASRService
+from .character_state import apply_mood_to_line, derive_mood
 from .avatar_inspector import AvatarCatalogError, load_avatar_catalog
 from .autonomy import AutonomyManager
 from .config import Config
@@ -734,14 +735,18 @@ class Orchestrator:
             "active_app": self.context.get("activeApp") if self.autonomy.enabled else None,
         }
         messages = build_chat_messages(pack, eff, state, retrieval, history, text, ctx)
-        parser = LineStreamParser(gloss_language=eff.bubble_language, max_lines=eff.llm_max_lines)
+        # M2-04: nastrój ze stanu postaci ogranicza długość odpowiedzi i wpływa na wyraz twarzy.
+        mood = derive_mood(state)
+        max_lines = max(1, min(eff.llm_max_lines, int(mood["maxLines"])))
+        parser = LineStreamParser(gloss_language=eff.bubble_language, max_lines=max_lines)
         lines_out: list[Line] = []
         spoke = False
 
         async def handle_line(line: Line) -> None:
             nonlocal spoke
-            if len(lines_out) >= eff.llm_max_lines:
+            if len(lines_out) >= max_lines:
                 return
+            line = apply_mood_to_line(line, mood)
             if not spoke:
                 await self._emit_state(companion_id, "speaking")
                 spoke = True

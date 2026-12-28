@@ -2153,3 +2153,60 @@ textarea {
 .voice-error {
   color: #ff7b86;
 }
+
+/* --- Stany postaci / nastrój (M2-04) --- */
+.mood-card {
+  margin: 12px 0 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #2a2f3a);
+  background: rgba(232, 93, 138, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+.mood-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.mood-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 12px;
+  color: #fff;
+  background: #4b5563;
+}
+.mood-card.mood-irritated .mood-badge {
+  background: #d9534f;
+}
+.mood-card.mood-tired .mood-badge {
+  background: #6b7280;
+}
+.mood-card.mood-down .mood-badge {
+  background: #5b6b8c;
+}
+.mood-card.mood-distant .mood-badge {
+  background: #64748b;
+}
+.mood-card.mood-warm .mood-badge {
+  background: #e85d8a;
+}
+.mood-card.mood-cheerful .mood-badge {
+  background: #e09b2d;
+}
+.mood-card.mood-calm .mood-badge {
+  background: #3f9a7a;
+}
+.mood-row {
+  line-height: 1.45;
+}
+.mood-row strong {
+  opacity: 0.8;
+  margin-right: 4px;
+}

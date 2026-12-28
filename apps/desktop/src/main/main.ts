@@ -2017,6 +2017,115 @@ async function runVoiceScenario(client: AutoCoreClient, dir: string): Promise<vo
   await sleep(400);
 }
 
+async function runMoodScenario(client: AutoCoreClient, dir: string): Promise<void> {
+  log('[auto] scenario: mood');
+  if (!panelWin) return;
+  const js = async (code: string): Promise<any> => {
+    try {
+      return await panelWin!.webContents.executeJavaScript(code, true);
+    } catch (err) {
+      log('[auto] mood js error:', String(err), '||', code.replace(/\s+/g, ' ').slice(0, 120));
+      throw err;
+    }
+  };
+  const scrollTo = async (sel: string, block: ScrollLogicalPosition = 'center'): Promise<void> => {
+    await js(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (el) el.scrollIntoView({ block: ${JSON.stringify(block)} }); })()`);
+    await sleep(400);
+  };
+
+  // 1) Zakładka Pamięć: paski stanu + karta nastroju (M2-04)
+  panelWin.webContents.send('charmy:automation', { action: 'ui.companion', companionId: 'kana', tab: 'memory' });
+  await sleep(1000);
+  const deadline = Date.now() + 8000;
+  let hasMood = false;
+  while (Date.now() < deadline) {
+    hasMood = Boolean(await js(`!!document.querySelector('[data-memory="mood"]')`));
+    if (hasMood) break;
+    await sleep(200);
+  }
+  await sleep(500);
+  await scrollTo('[data-memory="mood"]', 'center');
+  await sleep(500);
+  await captureWindow(panelWin, dir, 'mood-1-memory-tab.png');
+  const memoryInfo = await js(`(() => ({
+    moodLabel: (document.querySelector('[data-memory="mood-label"]') || {}).innerText || '',
+    moodCard: (document.querySelector('[data-memory="mood"]') || {}).innerText || '',
+    bars: Array.from(document.querySelectorAll('.bar')).map((b) => (b.innerText || '').replace(/\\s+/g, ' ').trim()),
+  }))()`);
+
+  // 2) Zakładka Persona → Podgląd promptu: sekcja nastroju w promptcie systemowym
+  panelWin.webContents.send('charmy:automation', { action: 'ui.companion', companionId: 'kana', tab: 'persona' });
+  await sleep(1400);
+  const clickedPreview = await js(`(() => {
+    const b = Array.from(document.querySelectorAll('button')).find((x) => (x.textContent || '').includes('Podgląd promptu') && !x.disabled);
+    if (b) { b.click(); return true; }
+    return false;
+  })()`);
+  const pdeadline = Date.now() + 8000;
+  let promptInfo: any = null;
+  while (Date.now() < pdeadline) {
+    promptInfo = await js(`(() => {
+      const pre = document.querySelector('[data-persona="prompt"]');
+      if (!pre) return null;
+      const text = pre.innerText || '';
+      const lines = text.split('\\n');
+      const idx = lines.findIndex((l) => l.includes('Current mood:'));
+      const lh = parseFloat(getComputedStyle(pre).lineHeight) || 17;
+      if (idx >= 0) pre.scrollTop = Math.max(0, (idx - 3) * lh);
+      const card = pre.closest('.persona-preview');
+      if (card) card.scrollIntoView({ block: 'center' });
+      return {
+        idx,
+        totalChars: text.length,
+        moodBlock: idx >= 0 ? lines.slice(Math.max(0, idx - 1), idx + 6).join('\\n') : '',
+      };
+    })()`);
+    if (promptInfo && promptInfo.idx >= 0) break;
+    await sleep(300);
+  }
+  await sleep(900);
+  // React potrafi przerysować podgląd po komunikacie statusu — przewiń pre jeszcze raz tuż przed zrzutem.
+  const scrolled = await js(`(() => {
+    const pre = document.querySelector('[data-persona="prompt"]');
+    if (!pre) return { ok: false };
+    const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+    let node = null;
+    while ((node = walker.nextNode())) {
+      const at = (node.textContent || '').indexOf('Current mood:');
+      if (at >= 0) {
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, Math.min((node.textContent || '').length, at + 1));
+        const rect = range.getBoundingClientRect();
+        const preRect = pre.getBoundingClientRect();
+        pre.scrollTop = Math.max(0, pre.scrollTop + (rect.top - preRect.top) - 70);
+        return { ok: true, scrollTop: pre.scrollTop, topDelta: rect.top - preRect.top };
+      }
+    }
+    return { ok: false, reason: 'text-not-found' };
+  })()`);
+  log('[auto] mood prompt scroll:', JSON.stringify(scrolled));
+  await sleep(350);
+  await captureWindow(panelWin, dir, 'mood-2-prompt-preview.png');
+
+  const summary = {
+    hasMood,
+    moodLabel: memoryInfo.moodLabel,
+    moodCard: memoryInfo.moodCard,
+    bars: memoryInfo.bars,
+    clickedPreview,
+    promptHasMoodSection: !!promptInfo && promptInfo.idx >= 0,
+    promptMoodBlock: promptInfo ? promptInfo.moodBlock : '',
+    promptChars: promptInfo ? promptInfo.totalChars : 0,
+    promptScroll: scrolled,
+  };
+  log('[auto] mood summary:', JSON.stringify({ ...summary, moodCard: summary.moodCard.slice(0, 140) }));
+  fs.writeFileSync(path.join(dir, 'mood_summary.json'), JSON.stringify(summary, null, 2));
+  fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify(client.events.map((ev) => ({ type: ev.type, payload: ev.payload })), null, 2));
+  panelWin.webContents.send('charmy:automation', { action: 'ui.close' });
+  await sleep(400);
+}
+
 async function runAutomation(): Promise<void> {
   const dir = process.env.CHARMY_SHOT_DIR;
   if (!dir) return;
@@ -2082,6 +2191,10 @@ async function runAutomation(): Promise<void> {
     }
     if (scenario === 'voice') {
       await runVoiceScenario(client, dir);
+      return;
+    }
+    if (scenario === 'mood') {
+      await runMoodScenario(client, dir);
       return;
     }
 

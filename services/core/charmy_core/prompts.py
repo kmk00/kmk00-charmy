@@ -6,6 +6,7 @@ import json
 from datetime import datetime
 from typing import Any
 
+from .character_state import derive_mood, format_mood_prompt
 from .config import EMOTIONS, MOTIONS
 from .parser import Line
 from .settings import EffectiveSettings
@@ -94,13 +95,9 @@ def _examples_section(examples: list[dict[str, Any]]) -> str:
     return "\n\n".join(chunks)
 
 
-def _state_section(state: dict[str, float]) -> str:
-    return (
-        "Current inner state (0..1; let it subtly color your tone, never state numbers aloud):\n"
-        f"affinity={state.get('affinity', 0.5):.2f} trust={state.get('trust', 0.5):.2f} "
-        f"annoyance={state.get('annoyance', 0.1):.2f} energy={state.get('energy', 0.7):.2f} "
-        f"valence={state.get('valence', 0.1):.2f}"
-    )
+def _state_section(state: dict[str, float], effective_max_lines: int | None = None) -> str:
+    """Sekcja stanu i nastroju postaci (M2-04): ton, długość, wyraz twarzy, intensywność."""
+    return format_mood_prompt(state, effective_max_lines=effective_max_lines)
 
 
 def format_memory_section(retrieval: dict[str, Any]) -> str:
@@ -152,7 +149,7 @@ def build_chat_messages(
     examples = _examples_section(pack.examples)
     if examples:
         system_parts.append(examples)
-    system_parts.append(_state_section(state))
+    system_parts.append(_state_section(state, getattr(eff, 'llm_max_lines', None)))
     system_parts.append(format_memory_section(retrieval))
     ctx_lines = [f"Current local time: {context.get('time') or current_time_context()}"]
     if context.get("active_app"):
@@ -252,6 +249,7 @@ TIME: {now_text}
 USER CONTEXT: idleSeconds={context.get('idleSeconds', 0)}, activeApp={context.get('activeApp')}
 CHARACTER: {pack.name} — {pack.tagline}
 STATE: {json.dumps(state, ensure_ascii=False)}
+MOOD: {derive_mood(state)['key']} ({derive_mood(state)['label']}) — {derive_mood(state)['tone']}. Keep the message to 1-2 lines.
 RECENT LINES (do not repeat): {json.dumps(recent_lines[-4:], ensure_ascii=False)}
 
 MEMORY:

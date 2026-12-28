@@ -2493,6 +2493,43 @@ function CompanionSettingsModal({
                 })}
               </div>
 
+              {memory.mood && (
+                <div className={`mood-card mood-${memory.mood.key}`} data-memory="mood">
+                  <div className="mood-head">
+                    <span className="mood-badge" data-memory="mood-label">
+                      {memory.mood.label}
+                    </span>
+                    <span className="muted">
+                      nastrój ze stanu relacji (M2-04) · limit <strong>{memory.mood.maxLines}</strong>{' '}
+                      {memory.mood.maxLines === 1 ? 'linia' : 'linie'} · intensywność ×{memory.mood.intensityScale.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="mood-row" data-memory="mood-tone">
+                    <strong>Ton (prompt):</strong> {memory.mood.tone}
+                  </div>
+                  <div className="mood-row" data-memory="mood-expression">
+                    <strong>Wyraz twarzy:</strong>{' '}
+                    {memory.mood.preferEmotions.length > 0 || memory.mood.avoidEmotions.length > 0 ? (
+                      <>
+                        {memory.mood.preferEmotions.length > 0 && <>preferowane {memory.mood.preferEmotions.join(', ')}</>}
+                        {memory.mood.avoidEmotions.length > 0 && <> · unikane {memory.mood.avoidEmotions.join(', ')}</>}
+                        {memory.mood.neutralEmotion && (
+                          <>
+                            {' '}
+                            · neutralne linie → <span className="mono">{memory.mood.neutralEmotion}</span>
+                          </>
+                        )}
+                      </>
+                    ) : (
+                      'dowolna emocja pasująca do linii'
+                    )}
+                  </div>
+                  <div className="mood-row">
+                    <strong>Ruch:</strong> {memory.mood.motionHint}
+                  </div>
+                </div>
+              )}
+
               <div className="memory-section">
                 <div className="memory-section-head">
                   <h4>Fakty ({memory.facts.length})</h4>

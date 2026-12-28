@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, TYPE_CHECKING
 
+from .character_state import mood_for_lines
 from .config import Config
 from .llm import ChatOptions, LLMError
 from .parser import Line, normalize_line_dict, parse_json_loose, parse_line_dicts
@@ -384,6 +385,8 @@ class AutonomyManager:
             decision = DirectorDecision(False, "user_turn_active", [])
 
         if decision.speak and decision.lines:
+            # M2-04: nastrój ogranicza długość i wpływa na wyraz twarzy także w autonomii.
+            decision = DirectorDecision(True, decision.reason, mood_for_lines(state, decision.lines, max_lines=2))
             # Rezerwujemy budżet i publikujemy decyzję PRZED utterance (kolejność WS).
             await self._publish(cid, trigger, decision)
             self._speak_times.append(now)
