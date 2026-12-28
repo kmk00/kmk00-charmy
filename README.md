@@ -138,6 +138,16 @@ Kreator głosu (M3-04): prawdziwe zrzuty panelu (`capturePage()`, scenariusz `vo
 
 Stany postaci (M2-04): stan relacji Kany (`Sympatia 50%`, `Zaufanie 50%`, `Irytacja 65%`, `Energia 70%`, `Nastrój 5%`, ustawiony przez `MemoryStore.update_state`) daje nastrój **`zirytowana`** — karta w zakładce Pamięć pokazuje `limit 2 linie · intensywność ×1.10`, ton `short, clipped and prickly…`, wyraz twarzy (`preferowane annoyed, angry, pout, teasing · unikane soft, shy, happy · neutralne linie → annoyed`) i ruch `small, tense motions (shake, turn_away); avoid laugh/greet`; ten sam nastrój trafia do promptu (`Current inner state: affinity=0.50 trust=0.50 annoyance=0.65 energy=0.70 valence=0.05`, `Current mood: irritated (zirytowana)…`, `Length in this mood: prefer 1-2 short spoken lines; never exceed 2.`, `Facial expression…`, `Intensity and motion: scale intensity by about 1.10…`).
 
+| Pamięć v2 (M2-07) — przed konsolidacją: `liczba: 1`, łańcuch `#1 Kraków → #2 Warszawa`, fakty z wagami | Po „Skonsoliduj teraz” — `liczba: 2`, raport `fakty 3, epizody 5`, toast |
+|---|---|
+| ![Pamięć v2 — przed konsolidacją](.docs/screenshots/M2-10-panel-memory-v2-before.png) | ![Pamięć v2 — po konsolidacji](.docs/screenshots/M2-11-panel-memory-v2-consolidated.png) |
+
+| Listy po konsolidacji — `herbata` waga 17%, `origami` wygaszony (decay), scalony epizod egzaminu, wątki `open`/`expired`/`open` |
+|---|
+| ![Pamięć v2 — listy po konsolidacji](.docs/screenshots/M2-12-panel-memory-v2-after-lists.png) |
+
+Pamięć v2 (M2-07): prawdziwe zrzuty panelu (`capturePage()`, scenariusz `memoryv2`, mock LLM, TTS wyłączony, baza Kany z `last_decay_at` 120 dni wstecz i `consolidation_count: 1`). Przed: `Ostatnia konsolidacja: 2026-08-30 19:21 · liczba: 1`, raport zerowy, `Sprzeczności (1)` z łańcuchem `#1 Kraków → #2 Warszawa`, `Kraków` przekreślony (`zastąpiony przez #2`), `herbata` waga 105% / odczyt 1×. Po kliknięciu „Skonsoliduj teraz”: `2026-12-28 19:21 · liczba: 2`, `Wygaszono: fakty 3, epizody 5 · usunięto: fakty 1, epizody 1 · scalono epizody 1, wątki 1 · wygasłe wątki 1 · zostało: fakty 2 (w tym zamknięte 4), epizody 3, otwarte wątki 2`, toast „Konsolidacja pamięci (kana): scalono epizody 1, wątki 1; wygasłe wątki 1; zostało 3 epizodów, 2 otwartych wątków.”; listy: `herbata` waga 17% / odczyt 1×, `origami` 16% `wygaszony (decay)`, `Epizody (3)` z scalonym `Rozmawiali o egzaminie z matematyki i stresie przed nim.` (ważność 70%), `Otwarte wątki (3)` — `open · 2026-12-30`, `expired · 2026-11-28`, `open · 2027-01-11`.
+
 | Autostart wyłączony (M3-06) — przełącznik, wpis menu `zainstalowany`, polecenie `~/…/scripts/run.sh` | Po kliknięciu — `Włączony` i toast „Autostart włączony — Charmy wystartuje przy następnym logowaniu.” |
 |---|---|
 | ![Autostart wyłączony](.docs/screenshots/M3-21-panel-autostart-off.png) | ![Autostart włączony](.docs/screenshots/M3-22-panel-autostart-on.png) |
@@ -214,7 +224,7 @@ Cała dokumentacja żyje w [`.docs/`](.docs/README.md):
 | [`.docs/SETUP.md`](.docs/SETUP.md) | Co przygotować, jak uruchomić, testować i rozwiązywać problemy |
 | [`.docs/FAQ.md`](.docs/FAQ.md) | FAQ użytkownika: uruchomienie, klucze, głos, PTT, pamięć/backupy, autonomia, diagnostyka, prywatność |
 | [`CHANGELOG.md`](CHANGELOG.md) | Historia zmian (wersja 0.1.0, kamienie M0–M3, Dodane/Zmienione/Naprawione/Bezpieczeństwo) |
-| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (55 plików, osadzone obrazy) |
+| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (58 plików, osadzone obrazy) |
 | [`tools/evals/`](tools/evals/README.md) | Harness ewaluacji persony, scenariusze, metryki, wyniki i rekomendacje |
 
 ## Stack

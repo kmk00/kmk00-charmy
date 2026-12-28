@@ -82,6 +82,9 @@ Zrzuty ekranu z kolejnych kamieni milowych i widocznych zmian w UI. Każdy plik 
 | [`M3-21-panel-autostart-off.png`](M3-21-panel-autostart-off.png) | M3 | 2026-12-28 | Ustawienia globalne → **Ogólne**: karta „Autostart przy logowaniu (XDG)” z przełącznikiem `Wyłączony`, opis „Wpis: /tmp/charmy-desktop-run/xdg-config/autostart/charmy.desktop — tworzony i usuwany przez aplikację (XDG_CONFIG_HOME/autostart/charmy.desktop).”, „Wpis w menu aplikacji (.desktop)” = `zainstalowany (/tmp/charmy-desktop-run/xdg-data/applications/charmy.desktop)` z podpowiedzią o `scripts/install-desktop.sh`, box „Polecenie autostartu: `"~/Pulpit/Projects/kmk00-charmy/scripts/run.sh"`” + podpowiedź terminalowa (`scripts/install-desktop.sh --autostart \| --no-autostart \| --uninstall`) | `M3-06`, `QA-09` |
 | [`M3-22-panel-autostart-on.png`](M3-22-panel-autostart-on.png) | M3 | 2026-12-28 | Po kliknięciu przełącznika w Electronie (IPC `autostart:set`): przełącznik `Włączony` (różowy), toast „Autostart włączony — Charmy wystartuje przy następnym logowaniu.”; wpis `/tmp/charmy-desktop-run/xdg-config/autostart/charmy.desktop` utworzony z `Exec="~/…/scripts/run.sh"`, `Path`, `Icon=charmy`, `X-GNOME-Autostart-enabled=true`, `X-GNOME-Autostart-Delay=8` (po ponownym kliknięciu plik zniknął) | `M3-06`, `QA-09` |
 | [`M3-23-packaged-appimage-panel.png`](M3-23-packaged-appimage-panel.png) | M3 | 2026-12-28 | Panel **spakowanego** `Charmy-0.1.0-x86_64.AppImage` po świeżym pierwszym starcie (izolowane `XDG_DATA_HOME`, `--appimage-extract-and-run`, `CHARMY_TTS_DISABLE=1`): karty Arima Kana / Kurose Shiori, badge `Core online`, sekcja „Silniki”: `Mózg (LLM)` OpenCode Go `niedostępne` (świeże dane bez klucza), `Głos (TTS)` `TTS wyłączone (CHARMY_TTS_DISABLE=1).` `niedostępne`, **`Słuch (ASR)` `faster-whisper dostępny (model: small).` `gotowe`** (zielone) — spakowana aplikacja skopiowała runtime, `uv` utworzył `.venv` z `--extra asr`, rdzeń wstał i overlay załadował Live2D | `M3-06`, `QA-09` |
+| [`M2-10-panel-memory-v2-before.png`](M2-10-panel-memory-v2-before.png) | M2 | 2026-12-28 | Ustawienia postaci Arima Kana → **Pamięć** **przed** konsolidacją (scenariusz `memoryv2`, izolowane dane, mock LLM, TTS wyłączony, baza pamięci Kany z `last_decay_at` 120 dni wstecz i `consolidation_count: 1`): paski stanu (`Sympatia 50%`, `Zaufanie 50%`, `Irytacja 10%`, `Energia 70%`, `Nastrój 10%`), karta nastroju `spokojna` (`nastrój ze stanu relacji (M2-04) · limit 3 linie · intensywność ×1.00`, `Ton (prompt): even and balanced — follow the character bible's default register`), karta „Konsolidacja pamięci (M2-07)” z przyciskiem „Skonsoliduj teraz” i statusem `Ostatnia konsolidacja: 2026-08-30 19:21 · liczba: 1 · działa nocą (03:00) lub na żądanie`, raport `Wygaszono: fakty 0, epizody 0 · usunięto: fakty 0, epizody 0 · scalono epizody 0, wątki 0 · wygasłe wątki 0 · zostało: fakty 4 (w tym zamknięte 4), epizody 5, otwarte wątki 4`; sekcja „Sprzeczności (1)” z łańcuchem `USER · CITY` `#1 Kraków → #2 Warszawa` (`zastąpione: 1 · powód: contradicted (zamknięte zachowują historię)`); początek „Fakty (4)”: `Kraków` (przekreślony) `ważność 70% · waga 100% · odczyt 0× · zastąpiony przez #2 · 2026-12-28` i `Warszawa …` | `M2-07`, `QA-09` |
+| [`M2-11-panel-memory-v2-consolidated.png`](M2-11-panel-memory-v2-consolidated.png) | M2 | 2026-12-28 | Po kliknięciu „Skonsoliduj teraz” (ręczna konsolidacja, WS `memory.consolidate`): `Ostatnia konsolidacja: 2026-12-28 19:21 · liczba: 2 · działa nocą (03:00) lub na żądanie`, raport `Wygaszono: fakty 3, epizody 5 · usunięto: fakty 1, epizody 1 · scalono epizody 1, wątki 1 · wygasłe wątki 1 · zostało: fakty 2 (w tym zamknięte 4), epizody 3, otwarte wątki 2`; toast „Konsolidacja pamięci (kana): scalono epizody 1, wątki 1; wygasłe wątki 1; zostało 3 epizodów, 2 otwartych wątków.”; ta sama sekcja „Sprzeczności (1)” (`#1 Kraków → #2 Warszawa`) i początek „Fakty (4)” | `M2-07`, `QA-09` |
+| [`M2-12-panel-memory-v2-after-lists.png`](M2-12-panel-memory-v2-after-lists.png) | M2 | 2026-12-28 | Listy przewinięte **po** konsolidacji: fakty `herbata` (`ważność 70% · waga 17% · odczyt 1× · 2026-12-28`) i `origami` (przekreślony, `ważność 30% · waga 16% · odczyt 0× · wygaszony (decay) · 2026-12-28`); `Epizody (3)` — scalony `Rozmawiali o egzaminie z matematyki i stresie przed nim.` (`2026-08-30 19:21 · ważność 70% · waga 2% · odczyt 0× · ładunek +0.10`), `Premiera sztuki w teatrze i próba generalna.` (`+0.40`) i `Długa rozmowa o książce fantasy.` (`+0.30`); `Otwarte wątki (3)` — `Zapytać o egzamin z matematyki` (`open · termin 2026-12-30`), `Zapytać o rozmowę kwalifikacyjną` (`expired · termin 2026-11-28`) i `Kupić bilety na koncert` (`open · termin 2027-01-11`); przyciski „Reset relacji i nastroju” / „Wyczyść całą pamięć tej postaci” i toast konsolidacji | `M2-07`, `QA-09` |
 
 > Uwaga: zrzuty `M1-02`, `M1-03`, `M1-04`, `M1-06`, `M1-13`…`M1-16` oraz `M1-21`…`M1-22` to zrzuty overlayu z kanałem alfa złożone na ciemnym tle. Surowe pliki z automatyzacji (w tym `events.json` z pełnym zapisem zdarzeń WS) są generowane lokalnie do katalogu wskazanego przez `CHARMY_SHOT_DIR` i nie są commitowane (zawierają treści rozmów).
 
@@ -292,5 +295,79 @@ Dowód (`desktop_summary.json`, przebieg `desktop` z izolowanymi XDG; ścieżki 
   "clickedOff": true,
   "removedAfterOff": true,
   "entryText": "[Desktop Entry]\nType=Application\nName=Charmy\nExec=\"<repo>/scripts/run.sh\"\nPath=<repo>\nIcon=charmy\n...\nX-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=8\n"
+}
+```
+
+### Pamięć v2 — wagi, sprzeczności, konsolidacja (M2-07)
+
+Prawdziwe zrzuty panelu Electron (`capturePage()`, 1120×820, bez obróbki poza zmianą nazwy pliku) z izolowanego Electrona: scenariusz `memoryv2`, mock LLM, TTS wyłączony, izolowane `data/` i `packs/`. Baza pamięci Kany ma `last_decay_at` **120 dni wstecz** (względem `2026-12-28`) i `consolidation_count: 1`; wśród faktów są sprzeczne `USER · CITY` (`Kraków` zastąpiony przez `Warszawa`, łańcuch `#1 → #2`), `herbata` (czytana 1×) i `origami`; wśród wątków — otwarte, zaległy i przyszły. Na zrzutach tylko fikcyjna postać Arima Kana, teksty pamięci i ścieżki względne; brak sekretów i danych osobowych.
+
+| Przed konsolidacją — `liczba: 1`, raport zerowy, łańcuch `#1 Kraków → #2 Warszawa`, fakty z wagami | Po kliknięciu „Skonsoliduj teraz” — `liczba: 2`, raport `fakty 3, epizody 5`, toast konsolidacji |
+|---|---|
+| ![Pamięć v2 — przed konsolidacją](M2-10-panel-memory-v2-before.png) | ![Pamięć v2 — po konsolidacji](M2-11-panel-memory-v2-consolidated.png) |
+
+| Listy po konsolidacji — `herbata` waga 17%, `origami` wygaszony (decay), scalony epizod egzaminu, wątki `open`/`expired`/`open` |
+|---|
+| ![Pamięć v2 — listy po konsolidacji](M2-12-panel-memory-v2-after-lists.png) |
+
+Przed → po (ręczna konsolidacja przy `elapsedDays` = 120,0001):
+
+| Sekcja | Przed (`M2-10`) | Po (`M2-11`/`M2-12`) |
+|---|---|---|
+| `Ostatnia konsolidacja` | `2026-08-30 19:21 · liczba: 1` | `2026-12-28 19:21 · liczba: 2` |
+| Wygaszono | fakty 0, epizody 0 | fakty **3**, epizody **5** |
+| Usunięto | fakty 0, epizody 0 | fakty **1**, epizody **1** |
+| Scalono | epizody 0, wątki 0 | epizody **1**, wątki **1** |
+| Wygasłe wątki | 0 | **1** |
+| Zostało | fakty 4 (zamknięte 4), epizody 5, otwarte wątki 4 | fakty 2 (zamknięte 4), epizody **3**, otwarte wątki **2** |
+| Fakty | `Kraków` 70% / waga 100% / odczyt 0× / zastąpiony przez #2; `Warszawa` 80% / waga 100%; `herbata` 70% / waga 105% / odczyt 1×; `origami` 30% / waga 100% | `Kraków` (zamknięty, przekreślony); `Warszawa` waga 16%; `herbata` waga **17%** / odczyt 1×; `origami` waga **16%** / `wygaszony (decay)` (przekreślony) |
+| Epizody | 5 (w tym 2 scalone do jednego) | 3 — scalony `Rozmawiali o egzaminie z matematyki i stresie przed nim.` (ważność 70%, waga 2%, ładunek +0.10), `Premiera sztuki w teatrze i próba generalna.`, `Długa rozmowa o książce fantasy.` |
+| Otwarte wątki | 4 | 3 — `Zapytać o egzamin z matematyki` (`open · 2026-12-30`), `Zapytać o rozmowę kwalifikacyjną` (`expired · 2026-11-28`), `Kupić bilety na koncert` (`open · 2027-01-11`) |
+
+Dowód (`memoryv2_summary.json`):
+
+```json
+{
+  "ready": true,
+  "clicked": true,
+  "before": {
+    "count": "1",
+    "status": "Ostatnia konsolidacja: 2026-08-30 19:21 · liczba: 1 · działa nocą (03:00) lub na żądanie",
+    "report": "Wygaszono: fakty 0, epizody 0 · usunięto: fakty 0, epizody 0 · scalono epizody 0, wątki 0 · wygasłe wątki 0 · zostało: fakty 4 (w tym zamknięte 4), epizody 5, otwarte wątki 4",
+    "contradictionChain": "#1 Kraków → #2 Warszawa"
+  },
+  "afterCount": "2",
+  "after": {
+    "count": "2",
+    "status": "Ostatnia konsolidacja: 2026-12-28 19:21 · liczba: 2 · działa nocą (03:00) lub na żądanie",
+    "report": "Wygaszono: fakty 3, epizody 5 · usunięto: fakty 1, epizody 1 · scalono epizody 1, wątki 1 · wygasłe wątki 1 · zostało: fakty 2 (w tym zamknięte 4), epizody 3, otwarte wątki 2",
+    "contradictionChain": "#1 Kraków → #2 Warszawa"
+  },
+  "lists": {
+    "episodes": [
+      "Rozmawiali o egzaminie z matematyki i stresie przed nim. 2026-08-30 19:21 · ważność 70% · waga 2% · odczyt 0× · ładunek +0.10 ✕",
+      "Premiera sztuki w teatrze i próba generalna. 2026-08-30 19:21 · ważność 80% · waga 2% · odczyt 0× · ładunek +0.40 ✕",
+      "Długa rozmowa o książce fantasy. 2026-08-30 19:21 · ważność 75% · waga 2% · odczyt 0× · ładunek +0.30 ✕"
+    ],
+    "loops": [
+      "Zapytać o egzamin z matematyki open · termin 2026-12-30 ✕",
+      "Zapytać o rozmowę kwalifikacyjną expired · termin 2026-11-28 ✕",
+      "Kupić bilety na koncert open · termin 2027-01-11 ✕"
+    ]
+  },
+  "manualLog": {
+    "companionId": "kana",
+    "source": "manual",
+    "report": {
+      "at": "2026-12-28T19:21:40+00:00",
+      "elapsedDays": 120.0001,
+      "decayed": { "facts": 3, "episodes": 5 },
+      "pruned": { "facts": 1, "episodes": 1, "purgedFacts": 0, "cappedEpisodes": 0 },
+      "mergedEpisodes": 1,
+      "dedupedLoops": 1,
+      "expiredLoops": 1,
+      "remaining": { "factsActive": 2, "factsTotal": 4, "episodes": 3, "loopsOpen": 2 }
+    }
+  }
 }
 ```
