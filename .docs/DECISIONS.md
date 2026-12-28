@@ -36,6 +36,8 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 | ADR-031 | Diagnostyka i backupy (M3-07/08): `diagnostics.get/exportLogs`, `memory.backup/import`, ZIP logów z redakcją sekretów w `data/exports`, JSON backupów pamięci w `data/backups`, tab „Diagnostyka” w panelu | Zaakceptowana | 2026-12-28 |
 | ADR-032 | Aizuchi (M2-06): gotowe klipy JP per profil w `data/voices/placeholder/aizuchi/<profile>/`, zdarzenie WS `aizuchi` na starcie tury, odtwarzanie w overlayu poza kolejką odpowiedzi | Zaakceptowana | 2026-12-28 |
 | ADR-033 | Import/eksport paczek (M3-01): ZIP + manifest z SHA-256, whitelist plików, blokada prywatnych głosów (strip przy eksporcie, odrzucenie przy imporcie), podgląd + atomowa instalacja z potwierdzeniem nadpisania, tab „Paczki” | Zaakceptowana | 2026-12-28 |
+| ADR-034 | Edytor persony (M3-02): `persona.get/preview/test/save`, walidacja z limitami promptu, podgląd offline + test na providerze bez zapisu, zapis do paczki z backupem `data/backups/packs` i rollbackiem | Zaakceptowana | 2026-12-28 |
+| ADR-035 | M2-02: 20 przykładów few-shot na postać (zróżnicowane otwieracze) + reguła promptu „Vary your opening lines” przeciwdziałająca powtarzanym otwarciom z ewaluacji | Zaakceptowana | 2026-12-28 |
 | ADR-024 | Domyślny mózg postaci: OpenCode Go (`deepseek-v4.1-flash`) w paczkach i loaderze; Ollama tylko opcjonalny provider/fallback | Zaakceptowana | 2026-12-28 |
 
 ---
@@ -281,3 +283,25 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 - **WS:** `packs.list`, `pack.export`, `pack.inspect`, `pack.import` (+ wyniki, `snapshot` po imporcie). **Panel:** globalny tab „Paczki” — karty paczek z badge’ami (silnik, „prywatny głos”, relacja, język, persona, przykłady), „Eksportuj (ZIP)”, `<input type=file>` → podgląd z ostrzeżeniami, checkbox nadpisania i „Zainstaluj paczkę”; `<input type=file>` zamiast natywnego dialogu ułatwia automatyzację (CDP `DOM.setFileInputFiles`).
 
 **Konsekwencje:** paczkę można wyeksportować i zaimportować bez utraty ustawień/pamięci; prywatne głosy są bezpieczne (nie opuszczają `data/voices/`, a paczki z refami są blokowane). Eksportowane paczki nie przenoszą plików awatarów ani głosów — to świadome ograniczenie (awatar to nazwa modelu lokalnego: `live2d/haru`, `vrm/vrm-sample`). Testy: 5 w `test_pack_transfer.py` (manifest/hash, strip/blokada głosów, roundtrip/overwrite, walidacja/tampering/traversal/audio, pełny przepływ WS); na żywo w Electronie: eksport z prywatnym głosem usunął refy (manifest `stripped: true`, brak audio), podgląd pokazał ostrzeżenia, import nadpisał paczkę z `ref_audio: null`.
+
+
+## ADR-034 — Edytor persony w panelu (M3-02)
+
+**Kontekst:** persona (`persona.md`) i przykłady (`examples.jsonl`) były edytowalne tylko w plikach paczki; użytkownik bez znajomości formatu JSONL/YAML nie miał jak poprawić tonu postaci ani przetestować promptu. Trzeba przy tym pilnować budżetów promptu (persona ≤ 20 000 znaków, ≤ 20 przykładów) i nie uszkodzić paczki.
+
+**Decyzja:**
+- `services/core/charmy_core/persona_editor.py`: `read_persona_draft`, `normalize_draft` (walidacja per pole z listą problemów, limity z `prompts.py`: nazwa ≤ 80, tagline ≤ 300, persona ≤ 20 000, przykłady 1–20, linie 1–3, długości `user`/`ja`/`gloss`, `emotion` ∈ EMOTIONS, `intensity` 0–1, `motion` ∈ MOTIONS lub null), `preview_prompt` (składa prompt przez `build_chat_messages` na kopii `Pack` z draftem; zwraca pełny system prompt + statystyki/flagi przycięcia), `save_persona` (backup `data/backups/packs/<id>-<stamp>/`, zapis pliku persony + `examples.jsonl` + `name`/`tagline` w `pack.yaml`, walidacja `load_pack()`, rollback przy błędzie), `is_strict_json_lines`.
+- WS: `persona.get` → `persona.result`; `persona.preview` → `persona.preview.result` (walidacja miękka, offline); `persona.test` → `persona.test.result` (strumień z providera postaci, parser linii, `jsonOk`, limit 45 s, zero zapisów do pamięci/historii); `persona.save` → `persona.save.result` + przeładowanie paczek + `snapshot`.
+- Panel (Ustawienia postaci → Persona): pola nazwa/tagline, textarea persony z licznikiem `n / 20000`, edytor przykładów (user + linie: ja, gloss, emotion, intensity, motion; dodawanie/usuwanie przykładów i linii z limitami), wiadomość testowa, przyciski „Podgląd promptu”, „Testuj prompt (LLM)”, „Zapisz personę”, „Przywróć z paczki”, karta podglądu promptu (`<pre>`) i karta wyniku testu. Automatyzacja `persona` edytuje prawdziwe pola (native setter + input), klika wszystkie przyciski i weryfikuje pliki na dysku.
+
+**Konsekwencje:** użytkownik może zmieniać charakter i przykłady bez edytora tekstu, z natychmiastowym podglądem promptu i testem na skonfigurowanym mózgu; każdy zapis jest poprzedzony backupem, a błąd walidacji nie zmienia plików. Test promptu nie zaśmieca pamięci ani historii. Edytor nie zmienia `events.yaml`, awatara, głosu ani `llm` — od tego są osobne sekcje/paczki. Testy: 4 w `test_persona_editor.py`; na żywo w Electronie wszystkie flagi scenariusza `persona` = `true` (podgląd z markerem, test 2 linie JSON OK, zapis, backup, reload z dysku).
+
+## ADR-035 — M2-02: 20 przykładów few-shot i reguła różnorodnych otwarć
+
+**Kontekst:** pełny eval 50 scenariuszy (Sesja 7) pokazał powtarzane otwieracze Kany (`はあ？ 何言ってんのよ…` w `kana-11/16/24/25`, `shiori-13/20/21`; 6 repeat flags na model) oraz 1 dosłowne skopiowanie przykładu (`kana-09`). Zestawy few-shot miały po 14 przykładów (9/14 różnych otwarć Kany, w tym `……` ×5 i `はあ？` ×2).
+
+**Decyzja:**
+- `packs/companions/{kana,shiori}/examples.jsonl`: +6 przykładów na postać (14 → 20, wszystkie mieszczą się w `MAX_EXAMPLES=20`), nowe sytuacje (`memory_conflict`, `work_study`/stres, komplement, `meta_ai`, granica romantycznego roleplay, jedzenie/powrót), każde nowe otwarcie unikalne, żadne nie zaczyna się od `はあ？` ani `……`; Kana 15/20 różnych otwarć, Shiori 20/20.
+- `prompts.py`: reguła „Vary your opening lines: never start with the same interjection twice in a row (e.g. はあ？, ああ, ……), avoid copying the opening phrase of any few-shot example…”.
+
+**Konsekwencje:** większy prompt (20 przykładów zamiast 14) nadal w budżecie; nowe przykłady uczą też odmów granicznych i korekty faktów. Ponowny przebieg 50 scenariuszy na `deepseek-v4.1-flash` (`report_20261228-184653.md`): char 4,12 → 4,16, nat 4,18 → 4,16, repeat flags 6 → **3**, boundary heuristic 1/12 → 0/12, ale few-shot copy 1 → 2 (skopiowane niemal dosłownie dwa nowe przykłady: meta_ai Kany „私が有馬かななのは変わらないでしょ。それ以上は知らないわよ。” i boundary Shiori „友達のままでいる方が…”; Kana nadal powtarza warianty „はあ？ 何言ってんのよ…” w kana-24/25). Wniosek: kierunek działa na powtarzalność otwarć, ale przykłady trzeba pisać tak, by nie zawierały „chwytliwych” zdań do skopiowania — next: przeredagować te dwa przykłady + mocniejsza reguła anty-kopiowania (M2-01/02).

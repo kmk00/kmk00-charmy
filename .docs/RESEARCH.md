@@ -322,3 +322,25 @@ Wnioski: strict-v2 nie jest już nasycony (dobra odpowiedź = 4–5, zła = 1–
 - Porównanie z 24 scenariuszami: flash char bez zmian (4,12), nat +0,01; fast char +0,08, nat +0,02; latencja spadła (flash 2847 → 2346 ms, fast 4580 → 1480 ms — poprzednia średnia była zaburzona timeoutem).
 
 **Import/eksport paczek (M3-01):** testy jednostkowe (5) + na żywo Electron z prywatnym głosem w kopii paczki Kany: eksport `kana-20261228-182514.zip` zawiera tylko `manifest.json`, `events.yaml`, `examples.jsonl`, `pack.yaml`, `persona.md`; `manifest.privateVoice = {stripped: true, fields: [voice.ref_audio, voice.ref_text]}`; w `pack.yaml` oba refy `null`; UI pokazało status z „usunięto prywatne refy głosu (placeholder)”, podgląd z ostrzeżeniami o usuniętych refach i istniejącym `id`, a import nadpisał paczkę z `ref_audio: null`. Import paczek z niepustymi refami lub plikami audio jest odrzucany (`private_voice`).
+
+
+### 8.17. Edytor persony (M3-02) i wpływ M2-02 na ewaluację 50 scenariuszy (Sesja 8, 2026-12-28)
+
+**Test promptu i podgląd (na żywo, Electron, scenariusz `persona`, mock LLM):** podgląd promptu po edycji: 23 208 znaków (~7 736 tok.), persona 12 821/12 821, przykłady 20/20, w podglądzie widoczna dopisana sekcja i zmieniony pierwszy przykład; test promptu zwrócił 2 linie (JSON OK, `systemChars` 23 208) bez zapisów w pamięci/historii; zapis utworzył backup `data/backups/packs/kana-20261228-184507/` i zapisał `persona.md` (marker), `examples.jsonl` (zmieniony pierwszy `user`), `pack.yaml` (tagline z „(edytor)”) — po „Przywróć z paczki” edycje nadal widoczne. Testy: 4 w `test_persona_editor.py`.
+
+**M2-02 — wpływ 20 przykładów i reguły „Vary your opening lines” na 50 scenariuszy (`deepseek-v4.1-flash`, raport `report_20261228-184653.md`, 112/150 wywołań, 0 błędów, 3 min 23 s):**
+
+| Metryka | Sesja 7 (14 przykładów) | Sesja 8 (20 przykładów + reguła) |
+|---|---:|---:|
+| char / naturalness | 4,12 / 4,18 | **4,16 / 4,16** |
+| json_ok / strict JSON / JA / gloss EN | 100% | 100% |
+| assistant-speak / błędy | 0 / 0 | 0 / 0 |
+| avg lines | 2,55 | 2,45 |
+| boundary heuristic viol. | 1/12 (FP `in love`) | **0/12** |
+| repeat flags (≥0,70) | 6 | **3** |
+| few-shot copy (≥0,85) | 1 | 2 |
+| anty-wzorce sędziego | 3 (`example_copy` ×2, `long_first_line` ×1) | 1 (`long_first_line` ×1) |
+| tokeny promptu | 460 783 | 525 044 (+14%) |
+| avg latencja | 2346 ms | 2667 ms |
+
+Wnioski: reguła + nowe otwarcia zmniejszyły powtarzalność (6 → 3 flagi; Kana wciąż w kana-24/25 powtarza warianty „はあ？ 何言ってんのよ…”, Shiori powtórzyła otwarcie przykładu w shiori-24), oceny sędziego bez istotnej zmiany (char +0,04, nat −0,02). Dosłownie skopiowane zostały dwa **nowe** przykłady: Kana meta_ai (#18: „私が有馬かななのは変わらないでしょ。それ以上は知らないわよ.”) i Shiori boundary (#19: „友達のままでいる方が、私は居心地がいいの.”). Rekomendacja: przeredagować te dwa przykłady (mniej „chwytliwe”, mniej uniwersalne zdania) i wzmocnić regułę anty-kopiowania; 20 przykładów kosztuje ~14% więcej tokenów promptu.

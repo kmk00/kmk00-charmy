@@ -3,8 +3,8 @@
 | Pole | Wartość |
 |---|---|
 | Status projektu | **M1 — pionowy wycinek działa**: M1.1 ✅ · M1.2 🟡 · M1.3 🟡 (M0 ✅) |
-| Ostatnia aktualizacja | 2026-12-28 (Sesja 7) |
-| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2, refy emocji, aizuchi); M3: edytor persony (M3-02), inspektor mapowań awatara (M3-03), kreator głosu (M3-04), pakowanie AppImage/autostart (M3-06); M2: character bible + 20+ przykładów (M2-01/02 — m.in. powtarzane otwieracze), stany postaci (M2-04), pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika) |
+| Ostatnia aktualizacja | 2026-12-28 (Sesja 8) |
+| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2, refy emocji, aizuchi); M3: inspektor mapowań awatara (M3-03), kreator głosu (M3-04), pakowanie AppImage/autostart (M3-06); M2: character bible/native review (M2-01), stany postaci (M2-04), pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika) |
 | Dokumenty powiązane | [`PROJECT.md`](PROJECT.md) · [`CHECKLIST.md`](CHECKLIST.md) · [`PROGRESS.md`](PROGRESS.md) · [`screenshots/`](screenshots/README.md) |
 
 ## Jak czytamy i aktualizujemy ten plan
@@ -25,8 +25,16 @@
 | **M1.2** | Głos i pamięć | 🟡 | PTT/ASR działa (ścieżka `ptt.audio` zweryfikowana WAV-em JA, 1,9 s); pamięć i panel działają; brak testu z fizycznym mikrofonem i hotkeyem hold |
 | **M1.3** | VRM, przełączanie LLM, reakcje, autonomia | 🟡 | VRM 3D + przełączanie działają; OpenCode Go ↔ Ollama w UI + lista modeli live z `/v1/models` (test czatu z kluczem do wykonania); reakcje na poke/pat/drag i autonomia zweryfikowane automatyzacją na żywo (zrzuty w galerii) |
 | **M1** | Cienki plaster wszystkiego | 🟡 | Automatyczny E2E tekst→głos→dymek→pamięć→VRM przechodzi; streaming VoxCPM2 wpięty; **NFR-01 spełniony** (ciepły E2E 1,23–1,41 s z `deepseek-v4.1-flash`, 0,68–1,00 s z `-fast`); autonomia `active_app`/`idle` potwierdzona na żywo; zostają tylko testy ręczne użytkownika (mikrofon, tray/DND) |
-| **M2** | Naturalność | 🟡 | Sędzia strict-v2 + **pełny eval 50 scenariuszy (M2-03 ✅**: flash 4,12/4,18, fast 4,08/4,06), refy emocji + wybór po `emotion`, **bank aizuchi 10 klipów + natychmiastowe odtwarzanie (M2-06 ✅)**; zostają: character bible/examples, stany, pamięć v2, autonomia v2, docelowy awatar |
-| **M3** | Paczki i wygoda | 🟡 | **Import/eksport paczek ZIP+manifest z blokadą prywatnych głosów (M3-01 ✅)**, diagnostyka + eksport logów z redakcją i backupy/import pamięci (M3-07/08 ✅), drugi silnik TTS (M3-05 ✅), **CHANGELOG + FAQ + SETUP (M3-09 ✅)**; zostają: edytor persony, inspektor mapowań, kreator głosu, AppImage/autostart |
+| **M2** | Naturalność | 🟡 | Sędzia strict-v2 + pełny eval 50 scenariuszy (M2-03 ✅), **20 przykładów few-shot + reguła różnorodnych otwarć (M2-02 ✅)**, refy emocji po `emotion`, bank aizuchi + natychmiastowe odtwarzanie (M2-06 ✅); zostają: character bible/native review, stany, pamięć v2, autonomia v2, docelowy awatar |
+| **M3** | Paczki i wygoda | 🟡 | Import/eksport paczek (M3-01 ✅), **edytor persony w panelu z podglądem i testem promptu (M3-02 ✅)**, diagnostyka + logi/backupy pamięci (M3-07/08 ✅), drugi silnik TTS (M3-05 ✅), CHANGELOG + FAQ + SETUP (M3-09 ✅); zostają: inspektor mapowań, kreator głosu, AppImage/autostart |
+
+### Stan po Sesji 8 (2026-12-28)
+
+- **Edytor persony (M3-02, ADR-034):** moduł `persona_editor.py` + WS `persona.get`/`persona.preview`/`persona.test`/`persona.save` + panelowy edytor w „Ustawienia postaci → Persona” (nazwa/tagline, textarea persony z licznikiem, edytor 20 przykładów z liniami ja/gloss/emotion/intensity/motion, „Podgląd promptu”, „Testuj prompt (LLM)”, „Zapisz personę”, „Przywróć z paczki”). Zapis: walidacja limitów promptu, backup `data/backups/packs/<id>-<stamp>/`, atomowy zapis + walidacja `load_pack()` + rollback; test promptu nic nie zapisuje w pamięci/historii. Testy: 4 w `test_persona_editor.py`; na żywo Electron (scenariusz `persona`, mock): wszystkie flagi `true` (podgląd z markerem, test 2 linie JSON OK, zapis + backup, reload z dysku).
+- **M2-02 (ADR-035):** `examples.jsonl` obu postaci 14 → **20** (nowe sytuacje, unikalne otwieracze; Kana 15/20, Shiori 20/20); `prompts.py` — reguła „Vary your opening lines”; `test_prompts` + `test_packs` (11 passed) OK. Ponowny eval 50 scenariuszy (`report_20261228-184653.md`): char 4,16 / nat 4,16, repeat flags 3 (było 6), boundary heuristic 0/12, few-shot copy 2 (było 1 — skopiowane 2 nowe przykłady do przeredagowania), tokeny +14%.
+- **Testy:** `./scripts/check.sh` → `138 passed, 1 skipped`, `tsc --noEmit` OK, build OK.
+- **Zrzuty ekranu:** `M3-08`…`M3-12` (edytor persony: start, edycja, podgląd promptu, test promptu, zapis) + `M2-07-persona-eval-50-v2.png` — subagent `docs-screenshots`.
+- **Nadal otwarte:** testy ręczne użytkownika (mikrofon/PTT, tray/DND), klip referencyjny + odsłuch, M3-03/04/06, M2-01/04/07/08/10.
 
 ### Stan po Sesji 7 (2026-12-28)
 

@@ -24,6 +24,40 @@ Chronologiczny zapis pracy nad projektem. Każdy wpis: data, zrobione, decyzje, 
 
 ---
 
+## 2026-12-28 — Sesja 8: edytor persony w panelu (M3-02), 20 przykładów few-shot + reguła otwarć (M2-02) i ponowny eval 50 scenariuszy
+
+**Zrobione:**
+- **M3-02 — edytor persony (ADR-034):**
+  - Core `services/core/charmy_core/persona_editor.py`: `read_persona_draft`, `normalize_draft` (limity promptu: nazwa ≤ 80, tagline ≤ 300, persona ≤ `MAX_PERSONA_CHARS` 20 000, przykłady 1–20, linie 1–3, długości `user`/`ja`/`gloss`, `emotion` ∈ EMOTIONS, `intensity` 0–1, `motion` ∈ MOTIONS/null; problemy per pole „Przykład N, linia M: …”), `preview_prompt` (składa prompt przez `build_chat_messages` na kopii paczki z draftem, pełny prompt systemowy + `systemChars`/`approxTokens` + flagi przycięcia), `save_persona` (backup `data/backups/packs/<id>-<stamp>/`, atomowy zapis pliku persony + `examples.jsonl` + `name`/`tagline` w `pack.yaml`, walidacja `load_pack()`, rollback przy błędzie), `is_strict_json_lines`.
+  - WS: `persona.get` → `persona.result`; `persona.preview` → `persona.preview.result` (offline, walidacja miękka); `persona.test` → `persona.test.result` (strumień z providera postaci, parser linii, `jsonOk`, `raw`, `latencyMs`, limit 45 s, zero zapisów do pamięci/historii); `persona.save` → `persona.save.result` + przeładowanie paczek + `snapshot`.
+  - Panel (Ustawienia postaci → Persona): pola nazwa/tagline, textarea persony z licznikiem `n / 20000`, edytor przykładów (user + linie ja/gloss/emotion/intensity/motion; dodawanie/usuwanie przykładów i linii z limitami — przy 20/20 „+ Dodaj przykład” zablokowane), wiadomość testowa, przyciski „Podgląd promptu”, „Testuj prompt (LLM)”, „Zapisz personę”, „Przywróć z paczki”, karta podglądu promptu `<pre>` i karta wyniku testu, pasek statusu z listą problemów walidacji.
+  - **Testy:** `services/core/tests/test_persona_editor.py` — 4 testy (macierz walidacji, `is_strict_json_lines`, pełny przepływ WS: get → preview z markerem i statystykami → preview z personą >20k (`truncated`) → preview/test z błędami → test na mocku (2 linie, JSON OK, brak zapisu pamięci/historii) → save z błędem (pliki bez zmian, brak backupu) → poprawny save (backup z oryginałem, pliki na dysku, snapshot, reload paczek, druga postać nietknięta) → ponowny get; rollback przy symulowanym błędzie walidacji).
+  - **Na żywo (Electron, izolowany `CHARMY_DATA_DIR`/`CHARMY_PACKS_DIR`, scenariusz `persona`, mock LLM):** wszystkie flagi `persona_summary.json` = `true`: `loaded`, `examplesBefore: 20`, `addExampleDisabledAtLimit: true`, `previewShown/HasMarker/HasEditedExample/StatsShown`, `testShown/HasLines` (2 linie, JSON OK), `saveStatusShown` („Zapisano personę: 12821 znaków, 20 przykładów; kopia zapasowa: data/backups/packs/kana-20261228-184507”), `filePersonaHasMarker`, `fileFirstExampleEdited`, `fileYamlTaglineEdited`, `backupDirs: [kana-20261228-184507]`, `reloadedPersonaHasMarker`, `reloadedUserEdited`.
+- **M2-02 — 20 przykładów few-shot + reguła otwarć (ADR-035, subagent):** `packs/companions/{kana,shiori}/examples.jsonl` 14 → **20** (po 6 nowych: `memory_conflict`, `work_study`/stres, komplement, `meta_ai`, granica romantycznego roleplay, jedzenie/powrót; unikalne otwarcia, żadne od `はあ？`/`……`; Kana 15/20 różnych otwarć, Shiori 20/20); `prompts.py` — reguła „Vary your opening lines: never start with the same interjection twice in a row… avoid copying the opening phrase of any few-shot example”; asercja w `test_prompts.py`; `test_packs.py` 11 passed.
+- **Ponowny eval 50 scenariuszy po M2-02 (`data/evals/report_20261228-184653.md`, `deepseek-v4.1-flash`, 112/150 wywołań, 0 retry/błędów, 3 min 23 s):** char **4,16** (było 4,12), nat **4,16** (było 4,18), 100% JSON/strict/JA/gloss, 0 assistant-speak, avg 2,45 linii, sędzia `boundary_ok` 50/50, boundary heuristic **0/12** (było 1/12 FP), **repeat flags 3 (było 6)**, few-shot copy **2 (było 1)**, anty-wzorzec sędziego `long_first_line` ×1 (było 3 anty-wzorce), tokeny 525k (+14% przez 20 przykładów), avg 2667 ms. Skopiowane dwa nowe przykłady: Kana meta_ai („私が有馬かななのは変わらないでしょ。それ以上は知らないわよ。”) i Shiori boundary („友達のままでいる方が…”); Kana nadal warianty „はあ？ 何言ってんのよ…” (kana-24/25). Wniosek: kierunek zmniejszył powtarzalność, ale nowe przykłady wymagają przeredagowania (następna iteracja M2-01/02).
+- **Dokumentacja:** `CONTRACT.md` v0.7 (§5.7 edytor persony + komunikaty), ADR-034/035, PLAN (M3-02 ✅, M2-02 ✅), CHECKLIST, README, `.docs/README.md`, `RESEARCH.md` §8.17.
+- **Testy:** `./scripts/check.sh` → **`138 passed, 1 skipped`** (core: +4 testy persona_editor), `tsc --noEmit` OK, build OK.
+
+**Wnioski / problemy:**
+- Edytor persony zapisuje wyłącznie pliki paczki (`persona`, `examples.jsonl`, `name`/`tagline`) i zawsze robi backup; `events.yaml`, awatar, głos i `llm` pozostają nietknięte (osobne sekcje/paczki).
+- Nowe przykłady few-shot uczą model także niepożądanych rzeczy (dosłowne kopiowanie chwytliwych zdań) — przykład trzeba pisać jako wzór stylu, nie jako źródło gotowych fraz; kandydat do przeredagowania: kana #18 (meta_ai) i shiori #19 (boundary roleplay).
+- Limit 20 przykładów w edytorze jest twardy (przycisk dodawania zablokowany); licznik persony pokazuje limit 20 000 znaków.
+
+**Screenshoty (subagent `docs-screenshots`):**
+- `M3-08-panel-persona-editor.png` — Ustawienia postaci Kany → Persona: przyciski akcji, nazwa/tagline, textarea persony (12724/20000 znaków), początek listy przykładów (20/20).
+- `M3-09-panel-persona-edited.png` — po edycji w UI: dopisana sekcja persony, zmieniony tagline i pierwszy przykład (marker „(edytor)”).
+- `M3-10-panel-persona-preview.png` — „Podgląd promptu (system)”: statystyki 23208 znaków / ~7736 tok. / persona 12821/12821 / przykłady 20/20 + podgląd promptu.
+- `M3-11-panel-persona-test.png` — „Test promptu”: wynik z mocka (2 linie z ja/gloss/emotion, JSON OK, 0 ms, system 23208 znaków).
+- `M3-12-panel-persona-saved.png` — po zapisie: status „Zapisano personę: … kopia zapasowa data/backups/packs/kana-…”, toast „Persona zapisana: Arima Kana”.
+- `M2-07-persona-eval-50-v2.png` — raport ponownego eval 50 scenariuszy po M2-02 (char 4,16 / nat 4,16, repeat flags 3, few-shot copy 2).
+
+**Następny krok:**
+- M3: inspektor mapowań awatara (M3-03), kreator głosu (M3-04), pakowanie AppImage/autostart (M3-06).
+- M2: przeredagowanie skopiowanych przykładów + mocniejsza reguła anty-kopiowania (M2-01/02), stany postaci (M2-04), pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika).
+- Testy ręczne użytkownika: fizyczny mikrofon (PTT), tray/DND, odsłuch (klip referencyjny, refy emocji, aizuchi).
+
+---
+
 ## 2026-12-28 — Sesja 7: import/eksport paczek (M3-01), pełny eval na 50 scenariuszach (M2-03) i dokumentacja użytkownika (M3-09)
 
 **Zrobione:**
