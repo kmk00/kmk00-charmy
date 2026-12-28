@@ -140,6 +140,111 @@ warmup), then all 4 refs validated **4/4 OK**, no rejections or empty audio.
 - If a target engine is Qwen3-TTS clone (0.6B), the same ref pairs work, but prompt build is
   ~0.2–0.9 s and cache is keyed per pair; prefer VoxCPM2 if latency matters.
 
+## `aizuchi.py` — placeholder aizuchi/reaction bank per voice profile (M2-06 foundation)
+
+Generates 10 short Japanese backchannels/reactions in Kana's register, normalized with
+`prep_ref.py` (silence trim + loudnorm −18 LUFS, mono 24 kHz PCM16), and writes them in a
+per-voice-profile layout so Core/Desktop can play them instantly from disk (no LLM/TTS in the
+loop). No extra dependencies beyond the core env (`faster-whisper` is optional for ASR validation;
+stdlib HTTP; `ffmpeg`/`ffprobe` for normalization). It does **not** require network access (only the
+local worker).
+
+```bash
+# one-shot: start own Qwen3-TTS worker on 127.0.0.1:51903, generate/validate, unload+stop it
+uv run --project services/core python tools/voice/aizuchi.py --start-worker
+# or use an already-running worker on a free port
+uv run --project services/core python tools/voice/aizuchi.py --worker-url http://127.0.0.1:51903
+# offline re-verify existing clips + regenerate manifests/report (no worker needed)
+uv run --project services/core python tools/voice/aizuchi.py --skip-existing
+# subsets / options
+uv run --project services/core python tools/voice/aizuchi.py --profiles kana --ids un,hee --force
+```
+
+| Option | Meaning |
+|---|---|
+| `--worker-url` | Qwen worker URL (default `http://127.0.0.1:51903`) |
+| `--out-dir` | output root (default `data/voices/placeholder/aizuchi`) |
+| `--profiles` | comma-separated voice profiles (default `kana,shiori`); first profile is synthesized, the rest are byte-copied from it |
+| `--ids` | optional subset of clip ids |
+| `--force` / `--skip-existing` | re-synthesize/overwrite (default) or keep existing `.wav`+`.txt`; if all exist, no worker is needed |
+| `--start-worker` | start this script's **own** Qwen3-TTS worker (0.6B by default, log `--worker-log`, `CHARMY_TTS_MAX_NEW_TOKENS=24` unless already set) and stop only that PID/process group (`POST /unload` + SIGTERM) on exit |
+| `--stop-worker` | with an existing worker: `POST /unload` when done (does not kill it) |
+| `--attempts` | max synthesis attempts per clip until checks pass (default 16) |
+| `--asr` / `--no-asr` | faster-whisper `small` (CPU int8, ja) validation during retries and in the report (default on) |
+| `--asr-model` | faster-whisper model name/size (default `small`) |
+
+Why retries: Qwen3-TTS CustomVoice samples at temperature 0.9 and very short interjections can
+loop/babble (`ううう…`, `へぇぇぇ…`, `はっはっ…`) on both 0.6B and 1.7B. Each attempt must be
+0.4–1.5 s, 24 kHz mono PCM16, non-silent, unclipped, and (with ASR on) transcribe to the expected
+text (CER ≤ 0.34 after punctuation/long-vowel normalization; repetition loops are rejected). When
+`--start-worker` is used, output tokens are capped at 24 (~1.9 s) so runaway attempts fail fast.
+`instruct` is sent only when `/health` reports `supports_instruct` (1.7B); 0.6B is enough for
+aizuchi and `instruct_honored: false` is recorded. Texts that repeatedly failed on 0.6B
+(`うん、うん。`, `……ふうん。`, `ふーん。`) were replaced by reliable ones; `instruct` style
+variants need a 1.7B worker.
+
+Output layout (`data/voices/placeholder/aizuchi/`, gitignored):
+
+| File | Contents |
+|---|---|
+| `manifest.json` | top-level index: schema, engine/model, profiles → manifest paths + clip counts + source |
+| `<profile>/manifest.json` | per-profile: `schema`, `voice_profile`, `placeholder_voice`, `engine`, `model`, `speaker`, `language`, `instruct_honored`, `clips[]` |
+| `<profile>/<id>.wav` | placeholder clip, mono 24 kHz PCM16 WAV, ~-18 LUFS, 0.4–1.5 s |
+| `<profile>/<id>.txt` | exact Japanese text (no romaji/emoji) |
+| `bench_report.md` / `.json` | validation table, attempts count, duration/RMS/peak, ASR transcript/CER/match, profile summary |
+
+Each clip entry contains `id`, `category` (`neutral` / `listening` / `thinking` / `soft` /
+`teasing`), `text`, `file`, `duration_s`, `rms_db`/`rms_dbfs`, `peak`, `sample_rate`, `channels`,
+`codec`, `instruct`, `instruct_honored`, `model`, `attempts`, `accepted_attempt`, `copied_from`
+and `validation {ok, issues}`. Default profiles `kana` and `shiori` both use the `ono_anna`
+placeholder, so the clips are synthesized once into the first profile and byte-copied into the
+second (identical audio, profile-specific manifest); when a real per-voice/seiyuu bank exists,
+re-run with that profile using its own voice/worker — the layout is already per profile.
+
+### Generated placeholder aizuchi (2026-12-28, Qwen3-TTS-12Hz-0.6B-CustomVoice, speaker Ono_Anna)
+
+Generated on a temporary 0.6B pass (instruct ignored), ASR `faster-whisper small`; 10/10 clips
+passed format/length/RMS/clipping checks and ASR match (CER ≤ 0.34):
+
+| id | category | text | duration s | RMS dBFS | peak | próby | ASR transcript | CER |
+|---|---|---|---:|---:|---:|---:|---|---:|
+| `un` | neutral | うん。 | 0.43 | -17.4 | 0.420 | 1 | うん | 0.000 |
+| `hee` | neutral | へえ。 | 0.46 | -17.9 | 0.456 | 1 | へぇ? | 0.000 |
+| `un_sou` | listening | うん、そう。 | 1.37 | -17.5 | 0.484 | 6 | うーん、そう。 | 0.000 |
+| `hee_sou` | listening | へえ、そう？ | 1.02 | -17.2 | 0.564 | 1 | へぇ、そう | 0.000 |
+| `sou_nano` | thinking | そうなの？ | 1.20 | -17.1 | 0.513 | 1 | そうな | 0.250 |
+| `uun` | thinking | うーん。 | 1.22 | -17.9 | 0.390 | 1 | うーん | 0.000 |
+| `naruhodo_ne` | soft | なるほどね。 | 1.42 | -16.8 | 0.516 | 2 | なるほどね | 0.000 |
+| `sokka` | soft | そっか。 | 1.08 | -19.0 | 0.586 | 2 | そっか… | 0.000 |
+| `maa_ne` | teasing | まあね。 | 0.68 | -17.4 | 0.446 | 1 | まあね | 0.000 |
+| `a_haihai` | teasing | あ、はい、はい。 | 1.16 | -18.5 | 0.441 | 1 | は、はいはい | 0.200 |
+
+All are 24 kHz mono PCM16, 0.43–1.42 s, RMS −16.8 to −19.0 dBFS, peak ≤ 0.59, no clipping (or
+silence). `sou_nano` and `a_haihai` have small ASR discrepancies (truncated final `の` / dropped
+leading `あ`); a human listening check is still recommended.
+
+### Limitations and M2-06 plan (instant playback in Core / Desktop)
+
+- These are **placeholders** synthesized with Qwen3-TTS `Ono_Anna` (synthetic voice, no consent
+  issue), not Kana's/Shiori's real voice. Both profile dirs currently contain identical audio;
+  the intended final bank is per voice/seiyuu under `data/voices/<profile>/aizuchi/` with the same
+  `<id>.wav` + `<id>.txt` + `manifest.json` layout (and `instruct`-driven style if a 1.7B worker is
+  used). `instruct_honored: false` means the current clips vary prosody only through the text.
+- Naturalness/emotion intensity and whether `a_haihai` reads as teasing were not judged by ear;
+  short clips from 0.6B are usable placeholders, not final voice direction.
+- **M2-06 wiring (proposed):** Core/Desktop loads the active profile's
+  `aizuchi/<profile>/manifest.json` at startup and preloads the WAV/PCM into memory (or a tiny
+  audio cache). Playback is triggered locally with **no LLM/TTS request**: (1) right after the
+  user starts a turn / while recording or transcribing → `listening` or `neutral` clip
+  (`un_sou`, `hee_sou`, `un`, `hee`); (2) while waiting for the LLM or TTS ("thinking" state) →
+  `thinking` clip (`sou_nano`, `uun`); (3) optional persona/emotion seasoning → `teasing`
+  (`maa_ne`, `a_haihai`) or `soft` (`naruhodo_ne`, `sokka`). Pick randomly within a category,
+  avoid immediate repeats, enforce a small cooldown (≈2–3 s) and stop/fade the aizuchi when the
+  real TTS response starts, so it never overlaps the companion's main line. Failures/missing file
+  should silently fall back to no aizuchi; never block the conversation.
+- Paths in manifests are relative to the manifest's directory (`file: "<id>.wav"`); resolve with
+  `profile_dir / clip["file"]` and read `text` from the manifest or sibling `<id>.txt`.
+
 ## `bakeoff.py` — compare TTS engines on fixed Japanese sentences
 
 ```bash

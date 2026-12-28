@@ -4384,7 +4384,16 @@ async function ensureKanaGreeted(client) {
       12e4,
       0
     );
-    await sleep(2600);
+    const greetAudio = client.events.find(
+      (ev) => ev.type === "audio.line" && ev.payload?.lineId === greetLine.payload.lineId
+    );
+    let waitMs = 2600;
+    if (greetAudio && typeof greetAudio._at === "number") {
+      const durMs = approxWavDurationMs(greetAudio) ?? 2600;
+      waitMs = Math.max(2600, durMs + 700 - (Date.now() - greetAudio._at));
+    }
+    log(`[auto] greeting playback wait: ${Math.round(waitMs)} ms`);
+    await sleep(waitMs);
   } else {
     await sleep(2500);
   }

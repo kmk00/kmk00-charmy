@@ -304,6 +304,8 @@ export class OverlayController {
       .then(() => this.ui.onLog(`aizuchi play ${String(payload?.id ?? '?')} (${Number(payload?.durationMs ?? 0)} ms)`))
       .catch((err) => {
         if (this.aizuchi === audio) this.aizuchi = null;
+        // The reply may start before the backchannel ends; stopAizuchi() pauses it on purpose.
+        if (err && (err as { name?: string }).name === 'AbortError') return;
         this.ui.onLog(`aizuchi play failed: ${String(err)}`);
       });
   }
