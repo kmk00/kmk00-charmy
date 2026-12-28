@@ -85,6 +85,8 @@ Zrzuty ekranu z kolejnych kamieni milowych i widocznych zmian w UI. Każdy plik 
 | [`M2-10-panel-memory-v2-before.png`](M2-10-panel-memory-v2-before.png) | M2 | 2026-12-28 | Ustawienia postaci Arima Kana → **Pamięć** **przed** konsolidacją (scenariusz `memoryv2`, izolowane dane, mock LLM, TTS wyłączony, baza pamięci Kany z `last_decay_at` 120 dni wstecz i `consolidation_count: 1`): paski stanu (`Sympatia 50%`, `Zaufanie 50%`, `Irytacja 10%`, `Energia 70%`, `Nastrój 10%`), karta nastroju `spokojna` (`nastrój ze stanu relacji (M2-04) · limit 3 linie · intensywność ×1.00`, `Ton (prompt): even and balanced — follow the character bible's default register`), karta „Konsolidacja pamięci (M2-07)” z przyciskiem „Skonsoliduj teraz” i statusem `Ostatnia konsolidacja: 2026-08-30 19:21 · liczba: 1 · działa nocą (03:00) lub na żądanie`, raport `Wygaszono: fakty 0, epizody 0 · usunięto: fakty 0, epizody 0 · scalono epizody 0, wątki 0 · wygasłe wątki 0 · zostało: fakty 4 (w tym zamknięte 4), epizody 5, otwarte wątki 4`; sekcja „Sprzeczności (1)” z łańcuchem `USER · CITY` `#1 Kraków → #2 Warszawa` (`zastąpione: 1 · powód: contradicted (zamknięte zachowują historię)`); początek „Fakty (4)”: `Kraków` (przekreślony) `ważność 70% · waga 100% · odczyt 0× · zastąpiony przez #2 · 2026-12-28` i `Warszawa …` | `M2-07`, `QA-09` |
 | [`M2-11-panel-memory-v2-consolidated.png`](M2-11-panel-memory-v2-consolidated.png) | M2 | 2026-12-28 | Po kliknięciu „Skonsoliduj teraz” (ręczna konsolidacja, WS `memory.consolidate`): `Ostatnia konsolidacja: 2026-12-28 19:21 · liczba: 2 · działa nocą (03:00) lub na żądanie`, raport `Wygaszono: fakty 3, epizody 5 · usunięto: fakty 1, epizody 1 · scalono epizody 1, wątki 1 · wygasłe wątki 1 · zostało: fakty 2 (w tym zamknięte 4), epizody 3, otwarte wątki 2`; toast „Konsolidacja pamięci (kana): scalono epizody 1, wątki 1; wygasłe wątki 1; zostało 3 epizodów, 2 otwartych wątków.”; ta sama sekcja „Sprzeczności (1)” (`#1 Kraków → #2 Warszawa`) i początek „Fakty (4)” | `M2-07`, `QA-09` |
 | [`M2-12-panel-memory-v2-after-lists.png`](M2-12-panel-memory-v2-after-lists.png) | M2 | 2026-12-28 | Listy przewinięte **po** konsolidacji: fakty `herbata` (`ważność 70% · waga 17% · odczyt 1× · 2026-12-28`) i `origami` (przekreślony, `ważność 30% · waga 16% · odczyt 0× · wygaszony (decay) · 2026-12-28`); `Epizody (3)` — scalony `Rozmawiali o egzaminie z matematyki i stresie przed nim.` (`2026-08-30 19:21 · ważność 70% · waga 2% · odczyt 0× · ładunek +0.10`), `Premiera sztuki w teatrze i próba generalna.` (`+0.40`) i `Długa rozmowa o książce fantasy.` (`+0.30`); `Otwarte wątki (3)` — `Zapytać o egzamin z matematyki` (`open · termin 2026-12-30`), `Zapytać o rozmowę kwalifikacyjną` (`expired · termin 2026-11-28`) i `Kupić bilety na koncert` (`open · termin 2027-01-11`); przyciski „Reset relacji i nastroju” / „Wyczyść całą pamięć tej postaci” i toast konsolidacji | `M2-07`, `QA-09` |
+| [`M2-13-panel-autonomy-v2-focus.png`](M2-13-panel-autonomy-v2-focus.png) | M2 | 2026-12-28 | Ustawienia globalne → **Autonomia** (scenariusz `autonomyv2`, izolowane dane/paczki, mock LLM, autonomiczne odzywki wyłączone env): przełączniki „Autonomia włączona” (on), „Wycisz mowę autonomiczną” (off), „Nie przeszkadzać (DND)” (`15 min` / `30 min` / `60 min`), blok „Tryb skupienia” z przyciskami `wyłączony`, **`praca`** (aktywny, różowy), `nauka`, `relaks` i opisem (praca/nauka wyciszają start, bezczynność, późną noc i aplikacje; relaks +15% szansy na odezwanie się z bezczynności; dyrektor dostaje instrukcję trybu w prompcie), pola `Budżet odzywek na godzinę` = 3, `na dzień` = 12, `Minimalny odstęp między odzywkami (s)` = 900, `Próg bezczynności (s)` = 900, dolny info-box o historii decyzji (`data/logs/autonomy.jsonl`) i 7 minutach ciszy po wiadomości | `M2-08`, `QA-09` |
+| [`M2-14-panel-autonomy-v2-history.png`](M2-14-panel-autonomy-v2-history.png) | M2 | 2026-12-28 | Panel główny po przełączeniu trybu skupienia: karty postaci (Arima Kana aktywna, `Mock · mock-1`), sekcja Silniki (`Mózg (LLM) Mock · mock-1 — Mock provider gotowy (bez połączenia sieciowego)`, `Głos (TTS) wyłączone (CHARMY_TTS_DISABLE=1)`, `Słuch (ASR) faster-whisper dostępny (model: small)`), karta „Autonomia” z badge **`tryb: praca`** i `czuwa` + przyciski `Nie przeszkadzać: 15 min / 30 min / 60 min` i historia 4 decyzji z `data/logs/autonomy.jsonl` (sprzed 130/80/35/8 minut): `milczy late_night mock: staying quiet 19:24`, `odezwała się open_loop due loop: exam follow-up 18:57`, `milczy idle mock: staying quiet 18:12`, `odezwała się startup mock: feels like a good moment 17:22` | `M2-08`, `QA-09` |
 
 > Uwaga: zrzuty `M1-02`, `M1-03`, `M1-04`, `M1-06`, `M1-13`…`M1-16` oraz `M1-21`…`M1-22` to zrzuty overlayu z kanałem alfa złożone na ciemnym tle. Surowe pliki z automatyzacji (w tym `events.json` z pełnym zapisem zdarzeń WS) są generowane lokalnie do katalogu wskazanego przez `CHARMY_SHOT_DIR` i nie są commitowane (zawierają treści rozmów).
 
@@ -369,5 +371,55 @@ Dowód (`memoryv2_summary.json`):
       "remaining": { "factsActive": 2, "factsTotal": 4, "episodes": 3, "loopsOpen": 2 }
     }
   }
+}
+```
+
+### Autonomia v2 — historia decyzji i tryby skupienia (M2-08)
+
+Prawdziwe zrzuty panelu Electron (`capturePage()`, 1120×820, bez obróbki poza zmianą nazwy pliku) z izolowanego Electrona: scenariusz `autonomyv2`, mock LLM, autonomiczne odzywki wyłączone env, izolowane `data/` i `packs/`. `data/logs/autonomy.jsonl` zawiera 4 decyzje dyrektora sprzed **130 / 80 / 35 / 8 minut** (względem `2026-12-28 ~20:00`). Na zrzutach tylko fikcyjne postacie (Arima Kana, Kurose Shiori), mock provider `Mock · mock-1`, teksty decyzji i ścieżki względne (`data/logs/autonomy.jsonl`); brak sekretów i danych osobowych.
+
+| Tryb skupienia — Ustawienia globalne → Autonomia: aktywny `praca` (różowy), budżety 3/h i 12/dzień, `minGap` 900 s, próg bezczynności 900 s | Panel główny — karta „Autonomia”: badge `tryb: praca`, `czuwa` i 4 decyzje z historii |
+|---|---|
+| ![Autonomia v2 — tryb skupienia w ustawieniach](M2-13-panel-autonomy-v2-focus.png) | ![Autonomia v2 — historia decyzji w panelu](M2-14-panel-autonomy-v2-history.png) |
+
+Przed → po (kliknięcie `praca` w „Tryb skupienia”):
+
+| Element | Przed (`autonomyv2_summary.json` → `before`) | Po (`settingsInfo` / `cardInfo`) |
+|---|---|---|
+| Aktywny tryb skupienia | `["off"]` (`wyłączony`) | `["work"]` (`praca`, różowy) |
+| `snapshotFocusMode` | — | `work` |
+| `minGapValue` | — | `900` (s) |
+| Badge karty „Autonomia” | — | `tryb: praca` + `czuwa` |
+| Historia decyzji na karcie | — | 4 wpisy (`snapshotHistoryLen: 4`): `milczy late_night mock: staying quiet 19:24`, `odezwała się open_loop due loop: exam follow-up 18:57`, `milczy idle mock: staying quiet 18:12`, `odezwała się startup mock: feels like a good moment 17:22` |
+| Przyciski DND | — | `15 min` / `30 min` / `60 min` |
+
+Zakres trybu skupienia (opis w UI, M2-08): `praca` i `nauka` wyciszają start, bezczynność, późną noc i aplikacje (zostają zaległe wątki i powrót po długiej przerwie; `nauka` dopuszcza też późną noc); `relaks` zwiększa szansę odezwania się z bezczynności (+15%) i pozwala na cieplejszy ton; dyrektor dostaje instrukcję trybu w prompcie.
+
+Dowód (`autonomyv2_summary.json`, skrót — pełny plik w `/tmp/charmy-autov2-shots/autonomyv2_summary.json`):
+
+```json
+{
+  "ready": true,
+  "clicked": true,
+  "before": {
+    "active": ["off"]
+  },
+  "active": "work",
+  "settingsInfo": {
+    "minGapValue": "900",
+    "active": ["work"]
+  },
+  "cardReady": true,
+  "cardInfo": {
+    "badge": "tryb: praca",
+    "history": [
+      "milczy late_night mock: staying quiet 19:24",
+      "odezwała się open_loop due loop: exam follow-up 18:57",
+      "milczy idle mock: staying quiet 18:12",
+      "odezwała się startup mock: feels like a good moment 17:22"
+    ]
+  },
+  "snapshotFocusMode": "work",
+  "snapshotHistoryLen": 4
 }
 ```
