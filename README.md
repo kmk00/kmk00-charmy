@@ -2,7 +2,7 @@
 
 Prywatny, lokalny companion na pulpit: postać anime (Live2D lub VRM 3D), która mówi po japońsku (klonowany głos TTS, zero-shot), pokazuje to, co mówi, w dymku w wybranym języku (EN/PL/JA), ma osobowość, pamięć krótko- i długotrwałą oraz reaguje na dotyk, bezczynność i kontekst komputera.
 
-> **Status (2026-12-28):** pionowy wycinek M1 działa — panel z 2 postaciami, przezroczysty overlay z Live2D i VRM 3D, lokalny japoński głos Qwen3-TTS i VoxCPM2 (wybór per postać, cache TTS), Ollama (`huihui_ai/gemma-4-abliterated:e4b`) i OpenCode Go (lista modeli live z `/v1/models`), pamięć SQLite per postać, ASR dla PTT, reakcje na dotyk (poke/pat/drag) i autonomia na żywo. Szczegóły postępu, testów ręcznych i następnych kroków: [`.docs/PROGRESS.md`](.docs/PROGRESS.md) i [`.docs/PLAN.md`](.docs/PLAN.md). Zweryfikowane na żywo: interakcje poke/drag/pat (prawdziwy kursor X11), autonomia (`return` → wypowiedź), czat OpenCode Go (`deepseek-v4.1-flash` – 3 linie JSON w ~2 s), PTT (F9 i przycisk toolbaru → nagranie → ASR; treść z fizycznego mikrofonu do testu ręcznego).
+> **Status (2026-12-28):** pionowy wycinek M1 działa — panel z 2 postaciami, przezroczysty overlay z Live2D i VRM 3D, lokalny japoński głos Qwen3-TTS i VoxCPM2 (wybór per postać, cache TTS), **domyślny mózg OpenCode Go** (`deepseek-v4.1-flash`, lista modeli live z `/v1/models`) z opcjonalną Ollamą jako fallbackiem, pamięć SQLite per postać, ASR dla PTT, reakcje na dotyk (poke/pat/drag) i autonomia na żywo. Szczegóły postępu, testów ręcznych i następnych kroków: [`.docs/PROGRESS.md`](.docs/PROGRESS.md) i [`.docs/PLAN.md`](.docs/PLAN.md). Zweryfikowane na żywo: interakcje poke/drag/pat (prawdziwy kursor X11), autonomia (`return` → wypowiedź), czat OpenCode Go (`deepseek-v4.1-flash` – 3 linie JSON w ~2 s), PTT (F9 i przycisk toolbaru → nagranie → ASR; treść z fizycznego mikrofonu do testu ręcznego).
 
 ## Podgląd
 
@@ -46,13 +46,13 @@ Więcej (w tym indeks i sposób powstawania zrzutów): [`.docs/screenshots/READM
 
 ## Co działa teraz
 
-- **Panel** (Electron + React): karty postaci z badge'ami (język dymka, LLM, głos, relacja), ustawienia globalne (język dymka, ASR, klawisz PTT, autonomia, klucz OpenCode, silniki, prywatność) i per postać (persona, dymek, głos: silnik Qwen3-TTS/VoxCPM2 + placeholder/klon z klipu, mózg: Ollama/OpenCode Go + model z listy live lub ręczny, autonomia: poziom/triggery, pamięć: fakty/epizody/wątki/stan relacji z edycją i usuwaniem).
+- **Panel** (Electron + React): karty postaci z badge'ami (język dymka, LLM, głos, relacja), ustawienia globalne (język dymka, ASR, klawisz PTT, autonomia, klucz OpenCode, silniki, prywatność) i per postać (persona, dymek, głos: silnik Qwen3-TTS/VoxCPM2 + placeholder/klon z klipu, mózg: OpenCode Go (domyślnie) / Ollama + model z listy live lub ręczny, autonomia: poziom/triggery, pamięć: fakty/epizody/wątki/stan relacji z edycją i usuwaniem).
 - **Przełączanie postaci bez restartu** — zmienia się awatar, persona, głos, pamięć i profil LLM.
 - **Overlay** — przezroczyste okno always-on-top z awatarem i dymkiem; typewriter i pasek postępu zsynchronizowane z linią; stany „Słucham…/Myśli…”.
 - **Live2D** (sample Haru, `pixi-live2d-display` + Cubism Core): idle, mruganie, oddech, 11 emocji (nadpisywanie parametrów), proceduralne ruchy, lipsync (amplituda + samogłoski z japońskiego tekstu), look-at za kursorem, strefy dotyku (poke/pat/drag zweryfikowane prawdziwym kursorem X11; `pat` wygrywa z trwającym `poke`).
 - **VRM 3D** (VRoid AvatarSample_A, `three` + `@pixiv/three-vrm`): ekspresje, viseme, mruganie, proceduralny idle, look-at, strefy dotyku.
 - **Głos** — lokalne workery: Qwen3-TTS 0.6B/1.7B (CustomVoice `Ono_Anna` + zero-shot klon z klipu) oraz **VoxCPM2** (2B, 48 kHz, klon zero-shot, `/synthesize_stream` ~40 ms do pierwszego chunk audio); wybór silnika per postać w panelu, automatyczne przełączanie workerów z zwalnianiem VRAM, cache dyskowy powtarzanych linii w `data/tts-cache/`. Zawsze po japońsku.
-- **Mózg** — Ollama (domyślnie `huihui_ai/gemma-4-abliterated:e4b`) lub OpenCode Go (wymaga klucza; w panelu lista rozwijalna z modelami pobieranymi na żywo z `/v1/models` — 42 modele — z przyciskiem odświeżania i fallbackiem bez klucza); wybór modelu per postać; fallback; format odpowiedzi: linie JSON `{ja, gloss, emotion, intensity, motion}`.
+- **Mózg** — **domyślnie OpenCode Go** (`deepseek-v4.1-flash`; wymaga klucza; w panelu lista rozwijalna z modelami pobieranymi na żywo z `/v1/models` — 42 modele — z przyciskiem odświeżania i fallbackiem bez klucza). Ollama (`huihui_ai/gemma-4-abliterated:e4b`) jest opcjonalnym providerem / awaryjnym fallbackiem. Wybór modelu per postać; format odpowiedzi: linie JSON `{ja, gloss, emotion, intensity, motion}`.
 - **Pamięć** — osobny SQLite per companion: krótkotrwała (historia + sesje), fakty z datami ważności, epizody, otwarte wątki, stan relacji; ekstrakcja po turze; podgląd/edycja/usuwanie/reset w panelu.
 - **PTT/ASR** — `faster-whisper` (CPU int8, model `small`) + nagrywanie WAV w overlayu; przetestowane na próbce japońskiej (1,9 s). Prawdziwy mikrofon i hold-to-talk czekają na test ręczny.
 - **Autonomia** — silnik w core (triggery, cooldowny, budżety, DND, dyrektor LLM) + kontekst z Electrona (`context.update` co 15 s: bezczynność, aktywna aplikacja); przebieg na żywo scenariusza `autonomy` potwierdził trigger `return` (dymek + wpis w panelu), `active_app` zwrócił `parse_error` → bezpieczna cisza (do poprawy).
@@ -62,7 +62,7 @@ Więcej (w tym indeks i sposób powstawania zrzutów): [`.docs/screenshots/READM
 
 - Pierwszy dźwięk w trybie lokalnym (Qwen3-TTS 0.6B, nie-streamingowy, RTF ~0,75) to ~4,2–4,7 s; VoxCPM2 ma RTF ~0,347 i streaming ~40 ms TTFA, ale Core nadal używa pełnych WAV-ów (brak klienta streamingu) — cel NFR-01 ≤1,5 s wymaga podłączenia streamingu lub optymalizacji TTS.
 - VoxCPM2 zajmuje ~6,9 GB VRAM i na 16 GB z równoległymi procesami może dostać `CUDA out of memory` przy bardzo długiej linii (bakeoff: 7/8, `08_long` OOM).
-- OpenCode Go: lista 42 modeli i `llm.models` zweryfikowane na żywo; pełny czat/`llm.test` z kluczem (`L-02`) czeka na test ręczny. PTT z fizycznym mikrofonem, tray, DND i toolbar pod kursorem — test ręczny.
+- OpenCode Go jest domyślnym mózgiem postaci: lista 42 modeli, `llm.models` i czat `deepseek-v4.1-flash` zweryfikowane na żywo; bez klucza panel pokazuje baner „Dodaj klucz” (przy włączonym fallbacku może awaryjnie zejść na Ollamę). PTT z fizycznym mikrofonem (treść), tray, DND i toolbar pod kursorem — test ręczny.
 - Autonomia: `active_app` dyrektor zwrócił nieparsowalną odpowiedź (`parse_error` → cisza); `idle`/`late_night`/`open_loop` tylko w testach jednostkowych.
 - Sędzia w ewaluacji persony jest nasycony (prawie same 5/5) — potrzebna kalibracja i przegląd japońskiego rejestru; 24 z docelowych 50 scenariuszy.
 - Sample awatarów (Haru / VRoid AvatarSample_A) — docelowy awatar Kany w M2; VRM 0.x renderowany jako unlit (obejście braku tekstur w three-vrm 3.7).
@@ -81,7 +81,7 @@ cd apps/desktop && npm install && npm run start:fast
 # albo z katalogu repo: ./scripts/run.sh   (dev: ./scripts/dev.sh, testy: ./scripts/check.sh, zrzuty: ./scripts/shoot.sh)
 ```
 
-Wymagania: Linux X11 (Cinnamon), Ollama z modelem `huihui_ai/gemma-4-abliterated:e4b` (lub zmień model w panelu), GPU NVIDIA ~16 GB VRAM dla lokalnego TTS (VoxCPM2 ~7 GB). Pełna instrukcja, testy i rozwiązywanie problemów: [`.docs/SETUP.md`](.docs/SETUP.md).
+Wymagania: Linux X11 (Cinnamon), **klucz OpenCode Go** (domyślny mózg postaci; Ollama opcjonalnie jako fallback/lokalny provider), GPU NVIDIA ~16 GB VRAM dla lokalnego TTS (VoxCPM2 ~7 GB). Pełna instrukcja, testy i rozwiązywanie problemów: [`.docs/SETUP.md`](.docs/SETUP.md).
 
 ## Dokumentacja
 
@@ -92,19 +92,19 @@ Cała dokumentacja żyje w [`.docs/`](.docs/README.md):
 | [`.docs/PROJECT.md`](.docs/PROJECT.md) | Pełny opis projektu: wymagania, architektura, formaty, pamięć, głos, LLM, awatary, autonomia, UI, prywatność |
 | [`.docs/PLAN.md`](.docs/PLAN.md) | Roadmapa M0–M3, status, bramki demo, kryteria ukończenia |
 | [`.docs/TEST_PLAN.md`](.docs/TEST_PLAN.md) | Plan testów M1: automatyzacja, scenariusze manualne, kryteria wyjścia, raport |
-| [`.docs/CHECKLIST.md`](.docs/CHECKLIST.md) | Szczegółowa, żywa checklista implementacji (155 zadań z ID i statusami) |
+| [`.docs/CHECKLIST.md`](.docs/CHECKLIST.md) | Szczegółowa, żywa checklista implementacji (156 zadań z ID i statusami) |
 | [`.docs/PROGRESS.md`](.docs/PROGRESS.md) | Dziennik postępu: co zrobione, pomiary, problemy, następne kroki |
 | [`.docs/RESEARCH.md`](.docs/RESEARCH.md) | Research i wyniki weryfikacji: modele TTS/LLM/ASR, awatary, źródła, licencje |
-| [`.docs/DECISIONS.md`](.docs/DECISIONS.md) | Log decyzji architektonicznych (ADR-001…ADR-023) |
+| [`.docs/DECISIONS.md`](.docs/DECISIONS.md) | Log decyzji architektonicznych (ADR-001…ADR-024) |
 | [`.docs/CONTRACT.md`](.docs/CONTRACT.md) | Kontrakt integracyjny Core ↔ Desktop ↔ TTS worker ↔ paczki (v0.2) |
 | [`.docs/SETUP.md`](.docs/SETUP.md) | Co przygotować, jak uruchomić, testować i rozwiązywać problemy |
-| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (19 plików, osadzone obrazy) |
+| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (21 plików, osadzone obrazy) |
 | [`tools/evals/`](tools/evals/README.md) | Harness ewaluacji persony, scenariusze, metryki, wyniki i rekomendacje |
 
 ## Stack
 
 - **Desktop:** Electron 45 + TypeScript + React 19 + Vite 8; `pixi-live2d-display` (Cubism 4) i `three` 0.188 + `@pixiv/three-vrm` 3.7; WebAudio; `uiohook-napi` (PTT).
-- **Rdzeń:** Python 3.12 (`uv`), FastAPI + WebSocket; SQLite (FTS5) per companion; klienci Ollama / OpenCode Go; autonomiczny silnik zachowań.
+- **Rdzeń:** Python 3.12 (`uv`), FastAPI + WebSocket; SQLite (FTS5) per companion; klienci OpenCode Go (domyślny) / Ollama (opcjonalny fallback); autonomiczny silnik zachowań.
 - **Głos:** `services/tts-qwen` — Qwen3-TTS 12Hz 0.6B/1.7B (CustomVoice + Base zero-shot clone); `services/tts-voxcpm` — VoxCPM2 2B (klon + streaming 48 kHz); `tools/voice` — prep_ref i bakeoff; cache TTS w `data/tts-cache/`.
 - **Ewaluacja:** `tools/evals/persona_eval.py` + 24 scenariusze (`scenarios.jsonl`); raporty w `data/evals/` (poza repo).
 - **ASR:** `faster-whisper` (CPU int8, `small`).

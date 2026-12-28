@@ -15,7 +15,7 @@ To jest centrum dokumentacji projektu. Wszystkie dokumenty są utrzymywane razem
 | [`DECISIONS.md`](DECISIONS.md) | Log decyzji architektonicznych (ADR) | Przy każdej istotnej decyzji |
 | [`SETUP.md`](SETUP.md) | Co przygotować (klucze, klip głosu), jak uruchomić, testować i naprawiać problemy | Gdy zmienia się środowisko lub proces uruchamiania |
 | [`CONTRACT.md`](CONTRACT.md) | Kontrakt integracyjny Core ↔ Desktop ↔ TTS worker ↔ paczki (wersja 0.2: `llm.models`, workery Qwen3-TTS/VoxCPM2, cache TTS) | Gdy zmienia się protokół WS, format paczki lub API workera |
-| [`screenshots/README.md`](screenshots/README.md) | Indeks i galeria zrzutów ekranu z implementacji (M1 + Sesja 2: modele OpenCode, VoxCPM2, interakcje, autonomia, raporty) | Po każdym ukończonym kamieniu milowym lub widocznej zmianie UI |
+| [`screenshots/README.md`](screenshots/README.md) | Indeks i galeria zrzutów ekranu z implementacji (M1 + Sesja 2: modele OpenCode, VoxCPM2, interakcje, autonomia, raporty, domyślny OpenCode Go) | Po każdym ukończonym kamieniu milowym lub widocznej zmianie UI |
 
 ## Konwencje
 
