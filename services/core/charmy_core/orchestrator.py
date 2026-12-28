@@ -385,7 +385,7 @@ class Orchestrator:
         wav: bytes | None = None
         failure_reason: str | None = None
         try:
-            wav = await self.tts.synthesize(line.ja, voice)
+            wav = await self.tts.synthesize(line.ja, voice, emotion=line.emotion)
         except TTSError as exc:
             failure_reason = exc.reason
             self.logger.warning("TTS niedostępny dla %s: %s – %s", line_id, exc.reason, exc.message)
@@ -432,7 +432,7 @@ class Orchestrator:
         t0: float,
     ) -> bool:
         """Strumieniuje audio linii (``audio.stream.start/chunk/end``) zamiast pełnego ``audio.line``."""
-        stream_obj = self.tts.stream(line.ja, voice)
+        stream_obj = self.tts.stream(line.ja, voice, emotion=line.emotion)
         started = False
         chunks = 0
         failure: str | None = None

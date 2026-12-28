@@ -58,8 +58,61 @@ def voice_key(voice: dict[str, Any]) -> tuple:
     )
 
 
-def build_synthesize_payload(text: str, voice: dict[str, Any], repo_root: Path) -> dict[str, Any]:
-    """Buduje body ``POST /synthesize`` wg CONTRACT §5 (custom vs clone)."""
+#: Mapowanie emocji linii na kubełki refów emocji (M2-05). Kolejność w krotce to
+#: preferencja: pierwszy istniejący plik wygrywa, `neutral` jest zawsze fallbackiem.
+EMOTION_REF_BUCKETS: dict[str, tuple[str, ...]] = {
+    "neutral": ("neutral",),
+    "happy": ("happy", "teasing", "neutral"),
+    "teasing": ("teasing", "neutral"),
+    "soft": ("soft", "neutral"),
+    "annoyed": ("angry", "annoyed", "neutral"),
+    "angry": ("angry", "annoyed", "neutral"),
+    "sad": ("soft", "sad", "neutral"),
+    "surprised": ("surprised", "teasing", "neutral"),
+    "shy": ("shy", "soft", "neutral"),
+    "thinking": ("thinking", "neutral"),
+    "pout": ("pout", "angry", "neutral"),
+}
+
+#: Podkatalog z refami emocji placeholdera (generowane przez ``tools/voice/emotion_refs.py``).
+EMOTION_REFS_SUBDIR = Path("voices") / "placeholder" / "emotions"
+
+
+def resolve_emotion_ref(emotion: str | None, data_dir: Path | None) -> tuple[str, str] | None:
+    """Zwraca ``(ścieżka wav, transkrypt)`` refu dla emocji albo ``None`` (brak plików)."""
+    if data_dir is None:
+        return None
+    base = (Path(data_dir) / EMOTION_REFS_SUBDIR).resolve()
+    key = (emotion or "neutral").strip().lower()
+    for bucket in EMOTION_REF_BUCKETS.get(key, ("neutral",)):
+        wav = base / f"{bucket}.wav"
+        txt = base / f"{bucket}.txt"
+        if not (wav.is_file() and txt.is_file()):
+            continue
+        try:
+            text = txt.read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if text:
+            return str(wav), text
+    return None
+
+
+def build_synthesize_payload(
+    text: str,
+    voice: dict[str, Any],
+    repo_root: Path,
+    *,
+    emotion: str | None = None,
+    data_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Buduje body ``POST /synthesize`` wg CONTRACT §5 (custom vs clone).
+
+    Dla VoxCPM2 w trybie placeholdera (bez jawnego refAudio/refText) wybiera ref emocji
+    z ``data_dir/voices/placeholder/emotions/<bucket>.wav+.txt`` na podstawie ``emotion``
+    (M2-05); brak plików = dotychczasowy placeholder ``Ono_Anna``. Jawny klip referencyjny
+    (klon z głosu użytkownika) ma zawsze pierwszeństwo.
+    """
     ref_audio = voice.get("refAudio") or voice.get("ref_audio")
     ref_text = voice.get("refText") or voice.get("ref_text")
     if ref_audio and ref_text:
@@ -75,6 +128,20 @@ def build_synthesize_payload(text: str, voice: dict[str, Any], repo_root: Path) 
             "ref_audio": str(ref_path),
             "ref_text": str(ref_text),
         }
+    engine = str(voice.get("engine") or "qwen3-tts").strip().lower()
+    if "voxcpm" in engine:
+        emotion_ref = resolve_emotion_ref(emotion, data_dir)
+        if emotion_ref is not None:
+            ref_path, ref_txt = emotion_ref
+            return {
+                "text": text,
+                "language": "Japanese",
+                "mode": "clone",
+                "speaker": None,
+                "instruct": None,
+                "ref_audio": ref_path,
+                "ref_text": ref_txt,
+            }
     placeholder = voice.get("placeholderVoice") or voice.get("placeholder_voice") or "Ono_Anna"
     return {
         "text": text,
@@ -420,11 +487,20 @@ class TTSManager:
         except OSError as exc:  # pragma: no cover - cache is best-effort
             self.logger.debug("Nie udało się zapisać cache TTS: %s", exc)
 
-    async def synthesize(self, text: str, voice: dict[str, Any], *, timeout: float | None = None) -> bytes:
+    async def synthesize(
+        self,
+        text: str,
+        voice: dict[str, Any],
+        *,
+        timeout: float | None = None,
+        emotion: str | None = None,
+    ) -> bytes:
         """Syntetyzuje linię → bajty WAV. Podnosi :class:`TTSError`."""
         if not self.available:
             raise TTSError("tts_unavailable", self.unavailable_reason())
-        payload = build_synthesize_payload(text, voice, self.config.repo_root)
+        payload = build_synthesize_payload(
+            text, voice, self.config.repo_root, emotion=emotion, data_dir=self.config.data_dir
+        )
         cache_key = self._cache_key(payload, voice)
         cached = self._cache_get(cache_key)
         if cached is not None:
@@ -507,7 +583,14 @@ class TTSManager:
         audio_seconds = len(pcm) / float(sample_rate * channels * 2) if sample_rate else 0.0
         yield ("end", {"cached": True, "audio_seconds": audio_seconds, "chunks": 1 if pcm else 0})
 
-    async def stream(self, text: str, voice: dict[str, Any], *, timeout: float | None = None) -> AsyncIterator[tuple[str, Any]]:
+    async def stream(
+        self,
+        text: str,
+        voice: dict[str, Any],
+        *,
+        timeout: float | None = None,
+        emotion: str | None = None,
+    ) -> AsyncIterator[tuple[str, Any]]:
         """Strumień syntezy: zdarzenia ``("start", meta)``, ``("chunk", pcm16)``, ``("end", meta)``.
 
         Korzysta z ``POST /synthesize_stream`` (protokół CHARMY_STREAM_V1). Trafienie cache
@@ -516,7 +599,9 @@ class TTSManager:
         if not self.available:
             raise TTSError("tts_unavailable", self.unavailable_reason())
         engine = self._engine_for(voice)
-        payload = build_synthesize_payload(text, voice, self.config.repo_root)
+        payload = build_synthesize_payload(
+            text, voice, self.config.repo_root, emotion=emotion, data_dir=self.config.data_dir
+        )
         cache_key = self._cache_key(payload, voice)
         cached = self._cache_get(cache_key)
         if cached is not None:

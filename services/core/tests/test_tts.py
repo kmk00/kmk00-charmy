@@ -155,6 +155,48 @@ def test_build_payload_custom_and_clone(tmp_path: Path) -> None:
     assert voice_key({"profile": "a", "refAudio": "x", "refText": "y"}) != voice_key({"profile": "a"})
 
 
+def test_build_payload_emotion_refs_for_voxcpm2(tmp_path: Path) -> None:
+    from charmy_core.tts import resolve_emotion_ref
+
+    emo = tmp_path / "data" / "voices" / "placeholder" / "emotions"
+    emo.mkdir(parents=True)
+    for key, txt in {"neutral": "neutral line", "teasing": "teasing line", "angry": "angry line", "soft": "soft line"}.items():
+        (emo / f"{key}.wav").write_bytes(b"RIFFxxxx")
+        (emo / f"{key}.txt").write_text(txt, encoding="utf-8")
+    data_dir = tmp_path / "data"
+    voice = {"profile": "kana", "engine": "voxcpm2", "mode": "placeholder", "placeholderVoice": "Ono_Anna"}
+
+    def payload(emotion: str | None = None, v: dict | None = None) -> dict:
+        return build_synthesize_payload("テスト", v or voice, tmp_path, emotion=emotion, data_dir=data_dir)
+
+    p = payload("teasing")
+    assert p["mode"] == "clone" and p["ref_audio"] == str((emo / "teasing.wav").resolve()) and p["ref_text"] == "teasing line"
+    assert payload("happy")["ref_audio"].endswith("teasing.wav")
+    assert payload("surprised")["ref_audio"].endswith("teasing.wav")
+    assert payload("annoyed")["ref_audio"].endswith("angry.wav")
+    assert payload("pout")["ref_audio"].endswith("angry.wav")
+    assert payload("sad")["ref_audio"].endswith("soft.wav")
+    assert payload("shy")["ref_audio"].endswith("soft.wav")
+    assert payload(None)["ref_audio"].endswith("neutral.wav")
+    assert payload("thinking")["ref_audio"].endswith("neutral.wav")
+    assert payload("neutral")["ref_text"] == "neutral line"
+    # Qwen3-TTS nie używa refów emocji (placeholder Ono_Anna)
+    q = payload("teasing", {**voice, "engine": "qwen3-tts"})
+    assert q["mode"] == "custom" and q["ref_audio"] is None and q["speaker"] == "Ono_Anna"
+    # jawny klip użytkownika ma pierwszeństwo przed refem emocji
+    clone = payload("angry", {**voice, "refAudio": "data/voices/kana/ref.wav", "refText": "こんにちは"})
+    assert clone["ref_audio"] == str((tmp_path / "data/voices/kana/ref.wav").resolve()) and clone["ref_text"] == "こんにちは"
+    # brak plików w kubełku -> fallback (np. gdyby został tylko neutral, a szukamy soft)
+    (emo / "soft.wav").unlink()
+    assert resolve_emotion_ref("sad", data_dir)[0].endswith("neutral.wav")
+    # brak wszystkich plików -> dotychczasowy placeholder
+    for key in ("neutral", "teasing", "angry", "soft"):
+        (emo / f"{key}.wav").unlink(missing_ok=True)
+    assert resolve_emotion_ref("teasing", data_dir) is None
+    fb = payload("teasing")
+    assert fb["mode"] == "custom" and fb["speaker"] == "Ono_Anna"
+
+
 @pytest.mark.asyncio
 async def test_disabled_tts_manager_raises_tts_unavailable(tmp_path: Path) -> None:
     cfg = Config(repo_root=tmp_path, data_dir=tmp_path / "data", packs_dir=tmp_path / "packs", tts_disable=True)
@@ -459,6 +501,11 @@ def test_ws_turn_streams_audio_for_voxcpm2_pack(tmp_path: Path, packs_dir: Path,
     pack = yaml.safe_load(pack_path.read_text(encoding="utf-8"))
     pack["voice"]["engine"] = "voxcpm2"
     pack_path.write_text(yaml.safe_dump(pack, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    emo = tmp_path / "data" / "voices" / "placeholder" / "emotions"
+    emo.mkdir(parents=True, exist_ok=True)
+    for key in ("neutral", "teasing"):
+        (emo / f"{key}.wav").write_bytes(b"RIFFfake")
+        (emo / f"{key}.txt").write_text(f"{key} ref", encoding="utf-8")
     cfg = Config(
         repo_root=repo,
         data_dir=tmp_path / "data",
@@ -507,3 +554,7 @@ def test_ws_turn_streams_audio_for_voxcpm2_pack(tmp_path: Path, packs_dir: Path,
     entries = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     assert len([e for e in entries if e["path"] == "/synthesize_stream"]) >= 1
     assert not any(e["path"] == "/synthesize" for e in entries)
+    # M2-05: linie mocka mają emocje "thinking" (kubełek neutral) i "teasing" -> refy emocji w payloadzie
+    bodies = [e["body"] for e in entries if e["path"] == "/synthesize_stream"]
+    assert bodies[0]["mode"] == "clone" and bodies[0]["ref_audio"].endswith("neutral.wav") and bodies[0]["ref_text"] == "neutral ref"
+    assert bodies[1]["mode"] == "clone" and bodies[1]["ref_audio"].endswith("teasing.wav") and bodies[1]["ref_text"] == "teasing ref"
