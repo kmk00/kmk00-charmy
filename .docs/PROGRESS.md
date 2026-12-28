@@ -24,6 +24,31 @@ Chronologiczny zapis pracy nad projektem. Każdy wpis: data, zrobione, decyzje, 
 
 ---
 
+## 2026-12-28 — Sesja 4: streaming VoxCPM2 end-to-end (Core → WS → Desktop WebAudio) i pomiary latencji
+
+**Zrobione:**
+- **Core TTS (`services/core/charmy_core/tts.py`):** `TTSManager.stream(text, voice)` woła `POST /synthesize_stream` workera VoxCPM2 i parsuje `CHARMY_STREAM_V1` (linia nagłówka JSON + ramki `<u8 type><u32 BE len>`: `0x01` PCM16LE mono, `0x02` meta/koniec, `0x03` błąd) → zdarzenia `("start", meta)` → `("chunk", pcm)`×N → `("end", meta)`. Po zakończeniu PCM jest składany w WAV i zapisywany do `data/tts-cache/`; trafienie cache wraca jako `start` + jeden `chunk` (cały PCM) + `end` z `cached: true`. `CHARMY_TTS_STREAM=0` wyłącza streaming (fallback do `audio.line`), `supports_stream(voice)` = tylko VoxCPM2. Nowe pomocniki `pcm16_to_wav`/`parse_wav_pcm`.
+- **Core orkiestrator (`orchestrator.py`):** dla VoxCPM2 linia idzie przez `_emit_streaming_audio` → `audio.stream.start` / `audio.stream.chunk` / `audio.stream.end` zamiast `audio.line`; `t_tts_first`/`t_audio_sent` zapisywane przy pierwszym chunku; `audio.stream.end` nigdy nie leci bez audio (zero chunków → `audio.stream.error`); błąd przed nagłówkiem → `audio.none`, po nagłówku → `audio.stream.error`.
+- **Desktop (`overlay/audio/player.ts`, `overlay/controller.ts`):** `VoicePlayer` obsługuje strumień PCM16 mono: `startStream(sampleRate, vowels, estimateMs, callbacks)` → `pushStream(pcm)` → `endStream(audioSeconds)`. Chunki są planowane bez przerw na osi `AudioContext` (`AudioBufferSourceNode.start(when)` z 50 ms zapasem), a amplituda + samogłoski z japońskiego tekstu sterują lipsyncem i paskiem postępu. Controller zaczyna odtwarzać linię od pierwszego `audio.stream.chunk` (dymek + głos startują razem), buforuje chunki linii czekających w kolejce, obsługuje cache (1 chunk) i błąd (fallback do dymku czasowego); `audio.stream.start` samo nie pokazuje dymku. Scenariusze automatyzacji `interact`/`autonomy`/`ptt`/`m1` czekają teraz na `audio.stream.chunk` jak na `audio.line`.
+- **Automatyzacja:** nowy scenariusz `CHARMY_SHOT_SCENARIO=stream` (`runStreamScenario`) — ustawia Kanie `mock` + `voxcpm2`, wysyła 2 identyczne tury, zapisuje `stream_summary.json` (z `capturedWhileStreaming`), `events.json` i zrzuty `stream-1-overlay.png`, `stream-2-overlay-cache.png`, `stream-1-panel.png`.
+- **Testy (`112 passed, 1 skipped`):** `test_pcm16_wav_roundtrip`, `test_stream_voxcpm2_parses_charmy_stream_frames_and_caches` (atrapa workera HTTP/1.1 chunked, dzielone zapisy ramek, cache), `test_stream_error_frame_maps_to_tts_error` (ramka `0x03`, brak cache), `test_ws_turn_streams_audio_for_voxcpm2_pack` (pełna tura WS: `utterance.line` → `start` → `chunk` → `end`, zero `audio.line`, 2 linie, `sampleRate=24000`). Atrapa workera w testach dostała `/synthesize_stream`.
+- **Pomiary na żywo (izolowany rdzeń `/tmp/charmy-stream-data`, pusty cache, OpenCode Go `deepseek-v4.1-flash` + VoxCPM2):**
+  - tura 1 (zimny worker VoxCPM2): pierwsza linia 1,51 s, ładowanie modelu → **pierwszy chunk 20,42 s** (zimny start 16,6–20,4 s), 2 linie (3,04 s + 4,48 s audio) w 19+28=47 chunkach, koniec tury 23,25 s;
+  - tura 2 (ciepły worker): pierwsza linia **1,76 s**, **pierwszy chunk 1,81 s** (TTFA TTS **47 ms** od linii), 3 linie (4,96 + 5,12 + 3,84 s) w 87 chunkach, koniec strumieni 7,08 s; `latency.jsonl`: `t_llm_first` 1,26–1,42 s, `t_first_line` 1,51–1,76 s, `t_audio_sent` 1,81 s (ciepła tura) / 20,42 s (zimna);
+  - mock LLM + ciepły VoxCPM2: pierwsza linia 2–43 ms → pierwszy chunk **12–52 ms**; cache: **13–14 ms, 1 chunk na linię, `cached: true`**;
+  - Electron (`scenario=stream`, Kana VoxCPM2, mock): runda 0 — `lineAtMs` 44, `firstChunkAtMs` 46 (`ttsFirstChunkAfterLineMs` 2), 30 chunków w 2 liniach (2,56 + 2,24 s), `streamEndAtMs` 1001, zrzut 800 ms po pierwszym chunku → **`capturedWhileStreaming: true`**, 0 zdarzeń `audio.line`; runda 1 (cache) — pierwszy chunk 13 ms, `cached: true`, 2 chunki (po 1 na linię); brak ostrzeżeń/błędów w `core.log`/`desktop.log`.
+- **Dokumentacja:** `CONTRACT.md` v0.3 (zdarzenia `audio.stream.*`, `CHARMY_TTS_STREAM`, streaming w `TTSManager`, odtwarzanie w overlayu), ADR-026 (budżety tokenów — przenumerowanie zduplikowanego ADR-024) i ADR-027 (streaming audio linii); zrzuty `M1-21`…`M1-23` (subagent `docs-screenshots`).
+
+**Wnioski / problemy:**
+- NFR-01 (≤1,5 s pierwszy dźwięk): ciepły E2E z prawdziwym LLM to **1,81 s** (było ~4,2 s); wąskie gardło to teraz pierwsza linia LLM (1,5–1,8 s; `t_llm_first` ~1,3–1,4 s), a TTS w strumieniu to 2–50 ms. Do zejścia ≤1,5 s trzeba skrócić pierwszą linię (krótszy pierwszy fragment / limit tokenów pierwszej linii) albo szybszego modelu.
+- Zimny start workera VoxCPM2 (ładowanie + kompilacja) to 16,6–20,4 s przy pierwszej syntezie po starcie procesu — warto opcjonalnie preładować worker w tle (`CHARMY_VOXCPM_PRELOAD=1` istnieje w workerze, Core startuje go leniwie).
+- Cache dyskowy VoxCPM2 nadal działa (klucz payload+engine+model+mtime klipu); strumień składa WAV do tego samego cache, więc powtórka linii to 1 chunk.
+
+**Następny krok:**
+- Skrócić pierwszą linię LLM / dodać opcję preładowania workera; testy ręczne (fizyczny mikrofon, tray/DND, autonomia `active_app`/`idle` po podniesieniu budżetu tokenów); odsłuch i wybór silnika po klipie użytkownika; M2 (kalibracja sędziego, refy emocji, docelowy awatar).
+
+---
+
 ## 2026-12-28 — Domyślny mózg postaci: OpenCode Go (`deepseek-v4.1-flash`), nie Ollama
 
 **Zrobione:**

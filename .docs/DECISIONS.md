@@ -27,8 +27,9 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 | ADR-021 | Drugi silnik TTS VoxCPM2 obok Qwen3-TTS (wybór per postać) + cache dyskowy TTS w Core | Zaakceptowana | 2026-12-28 |
 | ADR-022 | Dokumentacja wizualna zawsze przez dedykowanego subagenta `docs-screenshots` (zrzuty osadzone w README/indeksie) | Zaakceptowana | 2026-12-28 |
 | ADR-023 | Budżet promptu: pełna persona do 20 000 znaków, do 20 przykładów + zakaz kopiowania przykładów i spójność rejestru (po ewaluacji `M2-03`) | Zaakceptowana | 2026-12-28 |
-| ADR-024 | Budżety tokenów dyrektora autonomii (900) i ekstrakcji pamięci (800) dla modeli z ukrytym rozumowaniem | Zaakceptowana | 2026-12-28 |
+| ADR-026 | Budżety tokenów dyrektora autonomii (900) i ekstrakcji pamięci (800) dla modeli z ukrytym rozumowaniem | Zaakceptowana | 2026-12-28 |
 | ADR-025 | PTT: domyślne przetwarzanie audio Chromium (AEC/NS/AGC) + debug `CHARMY_PTT_DEBUG` | Zaakceptowana | 2026-12-28 |
+| ADR-027 | Streaming audio linii VoxCPM2: zdarzenia `audio.stream.*` w WS, odtwarzanie od pierwszego chunku, cache jako 1 chunk | Zaakceptowana | 2026-12-28 |
 | ADR-024 | Domyślny mózg postaci: OpenCode Go (`deepseek-v4.1-flash`) w paczkach i loaderze; Ollama tylko opcjonalny provider/fallback | Zaakceptowana | 2026-12-28 |
 
 ---
@@ -173,7 +174,7 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 **Konsekwencje:** świeża instalacja bez klucza OpenCode Go pokaże baner „Dodaj klucz” (a przy włączonym fallbacku może awaryjnie zejść na Ollamę, jeśli jest dostępna) — klucz jest teraz wymagany do domyślnego działania. Istniejące nadpisania w `data/companions/<id>/settings.json` (np. Ollama wybrana ręcznie) pozostają szanowane; aby wrócić do domyślnych, wystarczy usunąć `llm` z nadpisania lub wybrać OpenCode Go w panelu. Aktualizacja `pack.yaml` wymaga restartu rdzenia (paczki są cache'owane).
 
 
-## ADR-024 — Budżety tokenów dyrektora autonomii i ekstrakcji pamięci
+## ADR-026 — Budżety tokenów dyrektora autonomii i ekstrakcji pamięci
 
 **Kontekst:** na żywo z OpenCode Go `deepseek-v4.1-flash` dyrektor autonomii przy `active_app`/`startup` zwracał `parse_error` (pusty `content`), bo przy limicie 260 tokenów ukryte rozumowanie modelu zjadało całą odpowiedź. Ten sam problem groził ekstrakcji pamięci (420 tokenów).
 
@@ -188,3 +189,16 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 **Decyzja:** zostawiamy domyślne `echoCancellation: true, noiseSuppression: true, autoGainControl: true` (dobre dla fizycznego mikrofonu USB); PTT jest half-duplex (odtwarzanie zatrzymuje się przed nagrywaniem). Dodano diagnostykę: log `mic capture`/`mic stop` (RMS, peak, sample rate) w `data/logs/desktop.log` oraz `CHARMY_PTT_DEBUG=1` zapisujący ostatnie nagranie do `data/logs/ptt-debug.wav`.
 
 **Konsekwencje:** ścieżka hotkey→nagranie→WAV→ASR zweryfikowana bez fizycznego mówienia; końcowy test mowy z HyperX QuadCast należy do użytkownika. Ewentualny przełącznik „raw mic” można dodać w Ustawieniach postaci, jeśli okaże się potrzebny.
+
+
+## ADR-027 — Streaming audio linii VoxCPM2 w WebSocket i Desktopie
+
+**Kontekst:** VoxCPM2 ma `/synthesize_stream` (CHARMY_STREAM_V1) z TTFA ~40 ms, ale Core pobierał cały WAV (`/synthesize`), więc pierwszy dźwięk pojawiał się po zakończeniu syntezy całej linii (Qwen 0.6B: ~4,2 s E2E; VoxCPM2 bez streamingu: 0,43–1,35 s syntezy na linię). Cel NFR-01 to pierwszy dźwięk ≤1,5 s.
+
+**Decyzja:**
+- Core (`TTSManager.stream`) parsuje `CHARMY_STREAM_V1` (nagłówek + ramki `0x01` PCM16LE / `0x02` meta / `0x03` błąd) i wystawia strumień jako `audio.stream.start` → `audio.stream.chunk`×N → `audio.stream.end` | `audio.stream.error`; `audio.stream.end` nigdy nie jest wysyłane bez choćby jednego chunka. Dla VoxCPM2 linie nie dostają już `audio.line`. `CHARMY_TTS_STREAM=0` wraca do `audio.line` (np. do debugowania).
+- Cache dyskowy: strumień składa PCM w WAV i zapisuje do `data/tts-cache/`; trafienie wraca jako `start` + jeden `chunk` + `end` z `cached: true` — Desktop ma jedną ścieżkę odtwarzania.
+- Desktop (`VoicePlayer.startStream/pushStream/endStream`): chunki PCM16 są planowane bez przerw na osi `AudioContext` (50 ms zapasu), z tym samym lipsyncem (amplituda + samogłoski z `ja`) i paskiem postępu; controller startuje odtwarzanie linii od pierwszego chunku i przechodzi na dymek czasowy przy błędzie strumienia.
+- Automatyzacja: scenariusz `stream` weryfikuje całą ścieżkę (zrzut w trakcie napływu chunków, `capturedWhileStreaming`, 0 `audio.line`).
+
+**Konsekwencje:** pierwszy dźwięk przy ciepłym workerze to 2–50 ms po pierwszej linii LLM (E2E z OpenCode Go deepseek: 1,81 s; mock: 12–52 ms); wąskim gardłem NFR-01 zostaje pierwsza linia LLM. Zimny start workera VoxCPM2 nadal zajmuje 16,6–20,4 s (leniwy start; ewentualne preładowanie w tle do rozważenia). Protokół WS urósł o 4 typy zdarzeń (opisane w `CONTRACT.md` v0.3); testy core: `test_stream_voxcpm2_parses_charmy_stream_frames_and_caches`, `test_stream_error_frame_maps_to_tts_error`, `test_ws_turn_streams_audio_for_voxcpm2_pack`.

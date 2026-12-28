@@ -3,8 +3,8 @@
 | Pole | Wartość |
 |---|---|
 | Status projektu | **M1 — pionowy wycinek działa**: M1.1 ✅ · M1.2 🟡 · M1.3 🟡 (M0 ✅) |
-| Ostatnia aktualizacja | 2026-12-28 (Sesja 3) |
-| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), pełny test czatu z OpenCode Go (`L-02`), wydajność TTS (pierwszy dźwięk ~4,2 s), klip referencyjny użytkownika i odsłuch bake-offu (Qwen3-TTS vs VoxCPM2), 50 scenariuszy eval i kalibracja sędziego |
+| Ostatnia aktualizacja | 2026-12-28 (Sesja 4) |
+| Następny krok | Skrócić pierwszą linię LLM (NFR-01: ciepły E2E 1,81 s, cel ≤1,5 s) i rozważyć preładowanie workera VoxCPM2 (zimny start 16,6–20,4 s), testy ręczne na pulpicie (mikrofon/PTT, tray, DND), autonomia `active_app`/`idle` po podniesieniu budżetu tokenów, klip referencyjny użytkownika i odsłuch bake-offu (Qwen3-TTS vs VoxCPM2), kalibracja sędziego eval |
 | Dokumenty powiązane | [`PROJECT.md`](PROJECT.md) · [`CHECKLIST.md`](CHECKLIST.md) · [`PROGRESS.md`](PROGRESS.md) · [`screenshots/`](screenshots/README.md) |
 
 ## Jak czytamy i aktualizujemy ten plan
@@ -24,9 +24,18 @@
 | **M1.1** | Rozmowa tekstem | ✅ | Panel z 2 postaciami, przełączanie bez restartu; tekst → LLM (Ollama) → dymek EN → japoński głos → lipsync/emocje na Live2D |
 | **M1.2** | Głos i pamięć | 🟡 | PTT/ASR działa (ścieżka `ptt.audio` zweryfikowana WAV-em JA, 1,9 s); pamięć i panel działają; brak testu z fizycznym mikrofonem i hotkeyem hold |
 | **M1.3** | VRM, przełączanie LLM, reakcje, autonomia | 🟡 | VRM 3D + przełączanie działają; OpenCode Go ↔ Ollama w UI + lista modeli live z `/v1/models` (test czatu z kluczem do wykonania); reakcje na poke/pat/drag i autonomia zweryfikowane automatyzacją na żywo (zrzuty w galerii) |
-| **M1** | Cienki plaster wszystkiego | 🟡 | Automatyczny E2E tekst→głos→dymek→pamięć→VRM przechodzi; zostają testy ręczne (mikrofon, kliknięcia, autonomia) i wydajność TTS |
+| **M1** | Cienki plaster wszystkiego | 🟡 | Automatyczny E2E tekst→głos→dymek→pamięć→VRM przechodzi; streaming VoxCPM2 wpięty (ciepły E2E 1,81 s); zostają testy ręczne (mikrofon, tray/DND, autonomia `active_app`/`idle`) i skrócenie pierwszej linii LLM do ≤1,5 s |
 | **M2** | Naturalność | ⬜ | Ewaluacja 50 scenariuszy, character bible Kany, refy emocji + aizuchi, pamięć v2, autonomia v2, docelowy awatar |
 | **M3** | Paczki i wygoda | ⬜ | Import/eksport paczek, edytor persony, inspektor mapowań, kreator głosu, AppImage/autostart, diagnostyka |
+
+### Stan po Sesji 4 (2026-12-28)
+
+- **Streaming VoxCPM2 end-to-end (`TTS-13`, ADR-027):** Core parsuje `CHARMY_STREAM_V1` (`TTSManager.stream`) i emituje `audio.stream.start/chunk/end/error` zamiast `audio.line` (dla `voice.engine=voxcpm2`; `CHARMY_TTS_STREAM=0` wyłącza); Desktop planuje chunki PCM16 na osi WebAudio i startuje dymek + głos od pierwszego chunku; cache dyskowy = 1 chunk (`cached: true`). Nowy scenariusz automatyzacji `stream` + testy (ramki/cache/błąd/tura WS). `CONTRACT.md` v0.3.
+- **Pomiary (na żywo):** OpenCode Go `deepseek-v4.1-flash` + VoxCPM2 (ciepły): pierwsza linia 1,76 s → **pierwszy dźwięk 1,81 s** (TTFA 47 ms; 87 chunków); mock: 12–52 ms; cache: 13 ms; Electron: zrzut w trakcie strumienia (`capturedWhileStreaming: true`), 0 `audio.line`. Zimny start workera VoxCPM2: 16,6–20,4 s.
+- **NFR-01:** 1,81 s vs cel ≤1,5 s — wąskie gardło to teraz pierwsza linia LLM (`t_llm_first` ~1,3–1,4 s), nie TTS.
+- **Testy:** `./scripts/check.sh` → `112 passed, 1 skipped` (core), `tsc --noEmit` OK, build main + Vite OK.
+- **Zrzuty ekranu:** `M1-21`…`M1-23` (overlay Kany w trakcie streamingu i z cache, panel) — subagent `docs-screenshots`.
+- **Nadal otwarte:** testy ręczne z fizycznym mikrofonem/tray/DND, autonomia `active_app`/`idle` po podniesieniu budżetu tokenów, skrócenie pierwszej linii LLM (NFR-01), odsłuch i wybór silnika po klipie użytkownika, M2 (kalibracja sędziego, refy emocji, docelowy awatar).
 
 ### Stan po Sesji 2 (2026-12-28)
 

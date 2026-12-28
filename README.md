@@ -61,7 +61,7 @@ Więcej (w tym indeks i sposób powstawania zrzutów): [`.docs/screenshots/READM
 - **Overlay** — przezroczyste okno always-on-top z awatarem i dymkiem; typewriter i pasek postępu zsynchronizowane z linią; stany „Słucham…/Myśli…”.
 - **Live2D** (sample Haru, `pixi-live2d-display` + Cubism Core): idle, mruganie, oddech, 11 emocji (nadpisywanie parametrów), proceduralne ruchy, lipsync (amplituda + samogłoski z japońskiego tekstu), look-at za kursorem, strefy dotyku (poke/pat/drag zweryfikowane prawdziwym kursorem X11; `pat` wygrywa z trwającym `poke`).
 - **VRM 3D** (VRoid AvatarSample_A, `three` + `@pixiv/three-vrm`): ekspresje, viseme, mruganie, proceduralny idle, look-at, strefy dotyku.
-- **Głos** — lokalne workery: Qwen3-TTS 0.6B/1.7B (CustomVoice `Ono_Anna` + zero-shot klon z klipu) oraz **VoxCPM2** (2B, 48 kHz, klon zero-shot, `/synthesize_stream` ~40 ms do pierwszego chunk audio); wybór silnika per postać w panelu, automatyczne przełączanie workerów z zwalnianiem VRAM, cache dyskowy powtarzanych linii w `data/tts-cache/`. Zawsze po japońsku.
+- **Głos** — lokalne workery: Qwen3-TTS 0.6B/1.7B (CustomVoice `Ono_Anna` + zero-shot klon z klipu) oraz **VoxCPM2** (2B, 48 kHz, klon zero-shot, `/synthesize_stream` ~40 ms do pierwszego chunk audio); wybór silnika per postać w panelu, automatyczne przełączanie workerów z zwalnianiem VRAM, cache dyskowy powtarzanych linii w `data/tts-cache/`. Zawsze po japońsku. Strumień VoxCPM2 jest wpięty end-to-end (`audio.stream.*` → WebAudio od pierwszego chunku; TTFA 2–50 ms od linii, cache = 1 chunk; ciepły E2E 1,81 s z OpenCode Go `deepseek-v4.1-flash`).
 - **Mózg** — **domyślnie OpenCode Go** (`deepseek-v4.1-flash`; wymaga klucza; w panelu lista rozwijalna z modelami pobieranymi na żywo z `/v1/models` — 42 modele — z przyciskiem odświeżania i fallbackiem bez klucza). Ollama (`huihui_ai/gemma-4-abliterated:e4b`) jest opcjonalnym providerem / awaryjnym fallbackiem. Wybór modelu per postać; format odpowiedzi: linie JSON `{ja, gloss, emotion, intensity, motion}`.
 - **Pamięć** — osobny SQLite per companion: krótkotrwała (historia + sesje), fakty z datami ważności, epizody, otwarte wątki, stan relacji; ekstrakcja po turze; podgląd/edycja/usuwanie/reset w panelu.
 - **PTT/ASR** — `faster-whisper` (CPU int8, model `small`) + nagrywanie WAV w overlayu; przetestowane na próbce japońskiej (1,9 s). Prawdziwy mikrofon i hold-to-talk czekają na test ręczny.
@@ -105,10 +105,10 @@ Cała dokumentacja żyje w [`.docs/`](.docs/README.md):
 | [`.docs/CHECKLIST.md`](.docs/CHECKLIST.md) | Szczegółowa, żywa checklista implementacji (156 zadań z ID i statusami) |
 | [`.docs/PROGRESS.md`](.docs/PROGRESS.md) | Dziennik postępu: co zrobione, pomiary, problemy, następne kroki |
 | [`.docs/RESEARCH.md`](.docs/RESEARCH.md) | Research i wyniki weryfikacji: modele TTS/LLM/ASR, awatary, źródła, licencje |
-| [`.docs/DECISIONS.md`](.docs/DECISIONS.md) | Log decyzji architektonicznych (ADR-001…ADR-024) |
+| [`.docs/DECISIONS.md`](.docs/DECISIONS.md) | Log decyzji architektonicznych (ADR-001…ADR-027) |
 | [`.docs/CONTRACT.md`](.docs/CONTRACT.md) | Kontrakt integracyjny Core ↔ Desktop ↔ TTS worker ↔ paczki (v0.2) |
 | [`.docs/SETUP.md`](.docs/SETUP.md) | Co przygotować, jak uruchomić, testować i rozwiązywać problemy |
-| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (21 plików, osadzone obrazy) |
+| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (24 pliki, osadzone obrazy) |
 | [`tools/evals/`](tools/evals/README.md) | Harness ewaluacji persony, scenariusze, metryki, wyniki i rekomendacje |
 
 ## Stack

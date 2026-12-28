@@ -183,3 +183,25 @@ Uwagi:
 - **PTT:** `xdotool keydown/keyup F9` i przycisk 🎤 toolbaru uruchamiają `getUserMedia` w overlayu i wysyłają WAV (`ptt.audio`) do rdzenia (tury `turn-1…8`). Nagranie z wirtualnego źródła (monitor `module-null-sink` z puszczoną próbką japońską) ma RMS ≈ 0,14, ale Chromium-owe AEC/AGC zamienia je w periodyczny ton (whisper: „ご視聴ありがとうございます!” lub `asr_empty`); wyłączenie przetwarzania dało `NotReadableError` na tym źródle. Czysty WAV wstrzyknięty bezpośrednio → transkrypcja JA w 1,9 s → odpowiedź. Wniosek: ścieżka hotkey→nagranie→WAV→ASR jest zweryfikowana, ale jakość mowy z fizycznego mikrofonu trzeba potwierdzić ręcznie.
 - **Przełączanie silników TTS (Kana):** `qwen3-tts` → `voxcpm2`: `/unload` + start VoxCPM2; `tts.test` 21,49 s (zimny start, audio 3,04 s), powtórka z cache 0,01 s; powrót `qwen3-tts`: start Qwen + synteza 12,17 s (zimny model), audio 3,12 s. Cache dyskowy działa dla obu silników; zimny start VoxCPM2 (compile cache) to ~16–21 s — warto preładować worker w tle po starcie aplikacji.
 - **Ewaluacja po poprawce promptu:** pełna persona (≤20000 znaków) i wszystkie 14 przykładów w promptcie; deepseek: 100% `json_ok`, char 4,96, nat 4,88, avg 2,50 linii, few-shot copy 1 (było 2), 0 naruszeń granic. Sędzia nadal nasycony — do kalibracji.
+
+
+### 8.10. Streaming VoxCPM2 w Core i Desktopie — pomiary (Sesja 4, 2026-12-28)
+
+**Implementacja:** `TTSManager.stream()` w Core parsuje `CHARMY_STREAM_V1` (`POST /synthesize_stream`) i emituje przez WS `audio.stream.start` → `audio.stream.chunk`×N → `audio.stream.end` (albo `audio.stream.error`). Desktop (`VoicePlayer`) planuje chunki PCM16 mono bez przerw na osi WebAudio od pierwszego chunku; cache dyskowy zwraca cały PCM jako 1 chunk (`cached: true`). Szczegóły: `CONTRACT.md` §3.2/§5.3, ADR-027.
+
+**Pomiary na żywo (RTX 5070 Ti, izolowany `CHARMY_DATA_DIR`, pusty cache):**
+
+| Scenariusz | Pierwsza linia | Pierwszy chunk audio | TTFA TTS (od linii) | Chunki | Uwagi |
+|---|---|---|---|---|---|
+| OpenCode Go `deepseek-v4.1-flash` + VoxCPM2, tura 1 (zimny worker) | 1,51 s | 20,42 s | — | 47 (2 linie) | zimny start workera VoxCPM2 16,6–20,4 s |
+| OpenCode Go `deepseek-v4.1-flash` + VoxCPM2, tura 2 (ciepły) | 1,76 s | **1,81 s** | 47 ms | 87 (3 linie; 4,96 + 5,12 + 3,84 s audio) | `t_llm_first` 1,42 s; koniec strumieni 7,08 s |
+| mock LLM + ciepły VoxCPM2 | 2–43 ms | 12–52 ms | 9–14 ms | 32 / 17+15 | `latency.jsonl`: `t_audio_sent` 45 ms |
+| mock LLM + cache dyskowy | 4 ms | 13 ms | 9 ms | 2 (po 1 na linię) | `cached: true`; 0 `audio.line` |
+| Electron `scenario=stream` runda 0 (VoxCPM2 ciepły) | 44 ms | 46 ms | **2 ms** | 30 (2 linie: 2,56 + 2,24 s) | zrzut 800 ms po pierwszym chunku < koniec strumienia 1001 ms → `capturedWhileStreaming: true` |
+| Electron `scenario=stream` runda 1 (cache) | 4 ms | 13 ms | 9 ms | 2 | `cached: true`; drugi zrzut w trakcie odtwarzania |
+
+**Wnioski:**
+- Streaming VoxCPM2 zdejmuje wąskie gardło TTS: przy ciepłym workerze pierwszy dźwięk pojawia się 2–50 ms po pierwszej linii LLM, więc E2E (1,81 s z prawdziwym OpenCode Go deepseek) jest ograniczony przez czas pierwszej linii LLM (`t_llm_first` 1,26–1,42 s + formatowanie JSON).
+- Zimny start workera VoxCPM2 to 16,6–20,4 s (ładowanie wag + kompilacja). Worker ma `CHARMY_VOXCPM_PRELOAD`, ale Core startuje go leniwie; ewentualne preładowanie w tle skróci pierwszą wypowiedź po starcie aplikacji kosztem ~7 GB VRAM.
+- Kolejne linie tej samej odpowiedzi są syntezowane sekwencyjnie, ale ich chunki trafiają do kolejki Desktopu podczas odtwarzania poprzedniej linii, więc nie ma słyszalnych przerw między liniami (ostatni `stream.end` wypada przed końcem playbacku wcześniejszych linii).
+- Cache dyskowy działa identycznie dla strumienia (1 chunk), co daje natychmiastowy start powtórzonych powitań/reakcji.
