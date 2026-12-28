@@ -132,6 +132,12 @@ Inspektor mapowań awatara (M3-03): podgląd na żywo Live2D/VRM w panelu (ta sa
 
 Kreator głosu (M3-04): prawdziwe zrzuty panelu (`capturePage()`, scenariusz `voice`, mock LLM, prawdziwy worker Qwen3-TTS, klip `data/voices/placeholder/ref_ja.wav`): szkic `37c9619f06bf` (ważny 24 h), normalizacja ffmpeg (przycięto 0.00 s, RMS −19.3 dBFS, peak −3.4 dBFS, 24000 Hz mono, 390.1 KB), auto-transkrypt ASR 48 znaków, test klonem zero-shot `11049 ms` → 1.92 s audio, zapis `data/voices/kana-voice/{profile.json, ref_audio.wav, ref_text.txt}` i snapshot `mode: clone`.
 
+| Stany postaci (M2-04) — Pamięć: karta nastroju `zirytowana · limit 2 linie · intensywność ×1.10` | Persona → podgląd promptu (24936 znaków): `Current mood: irritated (zirytowana)… never exceed 2` |
+|---|---|
+| ![Pamięć — karta nastroju](.docs/screenshots/M2-08-panel-memory-mood.png) | ![Podgląd promptu — sekcja nastroju](.docs/screenshots/M2-09-panel-prompt-mood.png) |
+
+Stany postaci (M2-04): stan relacji Kany (`Sympatia 50%`, `Zaufanie 50%`, `Irytacja 65%`, `Energia 70%`, `Nastrój 5%`, ustawiony przez `MemoryStore.update_state`) daje nastrój **`zirytowana`** — karta w zakładce Pamięć pokazuje `limit 2 linie · intensywność ×1.10`, ton `short, clipped and prickly…`, wyraz twarzy (`preferowane annoyed, angry, pout, teasing · unikane soft, shy, happy · neutralne linie → annoyed`) i ruch `small, tense motions (shake, turn_away); avoid laugh/greet`; ten sam nastrój trafia do promptu (`Current inner state: affinity=0.50 trust=0.50 annoyance=0.65 energy=0.70 valence=0.05`, `Current mood: irritated (zirytowana)…`, `Length in this mood: prefer 1-2 short spoken lines; never exceed 2.`, `Facial expression…`, `Intensity and motion: scale intensity by about 1.10…`).
+
 Więcej (w tym indeks i sposób powstawania zrzutów): [`.docs/screenshots/README.md`](.docs/screenshots/README.md).
 
 ## Co działa teraz
@@ -196,7 +202,7 @@ Cała dokumentacja żyje w [`.docs/`](.docs/README.md):
 | [`.docs/SETUP.md`](.docs/SETUP.md) | Co przygotować, jak uruchomić, testować i rozwiązywać problemy |
 | [`.docs/FAQ.md`](.docs/FAQ.md) | FAQ użytkownika: uruchomienie, klucze, głos, PTT, pamięć/backupy, autonomia, diagnostyka, prywatność |
 | [`CHANGELOG.md`](CHANGELOG.md) | Historia zmian (wersja 0.1.0, kamienie M0–M3, Dodane/Zmienione/Naprawione/Bezpieczeństwo) |
-| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (50 plików, osadzone obrazy) |
+| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (52 plików, osadzone obrazy) |
 | [`tools/evals/`](tools/evals/README.md) | Harness ewaluacji persony, scenariusze, metryki, wyniki i rekomendacje |
 
 ## Stack
