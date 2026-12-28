@@ -51,6 +51,9 @@ Zrzuty ekranu z kolejnych kamieni milowych i widocznych zmian w UI. Każdy plik 
 | [`M1-22-overlay-kana-stream-cache.png`](M1-22-overlay-kana-stream-cache.png) | M1.3 | 2026-12-28 | Overlay po powtórzeniu tej samej tury — trafienie cache dyskowego VoxCPM2 (`cached=true`, 1 chunk na linię, pierwszy chunk 13 ms od wysłania wiadomości); dymek „Hmm,” z paskiem postępu | `TTS-08`, `QA-05`, `NFR-01`, `OVL-01` |
 | [`M1-23-panel-stream-voxcpm2.png`](M1-23-panel-stream-voxcpm2.png) | M1.3 | 2026-12-28 | Panel po turze streamującej (Kana aktywna, mock LLM, TTS `voxcpm2`): silniki gotowe, bez błędów (zrzut identyczny z turą cache) | `TTS-08`, `QA-05`, `NFR-01`, `OVL-01` |
 | [`M2-01-persona-eval-report.png`](M2-01-persona-eval-report.png) | M2 | 2026-12-28 | Fragment raportu ewaluacji persony (`tools/evals/persona_eval.py`, live run `deepseek-v4.1-flash`, 2 scenariusze `kana-01`/`shiori-01`, `--no-judge`): nagłówek i tabele podsumowania modeli | `M2-03` |
+| [`M2-02-judge-calibration.png`](M2-02-judge-calibration.png) | M2 | 2026-12-28 | Raport kalibracji sędziego (`--judge-calibrate`, `deepseek-v4.1-flash`, rubric strict-v2, 14 fixture'ów): werdykt **PASS** — kryteria 10/10, Spearman 0,93, średnie good 4,20 / ok 2,83 / bad 1,50, gap good−bad 3,20 char / 2,20 nat, granice 2/2 wykryte (0 false positives). Drugi przebieg dla `glm` (`calibration-20261228-171804.md`) bez osobnego zrzutu | `M2-03`, `M2-05`, `QA-09` |
+| [`M2-03-persona-eval-strict-v2.png`](M2-03-persona-eval-strict-v2.png) | M2 | 2026-12-28 | Raport pełnej ewaluacji persony na strict-v2 (24 scenariusze, 28 tur/model): `deepseek-v4.1-flash` char 4,12 / nat 4,17, `deepseek-v4.1-flash-fast` char 4,00 / nat 4,04; 100% JSON/JA/gloss EN, 0 assistant-speak, 0/4 naruszeń granic; rekomendacja modeli i rozkład ocen sędziego (char 4×21/24, nat 4×18/24 dla `flash`) | `M2-03`, `M2-05`, `QA-09` |
+| [`M2-04-emotion-refs-voxcpm.png`](M2-04-emotion-refs-voxcpm.png) | M2 | 2026-12-28 | Raport walidacji 4 refów emocji (`neutral`, `teasing`, `angry`, `soft`) na VoxCPM2: summary 4/4 OK, TTFA warm 31,6–33,5 ms, RTF 0,364–0,370, audio 1,92–3,68 s, ASR zgodny z linią testową, CER 0,000 | `M2-03`, `M2-05`, `QA-09` |
 
 > Uwaga: zrzuty `M1-02`, `M1-03`, `M1-04`, `M1-06`, `M1-13`…`M1-16` oraz `M1-21`…`M1-22` to zrzuty overlayu z kanałem alfa złożone na ciemnym tle. Surowe pliki z automatyzacji (w tym `events.json` z pełnym zapisem zdarzeń WS) są generowane lokalnie do katalogu wskazanego przez `CHARMY_SHOT_DIR` i nie są commitowane (zawierają treści rozmów).
 
@@ -99,3 +102,17 @@ Scenariusz automatyzacji `stream` (Kana, VoxCPM2, mock LLM): w turze 1 chunki PC
 | Panel po turze streamującej (mock LLM, VoxCPM2) |
 |---|
 | ![Panel po turze streamującej](M1-23-panel-stream-voxcpm2.png) |
+
+### M2 — kalibracja sędziego, ewaluacja strict-v2, refy emocji
+
+Raporty wygenerowane przez narzędzia (`tools/evals/persona_eval.py`, `tools/voice/emotion_refs.py`) i zrenderowane do PNG bez zmian treści (skrócone prywatne ścieżki; klucz API w raportach jest maskowany `oc_…UhH_`).
+
+| Kalibracja sędziego (strict-v2) — PASS | Pełna ewaluacja 24 scenariuszy na strict-v2 |
+|---|---|
+| ![Kalibracja sędziego](M2-02-judge-calibration.png) | ![Ewaluacja persony strict-v2](M2-03-persona-eval-strict-v2.png) |
+
+| Walidacja refów emocji na VoxCPM2 — 4/4 OK |
+|---|
+| ![Refy emocji VoxCPM2](M2-04-emotion-refs-voxcpm.png) |
+
+Sędzia strict-v2: good 4,20 vs bad 1,00–2,00 (gap 3,20 char / 2,20 nat, granice 2/2); pełny eval: `deepseek-v4.1-flash` 4,12/4,17 i `deepseek-v4.1-flash-fast` 4,00/4,04; refy emocji VoxCPM2: TTFA 32–34 ms, CER 0,000.

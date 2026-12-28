@@ -52,6 +52,16 @@ Prywatny, lokalny companion na pulpit: postać anime (Live2D lub VRM 3D), która
 
 Strumieniowe audio VoxCPM2: pierwszy chunk dociera niemal natychmiast po linii (mock 2–9 ms; live ~47 ms TTFA), dymek i głos startują przed końcem syntezy; cache = 1 chunk na linię.
 
+| Kalibracja sędziego (strict-v2) — PASS | Pełna ewaluacja 24 scenariuszy — strict-v2 |
+|---|---|
+| ![Kalibracja sędziego](.docs/screenshots/M2-02-judge-calibration.png) | ![Ewaluacja persony strict-v2](.docs/screenshots/M2-03-persona-eval-strict-v2.png) |
+
+| Refy emocji VoxCPM2 — walidacja 4/4 OK |
+|---|
+| ![Refy emocji VoxCPM2](.docs/screenshots/M2-04-emotion-refs-voxcpm.png) |
+
+Sędzia strict-v2: good 4,20 vs bad 1,00–2,00; pełny eval: 4,12/4,17 (`flash`) i 4,00/4,04 (`flash-fast`); refy emocji VoxCPM2: TTFA 32–34 ms, CER 0,000.
+
 Więcej (w tym indeks i sposób powstawania zrzutów): [`.docs/screenshots/README.md`](.docs/screenshots/README.md).
 
 ## Co działa teraz
@@ -108,7 +118,7 @@ Cała dokumentacja żyje w [`.docs/`](.docs/README.md):
 | [`.docs/DECISIONS.md`](.docs/DECISIONS.md) | Log decyzji architektonicznych (ADR-001…ADR-030) |
 | [`.docs/CONTRACT.md`](.docs/CONTRACT.md) | Kontrakt integracyjny Core ↔ Desktop ↔ TTS worker ↔ paczki (v0.2) |
 | [`.docs/SETUP.md`](.docs/SETUP.md) | Co przygotować, jak uruchomić, testować i rozwiązywać problemy |
-| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (24 pliki, osadzone obrazy) |
+| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (27 plików, osadzone obrazy) |
 | [`tools/evals/`](tools/evals/README.md) | Harness ewaluacji persony, scenariusze, metryki, wyniki i rekomendacje |
 
 ## Stack
