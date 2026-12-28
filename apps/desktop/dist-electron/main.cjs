@@ -3836,36 +3836,74 @@ async function ensureCore() {
   log("core did not become ready in time");
   return null;
 }
+var PANEL_W = 1120;
+var PANEL_H = 820;
+var OVERLAY_EDGE_SAFE = 12;
+var OVERLAY_BOTTOM_SAFE = 48;
+function clampOverlayToDisplay(x, y) {
+  const center = { x: x + OVERLAY_W / 2, y: y + OVERLAY_H / 2 };
+  const display = import_electron.screen.getDisplayNearestPoint({ x: Math.round(center.x), y: Math.round(center.y) });
+  const work = display.workArea;
+  const bounds = display.bounds;
+  const minX = Math.max(work.x, bounds.x) + OVERLAY_EDGE_SAFE;
+  const maxX = Math.min(work.x + work.width, bounds.x + bounds.width) - OVERLAY_EDGE_SAFE - OVERLAY_W;
+  const minY = Math.max(work.y, bounds.y) + OVERLAY_EDGE_SAFE;
+  const maxY = Math.min(work.y + work.height, bounds.y + bounds.height) - OVERLAY_BOTTOM_SAFE - OVERLAY_H;
+  return {
+    x: Math.round(Math.min(Math.max(x, minX), Math.max(minX, maxX))),
+    y: Math.round(Math.min(Math.max(y, minY), Math.max(minY, maxY)))
+  };
+}
 function defaultOverlayBounds() {
   const area = import_electron.screen.getPrimaryDisplay().workArea;
-  return { x: area.x + area.width - OVERLAY_W - 28, y: area.y + area.height - OVERLAY_H - 8 };
+  return clampOverlayToDisplay(
+    area.x + area.width - OVERLAY_W - 28,
+    area.y + area.height - OVERLAY_BOTTOM_SAFE - OVERLAY_H - 8
+  );
 }
 function loadPosition() {
   try {
     const raw = JSON.parse(import_node_fs.default.readFileSync(POSITION_FILE, "utf8"));
     if (typeof raw.x !== "number" || typeof raw.y !== "number") return null;
-    const center = { x: raw.x + OVERLAY_W / 2, y: raw.y + OVERLAY_H / 2 };
-    const display = import_electron.screen.getDisplayNearestPoint({ x: Math.round(center.x), y: Math.round(center.y) });
-    const a = display.workArea;
-    if (center.x < a.x - 100 || center.x > a.x + a.width + 100 || center.y < a.y - 100 || center.y > a.y + a.height + 100) return null;
-    return raw;
+    return clampOverlayToDisplay(raw.x, raw.y);
   } catch {
     return null;
+  }
+}
+function panelWindowBounds() {
+  const display = import_electron.screen.getPrimaryDisplay();
+  const work = display.workArea;
+  const bounds = display.bounds;
+  const availW = Math.min(work.width, bounds.width);
+  const availH = Math.min(work.height, bounds.height);
+  const width = Math.max(640, Math.min(PANEL_W, availW - 48));
+  const height = Math.max(560, Math.min(PANEL_H, availH - 80));
+  const x = Math.max(work.x, bounds.x) + Math.max(0, Math.floor((availW - width) / 2));
+  const y = Math.max(work.y, bounds.y) + Math.max(12, Math.floor((availH - height - 40) / 2));
+  return { x, y, width, height };
+}
+function writePosition(x, y) {
+  try {
+    import_node_fs.default.writeFileSync(POSITION_FILE, JSON.stringify({ x, y }), { mode: 384 });
+  } catch (err) {
+    log("could not save overlay position", String(err));
   }
 }
 function savePosition() {
   if (!overlayWin) return;
   const b = overlayWin.getBounds();
-  try {
-    import_node_fs.default.writeFileSync(POSITION_FILE, JSON.stringify({ x: b.x, y: b.y }), { mode: 384 });
-  } catch (err) {
-    log("could not save overlay position", String(err));
+  const clamped = clampOverlayToDisplay(b.x, b.y);
+  if (clamped.x !== b.x || clamped.y !== b.y) {
+    overlayWin.setBounds({ ...b, ...clamped }, false);
   }
+  writePosition(clamped.x, clamped.y);
 }
 var panelWin = null;
 var overlayWin = null;
 var tray = null;
 var overlayInteractive = false;
+var overlayDragOrigin = null;
+var overlayDragTarget = null;
 var windowLoads = {
   panel: Promise.resolve(),
   overlay: Promise.resolve()
@@ -3887,11 +3925,11 @@ function applyOverlayMouse(ignore) {
   overlayInteractive = !ignore;
 }
 function createPanelWindow() {
+  const bounds = panelWindowBounds();
   const win = new import_electron.BrowserWindow({
-    width: 1120,
-    height: 740,
-    minWidth: 960,
-    minHeight: 640,
+    ...bounds,
+    minWidth: Math.min(960, bounds.width),
+    minHeight: Math.min(620, bounds.height),
     show: false,
     backgroundColor: "#0b0d14",
     title: "Charmy",
@@ -4110,17 +4148,42 @@ function registerIpc() {
   });
   import_electron.ipcMain.handle("context:get", async () => getContext());
   import_electron.ipcMain.on("overlay:interactive", (_e, interactive) => {
-    if (process.env.CHARMY_SHOT_DIR) return;
+    if (process.env.CHARMY_SHOT_DIR && process.env.CHARMY_SHOT_INTERACTIVE !== "1") return;
     if (!overlayWin) return;
     if (overlayInteractive === interactive) return;
     applyOverlayMouse(!interactive);
   });
-  import_electron.ipcMain.on("overlay:drag", (_e, dx, dy) => {
+  import_electron.ipcMain.on("overlay:drag", (_e, offsetX, offsetY) => {
     if (!overlayWin) return;
-    const b = overlayWin.getBounds();
-    overlayWin.setBounds({ ...b, x: Math.round(b.x + dx), y: Math.round(b.y + dy) });
+    if (!overlayDragOrigin) overlayDragOrigin = overlayWin.getBounds();
+    const ox = Number.isFinite(offsetX) ? offsetX : 0;
+    const oy = Number.isFinite(offsetY) ? offsetY : 0;
+    const x = Math.round(overlayDragOrigin.x + ox);
+    const y = Math.round(overlayDragOrigin.y + oy);
+    overlayDragTarget = { x, y };
+    const current = overlayWin.getBounds();
+    if (current.x === x && current.y === y) return;
+    overlayWin.setBounds(
+      { x, y, width: overlayDragOrigin.width, height: overlayDragOrigin.height },
+      false
+    );
   });
-  import_electron.ipcMain.on("overlay:drag-end", () => savePosition());
+  import_electron.ipcMain.on("overlay:drag-end", () => {
+    const origin = overlayDragOrigin;
+    const target = overlayDragTarget;
+    overlayDragOrigin = null;
+    overlayDragTarget = null;
+    if (overlayWin && origin && target) {
+      const clamped = clampOverlayToDisplay(target.x, target.y);
+      const b = overlayWin.getBounds();
+      if (clamped.x !== b.x || clamped.y !== b.y) {
+        overlayWin.setBounds({ ...b, ...clamped }, false);
+      }
+      writePosition(clamped.x, clamped.y);
+      return;
+    }
+    savePosition();
+  });
   import_electron.ipcMain.on("overlay:focus-mode", (_e, enabled) => {
     if (!overlayWin) return;
     overlayWin.setFocusable(enabled);
@@ -4139,6 +4202,13 @@ function registerIpc() {
   import_electron.ipcMain.on("app:log", (_e, msg) => log("[renderer]", String(msg).slice(0, 500)));
   import_electron.ipcMain.on("window:ready", (_e, channel) => log("renderer ready:", channel));
   import_electron.ipcMain.on("overlay:save-position", () => savePosition());
+  import_electron.ipcMain.on("ptt:debug-save", (_e, b64) => {
+    if (process.env.CHARMY_PTT_DEBUG !== "1") return;
+    try {
+      import_node_fs.default.writeFileSync(import_node_path.default.join(LOGS_DIR, "ptt-debug.wav"), Buffer.from(String(b64), "base64"));
+    } catch {
+    }
+  });
 }
 async function automationSendDirect(type, payload) {
   const rt = await runtimeAlive();
@@ -4160,7 +4230,7 @@ function startCursorPolling() {
   cursorTimer = setInterval(() => {
     if (!overlayWin || overlayWin.isDestroyed() || !overlayWin.isVisible()) return;
     try {
-      if (process.env.CHARMY_SHOT_DIR) {
+      if (process.env.CHARMY_SHOT_DIR && process.env.CHARMY_SHOT_INTERACTIVE !== "1") {
         overlayWin.webContents.send("overlay:cursor", { x: -1, y: -1, inside: false });
         return;
       }
@@ -4283,6 +4353,269 @@ async function captureWindow(win, dir, name) {
     return null;
   }
 }
+function xdo(args) {
+  return new Promise((resolve) => {
+    (0, import_node_child_process.execFile)("xdotool", args, { timeout: 2500 }, (err, stdout) => resolve(err ? null : String(stdout)));
+  });
+}
+async function ensureKanaGreeted(client) {
+  const companions = client.snapshot?.companions || [];
+  const kana = companions.find((c) => c.id === "kana") || companions[0];
+  if (!kana) return null;
+  if (client.snapshot?.activeCompanionId !== kana.id) {
+    const idx = client.events.length;
+    client.send("companion.activate", { companionId: kana.id });
+    await client.waitFor("activate kana", (ev) => ev.type === "snapshot" && ev.payload?.activeCompanionId === kana.id, 15e3, idx);
+  }
+  const greetLine = await client.waitFor(
+    "kana greeting line",
+    (ev) => ev.type === "utterance.line" && ev.payload?.companionId === kana.id && String(ev.payload?.turnId || "").startsWith("greet"),
+    7e3,
+    0
+  );
+  if (greetLine) {
+    await client.waitFor(
+      "kana greeting end",
+      (ev) => ev.type === "utterance.end" && ev.payload?.turnId === greetLine.payload.turnId,
+      12e4,
+      0
+    );
+    await sleep(2600);
+  } else {
+    await sleep(2500);
+  }
+  return kana;
+}
+async function waitForReactionAndCapture(client, dir, fromIdx, fileName) {
+  const line = await client.waitFor(
+    "reaction line",
+    (ev) => ev.type === "utterance.line" && String(ev.payload?.turnId || "").startsWith("react"),
+    3e4,
+    fromIdx
+  );
+  if (!line) return null;
+  const turnId = String(line.payload.turnId);
+  const audio = await client.waitFor(
+    "reaction audio",
+    (ev) => (ev.type === "audio.line" || ev.type === "audio.none") && ev.payload?.lineId === line.payload.lineId,
+    9e4,
+    fromIdx
+  );
+  await sleep(bubbleWaitMs(audio));
+  await captureWindow(overlayWin, dir, fileName);
+  await client.waitFor("reaction end", (ev) => ev.type === "utterance.end" && ev.payload?.turnId === turnId, 9e4, fromIdx);
+  await sleep(2500);
+  return turnId;
+}
+async function runInteractionScenario(client, dir) {
+  log("[auto] scenario: interact");
+  const kana = await ensureKanaGreeted(client);
+  if (!kana || !overlayWin) return;
+  let idx = client.events.length;
+  let b = overlayWin.getBounds();
+  await xdo(["mousemove", String(b.x + 280), String(b.y + 200)]);
+  await sleep(450);
+  await xdo(["click", "1"]);
+  log("[auto] poke result turn:", await waitForReactionAndCapture(client, dir, idx, "M1-10-overlay-kana-poke.png"));
+  idx = client.events.length;
+  b = overlayWin.getBounds();
+  const before = { x: b.x, y: b.y };
+  const sx = b.x + 280;
+  const sy = b.y + 430;
+  await xdo(["mousemove", String(sx), String(sy)]);
+  await sleep(450);
+  await xdo(["mousedown", "1"]);
+  for (let i = 1; i <= 6; i++) {
+    await xdo(["mousemove", String(sx - i * 10), String(sy - i * 3)]);
+    await sleep(55);
+  }
+  await xdo(["mouseup", "1"]);
+  await sleep(350);
+  b = overlayWin.getBounds();
+  log("[auto] drag moved overlay by", b.x - before.x, b.y - before.y);
+  log("[auto] drag result turn:", await waitForReactionAndCapture(client, dir, idx, "M1-11-overlay-kana-drag.png"));
+  idx = client.events.length;
+  for (let i = 0; i < 3; i++) {
+    b = overlayWin.getBounds();
+    await xdo(["mousemove", String(b.x + 280), String(b.y + 125)]);
+    await sleep(i === 0 ? 450 : 130);
+    await xdo(["click", "1"]);
+    await sleep(130);
+  }
+  const firstLine = await client.waitFor(
+    "pat burst first line",
+    (ev) => ev.type === "utterance.line" && String(ev.payload?.turnId || "").startsWith("react"),
+    2e4,
+    idx
+  );
+  let targetLine = firstLine;
+  if (firstLine) {
+    const firstTurn = firstLine.payload.turnId;
+    const secondLine = await client.waitFor(
+      "pat line replacing poke",
+      (ev) => ev.type === "utterance.line" && String(ev.payload?.turnId || "").startsWith("react") && ev.payload?.turnId !== firstTurn,
+      2500,
+      idx
+    );
+    if (secondLine) targetLine = secondLine;
+    log("[auto] pat burst turns:", firstTurn, "->", targetLine?.payload?.turnId);
+  }
+  if (targetLine) {
+    const turnId = targetLine.payload.turnId;
+    const audio = await client.waitFor(
+      "pat audio",
+      (ev) => (ev.type === "audio.line" || ev.type === "audio.none") && ev.payload?.lineId === targetLine.payload.lineId,
+      9e4,
+      idx
+    );
+    await sleep(bubbleWaitMs(audio));
+    await captureWindow(overlayWin, dir, "M1-12-overlay-kana-pat.png");
+    await client.waitFor("pat end", (ev) => ev.type === "utterance.end" && ev.payload?.turnId === turnId, 9e4, idx);
+    await sleep(2500);
+  } else {
+    log("[auto] pat burst produced no reaction line");
+  }
+  b = overlayWin.getBounds();
+  await xdo(["mousemove", String(b.x + 24), String(b.y + 24)]);
+  await sleep(500);
+  await captureWindow(panelWin, dir, "M1-13-panel-after-interactions.png");
+  import_node_fs.default.writeFileSync(import_node_path.default.join(dir, "events.json"), JSON.stringify(client.events.map((ev) => ({ type: ev.type, payload: ev.payload })), null, 2));
+}
+async function captureAutonomyBubble(client, dir, fromIdx, fileName) {
+  const line = await client.waitFor(
+    "autonomy line",
+    (ev) => ev.type === "utterance.line" && String(ev.payload?.turnId || "").startsWith("auto"),
+    2e4,
+    fromIdx
+  );
+  if (!line) return false;
+  const audio = await client.waitFor(
+    "autonomy audio",
+    (ev) => (ev.type === "audio.line" || ev.type === "audio.none") && ev.payload?.lineId === line.payload.lineId,
+    12e4,
+    fromIdx
+  );
+  await sleep(bubbleWaitMs(audio));
+  await captureWindow(overlayWin, dir, fileName);
+  await client.waitFor("autonomy end", (ev) => ev.type === "utterance.end" && ev.payload?.turnId === line.payload.turnId, 12e4, fromIdx);
+  await sleep(2600);
+  return true;
+}
+async function runPttScenario(client, dir) {
+  log("[auto] scenario: ptt");
+  const kana = await ensureKanaGreeted(client);
+  if (!kana || !overlayWin) return;
+  let idx = client.events.length;
+  let b = overlayWin.getBounds();
+  await xdo(["mousemove", String(b.x + 280), String(b.y + 430)]);
+  await sleep(400);
+  await xdo(["keydown", "F9"]);
+  await sleep(3600);
+  await xdo(["keyup", "F9"]);
+  let transcript = await client.waitFor("transcript (hotkey F9)", (ev) => ev.type === "transcript", 1e4, idx);
+  log("[auto] ptt hotkey F9 transcript:", transcript ? transcript.payload.text : "none");
+  if (!transcript) {
+    idx = client.events.length;
+    b = overlayWin.getBounds();
+    await xdo(["mousemove", String(b.x + 280), String(b.y + 430)]);
+    await sleep(450);
+    await xdo(["mousemove", String(b.x + 280), String(b.y + 719)]);
+    await sleep(350);
+    await xdo(["mousedown", "1"]);
+    await sleep(3600);
+    await xdo(["mouseup", "1"]);
+    transcript = await client.waitFor("transcript (toolbar button)", (ev) => ev.type === "transcript", 12e3, idx);
+    log("[auto] ptt toolbar-button transcript:", transcript ? transcript.payload.text : "none");
+  }
+  if (transcript) {
+    log("[auto] ptt transcript lang:", transcript.payload.lang, "text:", transcript.payload.text);
+    const line = await client.waitFor(
+      "ptt reply line",
+      (ev) => ev.type === "utterance.line" && ev.payload?.companionId === kana.id && !String(ev.payload?.turnId || "").startsWith("greet"),
+      9e4,
+      idx
+    );
+    if (line) {
+      const audio = await client.waitFor(
+        "ptt reply audio",
+        (ev) => (ev.type === "audio.line" || ev.type === "audio.none") && ev.payload?.lineId === line.payload.lineId,
+        9e4,
+        idx
+      );
+      await sleep(bubbleWaitMs(audio));
+      await captureWindow(overlayWin, dir, "M1-14-overlay-kana-ptt.png");
+      await client.waitFor("ptt reply end", (ev) => ev.type === "utterance.end" && ev.payload?.turnId === line.payload.turnId, 9e4, idx);
+      await sleep(2500);
+    }
+  }
+  b = overlayWin.getBounds();
+  await xdo(["mousemove", String(b.x + 20), String(b.y + 20)]);
+  await sleep(400);
+  import_node_fs.default.writeFileSync(
+    import_node_path.default.join(dir, "ptt_events.json"),
+    JSON.stringify(client.events.map((ev) => ({ type: ev.type, payload: ev.payload })), null, 2)
+  );
+}
+async function runAutonomyScenario(client, dir) {
+  log("[auto] scenario: autonomy");
+  const kana = await ensureKanaGreeted(client);
+  if (!kana) return;
+  client.send("settings.update", {
+    scope: "companion",
+    companionId: kana.id,
+    patch: {
+      autonomy: {
+        level: "active",
+        triggers: ["startup", "return", "idle", "late_night", "active_app", "open_loop"],
+        apps: ["obsidian"]
+      }
+    }
+  });
+  await sleep(700);
+  const decisions = [];
+  let captured = false;
+  const logDecision = (ev) => {
+    decisions.push(`${ev.payload?.trigger}:${ev.payload?.speak}:${ev.payload?.reason}`);
+    log("[auto] autonomy decision", ev.payload?.trigger, String(ev.payload?.speak), String(ev.payload?.reason || ""));
+  };
+  let idx = client.events.length;
+  client.send("context.update", { idleSeconds: 2e3, activeApp: "unknown", activeTitle: "test", music: null });
+  await sleep(500);
+  client.send("context.update", { idleSeconds: 0, activeApp: "unknown", activeTitle: "test", music: null });
+  const decReturn = await client.waitFor("decision return", (ev) => ev.type === "autonomy.decision" && ev.payload?.trigger === "return", 45e3, idx);
+  if (decReturn) {
+    logDecision(decReturn);
+    if (decReturn.payload?.speak) captured = await captureAutonomyBubble(client, dir, idx, "M1-10-overlay-kana-autonomy.png") || captured;
+  }
+  idx = client.events.length;
+  client.send("context.update", { idleSeconds: 0, activeApp: "obsidian", activeTitle: "Notatki", music: null });
+  const decApp = await client.waitFor("decision active_app", (ev) => ev.type === "autonomy.decision" && ev.payload?.trigger === "active_app", 45e3, idx);
+  if (decApp) {
+    logDecision(decApp);
+    if (decApp.payload?.speak) captured = await captureAutonomyBubble(client, dir, idx, "M1-10-overlay-kana-autonomy.png") || captured;
+  }
+  if (!captured) {
+    idx = client.events.length;
+    client.send("context.update", { idleSeconds: 1e3, activeApp: "unknown", activeTitle: "test", music: null });
+    const decIdle = await client.waitFor("decision idle", (ev) => ev.type === "autonomy.decision" && ev.payload?.trigger === "idle", 3e4, idx);
+    if (decIdle) {
+      logDecision(decIdle);
+      if (decIdle.payload?.speak) captured = await captureAutonomyBubble(client, dir, idx, "M1-10-overlay-kana-autonomy.png") || captured;
+    }
+  }
+  await captureWindow(panelWin, dir, "M1-11-panel-autonomy.png");
+  client.send("settings.update", {
+    scope: "companion",
+    companionId: kana.id,
+    patch: { autonomy: { level: "gentle", triggers: ["startup", "return", "idle", "late_night", "active_app"], apps: [] } }
+  });
+  await sleep(400);
+  import_node_fs.default.writeFileSync(
+    import_node_path.default.join(dir, "autonomy_summary.json"),
+    JSON.stringify({ captured, decisions, events: client.events.map((ev) => ({ type: ev.type, payload: ev.payload })) }, null, 2)
+  );
+  log("[auto] autonomy scenario done; decisions:", decisions.join(" | "));
+}
 async function runAutomation() {
   const dir = process.env.CHARMY_SHOT_DIR;
   if (!dir) return;
@@ -4306,6 +4639,18 @@ async function runAutomation() {
     log("[auto] connected; scenario m1");
     await Promise.all([windowLoads.panel, windowLoads.overlay]);
     await sleep(1500);
+    if (scenario === "interact") {
+      await runInteractionScenario(client, dir);
+      return;
+    }
+    if (scenario === "autonomy") {
+      await runAutonomyScenario(client, dir);
+      return;
+    }
+    if (scenario === "ptt") {
+      await runPttScenario(client, dir);
+      return;
+    }
     const companions = client.snapshot?.companions || [];
     const first = companions.find((c) => c.avatar?.type === "live2d") || companions[0];
     const second = companions.find((c) => c.id !== first?.id);

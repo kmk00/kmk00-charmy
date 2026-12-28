@@ -14,8 +14,9 @@ interface DragState {
   zone: HitZone;
   startX: number;
   startY: number;
-  lastX: number;
-  lastY: number;
+  /** Screen-space origin; stays stable while the window moves under the cursor. */
+  startScreenX: number;
+  startScreenY: number;
   moved: boolean;
   pointerId: number;
 }
@@ -49,7 +50,11 @@ export function Overlay() {
   const cursorRef = useRef<CursorPos>({ x: -1, y: -1, inside: false });
   const interactiveRef = useRef(false);
   const dragRef = useRef<DragState | null>(null);
-  const patClicksRef = useRef<number[]>([]);
+  const dragFrameRef = useRef<number | null>(null);
+  const pendingDragRef = useRef<{ dx: number; dy: number } | null>(null);
+  // Single click = poke; three quick clicks on the head/cheek within 1.6 s = pat.
+  // The Core lets `pat` pre-empt a reaction that the first poke already started.
+  const clickTimesRef = useRef<number[]>([]);
   const [dragging, setDragging] = useState(false);
 
   // ---- controller lifecycle -------------------------------------------------
@@ -97,7 +102,9 @@ export function Overlay() {
     const cursor = cursorRef.current;
     let need = false;
     const stage = controller.getStage();
-    if (inputOpenRef.current || controller.isPttActive()) need = true;
+    // Keep the overlay interactive for the whole drag: if the window moves out
+    // from under the cursor, hit-testing must not switch click-through on.
+    if (inputOpenRef.current || controller.isPttActive() || controller.isDragging()) need = true;
     if (cursor.inside) {
       const el = document.elementFromPoint(cursor.x, cursor.y) as HTMLElement | null;
       if (el && el.closest('[data-interactive]')) need = true;
@@ -108,7 +115,7 @@ export function Overlay() {
       window.charmy.overlaySetInteractive(need);
     }
     setCursorInside(cursor.inside);
-    if (cursor.inside && stage && stage.isLoaded() && stage.hitTest(cursor.x, cursor.y) !== null) {
+    if (!controller.isDragging() && cursor.inside && stage && stage.isLoaded() && stage.hitTest(cursor.x, cursor.y) !== null) {
       const nx = (cursor.x - 280) / 190;
       const ny = -(cursor.y - 330) / 210;
       stage.lookAt(Math.max(-1, Math.min(1, nx)), Math.max(-1, Math.min(1, ny)));
@@ -165,6 +172,40 @@ export function Overlay() {
   );
 
   // ---- avatar pointer interactions ----------------------------------------
+  // Dragging must use screen-space totals from the pointer-down origin. Using
+  // incremental clientX/clientY deltas makes the moving window cancel its own
+  // motion (the cursor's local coordinates change every time the window moves),
+  // which causes the avatar to jitter or barely move. Offsets are coalesced to
+  // one absolute target per animation frame and the main process applies them
+  // relative to the window bounds captured at drag start.
+  const queueDragOffset = useCallback((dx: number, dy: number) => {
+    pendingDragRef.current = { dx, dy };
+    if (dragFrameRef.current !== null) return;
+    dragFrameRef.current = window.requestAnimationFrame(() => {
+      dragFrameRef.current = null;
+      const pending = pendingDragRef.current;
+      pendingDragRef.current = null;
+      if (pending) window.charmy.overlayDrag(pending.dx, pending.dy);
+    });
+  }, []);
+
+  const flushDragOffset = useCallback(() => {
+    if (dragFrameRef.current !== null) {
+      window.cancelAnimationFrame(dragFrameRef.current);
+      dragFrameRef.current = null;
+    }
+    const pending = pendingDragRef.current;
+    pendingDragRef.current = null;
+    if (pending) window.charmy.overlayDrag(pending.dx, pending.dy);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (dragFrameRef.current !== null) window.cancelAnimationFrame(dragFrameRef.current);
+    },
+    [],
+  );
+
   const onStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const controller = ctrlRef.current;
     const stage = controller?.getStage();
@@ -175,8 +216,8 @@ export function Overlay() {
       zone,
       startX: e.clientX,
       startY: e.clientY,
-      lastX: e.clientX,
-      lastY: e.clientY,
+      startScreenX: e.screenX,
+      startScreenY: e.screenY,
       moved: false,
       pointerId: e.pointerId,
     };
@@ -191,18 +232,19 @@ export function Overlay() {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
     const controller = ctrlRef.current;
-    const dx = e.clientX - drag.lastX;
-    const dy = e.clientY - drag.lastY;
-    drag.lastX = e.clientX;
-    drag.lastY = e.clientY;
-    if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 6) {
+    const dx = e.screenX - drag.startScreenX;
+    const dy = e.screenY - drag.startScreenY;
+    if (!drag.moved && Math.hypot(dx, dy) > 6) {
       drag.moved = true;
       controller?.setDragging(true);
       setDragging(true);
       controller?.interaction('drag_start', drag.zone);
+      // Re-evaluate hit testing immediately with isDragging()=true so the
+      // overlay cannot become click-through in the middle of a fast drag.
+      updateHitTest();
     }
     if (drag.moved) {
-      window.charmy.overlayDrag(dx, dy);
+      queueDragOffset(dx, dy);
     }
   };
 
@@ -217,22 +259,27 @@ export function Overlay() {
     }
     const controller = ctrlRef.current;
     if (drag.moved) {
+      // Make sure the last pointer position is applied before saving bounds.
+      flushDragOffset();
+      window.charmy.overlayDragEnd();
       controller?.setDragging(false);
       setDragging(false);
-      window.charmy.overlayDragEnd();
       if (!cancelled) controller?.interaction('drag_end', drag.zone);
       return;
     }
     if (cancelled || !controller) return;
-    // Click = poke; three quick taps on the head = pat.
+    // Click = poke; three quick clicks on the head/cheek within 1.6 s = pat.
+    const now = performance.now();
     if (drag.zone === 'head' || drag.zone === 'cheek') {
-      const now = performance.now();
-      patClicksRef.current = [...patClicksRef.current.filter((t) => now - t < 1700), now];
-      if (patClicksRef.current.length >= 3) {
-        patClicksRef.current = [];
+      const recent = clickTimesRef.current.filter((t) => now - t < 1600);
+      recent.push(now);
+      window.charmy.log(`click zone=${drag.zone} recent=${recent.length}`);
+      if (recent.length >= 3) {
+        clickTimesRef.current = [];
         controller.interaction('pat', 'head');
         return;
       }
+      clickTimesRef.current = recent;
     }
     controller.interaction('poke', drag.zone);
   };

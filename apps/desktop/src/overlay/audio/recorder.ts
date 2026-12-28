@@ -1,4 +1,4 @@
-import { downsample, encodeWav } from './wav';
+import { arrayBufferToBase64, downsample, encodeWav } from './wav';
 
 /** Records mono microphone audio into a 16 kHz PCM16 WAV for the Core ASR worker. */
 export class MicRecorder {
@@ -19,6 +19,13 @@ export class MicRecorder {
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
+    try {
+      const track = this.stream.getAudioTracks()[0];
+      const settings = track?.getSettings?.() ?? {};
+      window.charmy?.log(`mic capture: ${JSON.stringify({ label: track?.label, sampleRate: settings.sampleRate, channelCount: settings.channelCount })}`);
+    } catch {
+      /* diagnostics only */
+    }
     const Ctor: typeof AudioContext = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     this.ctx = new Ctor();
     this.sampleRate = this.ctx.sampleRate;
@@ -51,10 +58,19 @@ export class MicRecorder {
       offset += chunk.length;
     }
     const durationMs = Math.round((total / this.sampleRate) * 1000);
+    const peak = total ? merged.reduce((m, v) => Math.max(m, Math.abs(v)), 0) : 0;
+    const rms = total ? Math.sqrt(merged.reduce((s, v) => s + v * v, 0) / total) : 0;
+    window.charmy?.log(`mic stop: ms=${durationMs} chunks=${this.chunks.length} rms=${rms.toFixed(4)} peak=${peak.toFixed(3)} ctxRate=${this.sampleRate} ctxState=${this.ctx?.state}`);
     const down = downsample(merged, this.sampleRate, 16000);
     this.cleanup();
     if (total === 0) return null;
-    return { wav: encodeWav(down, 16000), durationMs };
+    const wav = encodeWav(down, 16000);
+    try {
+      window.charmy?.savePttDebug?.(arrayBufferToBase64(wav));
+    } catch {
+      /* diagnostics only */
+    }
+    return { wav, durationMs };
   }
 
   cancel(): void {

@@ -27,6 +27,7 @@ var api = {
   onAutomation: (cb) => subscribe("charmy:automation", cb),
   ready: (channel) => import_electron.ipcRenderer.send("window:ready", channel),
   log: (message) => import_electron.ipcRenderer.send("app:log", message),
-  saveOverlayPosition: () => import_electron.ipcRenderer.send("overlay:save-position")
+  saveOverlayPosition: () => import_electron.ipcRenderer.send("overlay:save-position"),
+  savePttDebug: (b64) => import_electron.ipcRenderer.send("ptt:debug-save", b64)
 };
 import_electron.contextBridge.exposeInMainWorld("charmy", api);

@@ -28,6 +28,7 @@ const api = {
   ready: (channel: 'panel' | 'overlay') => ipcRenderer.send('window:ready', channel),
   log: (message: string) => ipcRenderer.send('app:log', message),
   saveOverlayPosition: () => ipcRenderer.send('overlay:save-position'),
+  savePttDebug: (b64: string) => ipcRenderer.send('ptt:debug-save', b64),
 };
 
 contextBridge.exposeInMainWorld('charmy', api);

@@ -303,11 +303,12 @@ cfg=2.0, prompt cache on, warm default prompt on**. Two warm runs + two streamin
 
 ### VRAM, unload, cold reload
 
-- Worker process VRAM (loaded, optimize=1): **6 968 MiB** (`nvidia-smi` by PID; required run). During the
-  8-sentence bake-off run: 6 866–7 658 MiB. `optimize=0`: **6 268 MiB**.
-- `POST /unload`: worker stays alive, model dropped; worker process goes from **7 658 MiB → 926 MiB**
-  (residual CUDA context / compiled-kernel pool), total GPU usage dropped by ~5.9 GB. `/health` → `loaded: false`.
-- Reload after unload (same process, compile cache warm): first request again 200, `X-Total-Ms` ≈ **9.4 s**.
+- Worker process VRAM (loaded, optimize=1): **6 968 MiB** (`nvidia-smi` by PID; required run) and
+  **6 934 MiB** (8-sentence bake-off run). `optimize=0`: **6 268 MiB**.
+- `POST /unload`: worker stays alive, model dropped; worker process goes from **6 934 MiB → 896 MiB**
+  (residual CUDA context / compiled-kernel pool), total GPU usage dropped by ~6.0 GB. `/health` → `loaded: false`.
+- Reload after unload (same process, compile cache warm): first request again 200, `X-Total-Ms` ≈ **10.9 s**
+  (9.4 s in an earlier run).
 - **VRAM contention matters**: during one bake-off attempt other local processes held ~8 GB (another TTS
   worker 2.7 GB, Ollama 4.5 GB, etc.); `08_long` failed with `torch.OutOfMemoryError` (worker had 6.7 GB,
   ~70 MB free). VoxCPM2 + Qwen worker (2.7 GB) + Ollama model (4.5 GB) + desktop on a 16 GB card is
@@ -316,10 +317,11 @@ cfg=2.0, prompt cache on, warm default prompt on**. Two warm runs + two streamin
 ### 8 shared bake-off sentences (`data/voice-bakeoff/voxcpm_report.md`)
 
 See `data/voice-bakeoff/voxcpm_report.md` and `data/voice-bakeoff/voxcpm_clone_2B/timings.json`
-(WAVs + `*.stream.wav` beside it). Same sentences as `tools/voice/bakeoff.py`. Summary from the
-baseline run (before the default-prompt pre-warm change, RTF unaffected by that change):
-8/8 OK, RTF mean **0.376** (min 0.360, max 0.429), synth mean 2 097 ms, audio total 44.0 s, stream TTFA
-mean 42.1 ms, VRAM 7 658 MiB. `08_long` (≈14.9 s audio): 6 353 ms, RTF 0.429, stream TTFA 51.8 ms.
+(WAVs + `*.stream.wav` beside it). Same sentences as `tools/voice/bakeoff.py`, final code, default config:
+8/8 OK, RTF mean **0.355** (min 0.349, max 0.365), synth mean 1 931 ms, audio total 43.52 s, stream TTFA
+mean **42.3 ms** (min 40.3, max 47.3), VRAM 6 934 MiB, cold start 21.5 s (load 19.5 s; the GPU was
+busier with other local processes during this run). `08_long` (15.2 s audio): 5 343 ms, RTF 0.357,
+stream TTFA 47.3 ms. All 16 WAVs are valid 48 kHz PCM16 mono, non-silent, no clipping.
 
 ### Speed/quality knobs tried (see `data/voices/voxcpm-samples/experiments/`)
 
@@ -345,11 +347,11 @@ Notes:
 
 | Metric | Qwen3-TTS 0.6B Base (clone) | VoxCPM2 (2B, clone) |
 |---|---|---|
-| Warm RTF | 0.75–0.81 (bake-off mean 0.762) | **0.33–0.36** (bake-off mean 0.376) |
-| Bake-off 8 sentences: synth mean / audio total | 3 719 ms / 39.04 s | 2 097 ms / 44.0 s (first run) |
+| Warm RTF | 0.75–0.81 (bake-off mean 0.762) | **0.33–0.36** (bake-off mean 0.355) |
+| Bake-off 8 sentences: synth mean / audio total | 3 719 ms / 39.04 s | 1 931 ms / 43.52 s |
 | Short 1-word line (`……はあ？`) | ~2.3–3.0 s synth, ≥3.2 s audio | 0.43–0.57 s synth, 1.1–1.6 s audio |
 | First audio available | only after full synthesis (no worker streaming) → E2E ~4.2–4.7 s | **~40 ms** after POST via `/synthesize_stream` (prompt cached) |
-| Cold start (first request) | 5.2 s clone / 8.8–19.8 s custom | 16.1 s (compile cache warm), ~80 s first ever, ~9.4 s reload after unload |
+| Cold start (first request) | 5.2 s clone / 8.8–19.8 s custom | 16.1–21.5 s (compile cache warm; varies with GPU load), ~80 s first ever, ~10.9 s reload after unload |
 | VRAM | ~3.0 GB (both models ~4.9 GB) | ~6.9 GB (optimize=1) / 6.3 GB (optimize=0) |
 | Output | 24 kHz PCM16 mono | 48 kHz PCM16 mono (2× bytes per second) |
 | `instruct` | only 1.7B CustomVoice | any mode: style prefix `(…)` prepended to text |

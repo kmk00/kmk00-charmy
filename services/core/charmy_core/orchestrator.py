@@ -692,7 +692,8 @@ class Orchestrator:
             messages = build_extraction_messages(pack, user_text, lines, store.get_state())
             opts = ChatOptions(
                 temperature=0.0,
-                max_tokens=420,
+                # zapas na ukryty reasoning modeli w rodzaju deepseek-v4.1-flash
+                max_tokens=800,
                 timeout=self.config.extraction_timeout_s,
                 companion_id=companion_id,
                 session_id="memory",

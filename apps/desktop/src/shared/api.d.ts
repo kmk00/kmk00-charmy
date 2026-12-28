@@ -44,6 +44,7 @@ declare global {
       ready(channel: 'panel' | 'overlay'): void;
       log(message: string): void;
       saveOverlayPosition(): void;
+      savePttDebug?(b64: string): void;
     };
   }
 }

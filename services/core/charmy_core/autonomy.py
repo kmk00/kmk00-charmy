@@ -360,7 +360,9 @@ class AutonomyManager:
         )
         opts = ChatOptions(
             temperature=0.6,
-            max_tokens=260,
+            # Modele z ukrytym reasoningiem (np. deepseek-v4.1-flash) potrzebują zapasu
+            # tokenów na myślenie + JSON; przy 260 tokenach zdarzały się puste odpowiedzi.
+            max_tokens=900,
             timeout=min(eff.llm_timeout_s, 30.0),
             companion_id=cid,
             session_id="auto",
