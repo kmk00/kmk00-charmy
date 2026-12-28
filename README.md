@@ -122,6 +122,16 @@ Edytor persony (M3-02): status „Wczytano personę z paczki: 12724 znaków, 20 
 
 Inspektor mapowań awatara (M3-03): podgląd na żywo Live2D/VRM w panelu (ta sama klasa sceny co overlay), 11 emocji, suwak intensywności, mapa parametrów Cubism (np. `teasing · 0.60`: `EyeLSmile = 0.39`, `EyeRSmile = 0.54`, `MouthForm = 0.4`, `Cheek = 0.2`, 42 parametry live) i wagi ekspresji VRM (`happy = 0.578`, `relaxed = 0.082`, 15 parametrów live); mapowania pochodzą z jednego `avatar-mappings.json`.
 
+| Kreator głosu (M3-04) — karta na starcie: placeholder / kana / qwen3-tts | Po wgraniu `ref_ja.wav` — 8.3 → 8.32 s, RMS −19.3 dBFS, 24 kHz mono, ASR `ja` (48 znaków) |
+|---|---|
+| ![Kreator głosu — start](.docs/screenshots/M3-17-panel-voice-wizard.png) | ![Kreator głosu — klip gotowy](.docs/screenshots/M3-18-panel-voice-prepared.png) |
+
+| Test syntezy — `OK · 11049 ms · 1.92 s audio · 90.0 KB (qwen3-tts)` | Po zapisie — profil `kana-voice` ustawiony dla postaci |
+|---|---|
+| ![Kreator głosu — test syntezy](.docs/screenshots/M3-19-panel-voice-tested.png) | ![Kreator głosu — zapis profilu](.docs/screenshots/M3-20-panel-voice-saved.png) |
+
+Kreator głosu (M3-04): prawdziwe zrzuty panelu (`capturePage()`, scenariusz `voice`, mock LLM, prawdziwy worker Qwen3-TTS, klip `data/voices/placeholder/ref_ja.wav`): szkic `37c9619f06bf` (ważny 24 h), normalizacja ffmpeg (przycięto 0.00 s, RMS −19.3 dBFS, peak −3.4 dBFS, 24000 Hz mono, 390.1 KB), auto-transkrypt ASR 48 znaków, test klonem zero-shot `11049 ms` → 1.92 s audio, zapis `data/voices/kana-voice/{profile.json, ref_audio.wav, ref_text.txt}` i snapshot `mode: clone`.
+
 Więcej (w tym indeks i sposób powstawania zrzutów): [`.docs/screenshots/README.md`](.docs/screenshots/README.md).
 
 ## Co działa teraz
@@ -185,7 +195,7 @@ Cała dokumentacja żyje w [`.docs/`](.docs/README.md):
 | [`.docs/SETUP.md`](.docs/SETUP.md) | Co przygotować, jak uruchomić, testować i rozwiązywać problemy |
 | [`.docs/FAQ.md`](.docs/FAQ.md) | FAQ użytkownika: uruchomienie, klucze, głos, PTT, pamięć/backupy, autonomia, diagnostyka, prywatność |
 | [`CHANGELOG.md`](CHANGELOG.md) | Historia zmian (wersja 0.1.0, kamienie M0–M3, Dodane/Zmienione/Naprawione/Bezpieczeństwo) |
-| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (46 plików, osadzone obrazy) |
+| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (50 plików, osadzone obrazy) |
 | [`tools/evals/`](tools/evals/README.md) | Harness ewaluacji persony, scenariusze, metryki, wyniki i rekomendacje |
 
 ## Stack
