@@ -244,9 +244,15 @@ If you speak: 1 to 2 short lines, same rules as always — natural spoken Japane
 Do not mention the app, autonomy, triggers or these instructions. Respect relationship mode {pack.relationship.get("mode", "friend")} and boundaries."""
     memory_text = format_memory_section(memory_retrieval)
     persona_excerpt = pack.persona_text[:1800].strip()
+    follow_up = ""
+    if trigger == "open_loop":
+        follow_up = (
+            "FOLLOW-UP: one of the OPEN LOOPS in MEMORY is due or coming up soon — bring it up naturally in your own way "
+            "(no reminder-app tone, no mechanical date reading); if it does not fit the moment, stay silent.\n"
+        )
     user = f"""TRIGGER: {trigger}
 TIME: {now_text}
-USER CONTEXT: idleSeconds={context.get('idleSeconds', 0)}, activeApp={context.get('activeApp')}
+{follow_up}USER CONTEXT: idleSeconds={context.get('idleSeconds', 0)}, activeApp={context.get('activeApp')}
 CHARACTER: {pack.name} — {pack.tagline}
 STATE: {json.dumps(state, ensure_ascii=False)}
 MOOD: {derive_mood(state)['key']} ({derive_mood(state)['label']}) — {derive_mood(state)['tone']}. Keep the message to 1-2 lines.

@@ -505,8 +505,15 @@ export interface MemoryFact {
   predicate: string;
   value: string;
   importance?: number;
+  confidence?: number;
   valid_to?: string | null;
   created_at?: string;
+  weight?: number;
+  effectiveWeight?: number;
+  access_count?: number;
+  last_accessed?: string | null;
+  superseded_by?: number | null;
+  closed_reason?: string | null;
 }
 
 export interface MemoryEpisode {
@@ -515,6 +522,10 @@ export interface MemoryEpisode {
   summary: string;
   valence?: number | null;
   importance?: number;
+  weight?: number;
+  effectiveWeight?: number;
+  access_count?: number;
+  last_accessed?: string | null;
 }
 
 export interface MemoryLoop {
@@ -522,6 +533,34 @@ export interface MemoryLoop {
   text: string;
   due_at?: string | null;
   status?: string;
+  last_mentioned_at?: string | null;
+  mention_count?: number;
+}
+
+export interface MemoryConsolidationReport {
+  at?: string;
+  elapsedDays?: number;
+  decayed?: { facts: number; episodes: number };
+  pruned?: { facts: number; episodes: number; purgedFacts?: number; cappedEpisodes?: number };
+  mergedEpisodes?: number;
+  dedupedLoops?: number;
+  expiredLoops?: number;
+  remaining?: { factsActive?: number; factsTotal?: number; episodes?: number; loopsOpen?: number };
+}
+
+export interface MemoryConsolidationMeta {
+  lastConsolidation?: string | null;
+  lastDecayAt?: string | null;
+  consolidationCount?: number;
+  lastReport?: MemoryConsolidationReport | null;
+}
+
+export interface MemoryContradictionChain {
+  subject: string;
+  predicate: string;
+  active: MemoryFact | null;
+  previous: MemoryFact[];
+  count: number;
 }
 
 export interface RelationState {
@@ -551,6 +590,8 @@ export interface MemorySnapshot {
   loops: MemoryLoop[];
   state: RelationState;
   mood?: MoodInfo;
+  consolidation?: MemoryConsolidationMeta;
+  contradictions?: MemoryContradictionChain[];
 }
 
 export interface ServerEvent {

@@ -12,6 +12,7 @@ import random
 import re
 import sys
 import time
+from datetime import datetime
 from typing import Any
 
 from .aizuchi import pick_aizuchi
@@ -40,7 +41,7 @@ from .parser import Line, LineStreamParser, normalize_line_dict, parse_json_loos
 from .prompts import build_chat_messages, build_extraction_messages, current_time_context
 from .settings import EffectiveSettings, SettingsError, SettingsManager
 from .tts import TTSError, TTSManager, parse_wav_pcm
-from .util import append_jsonl, utc_now_iso
+from .util import append_jsonl, utc_now, utc_now_iso
 from .voice_wizard import VoiceWizardError, get_draft, prepare_clip, save_voice_profile, validate_transcript
 
 DEFAULT_TTS_TEST_TEXT = "こんにちは、ちゃんと聞こえてる？"
@@ -99,6 +100,7 @@ class Orchestrator:
         self._greeted_for: str | None = None
         self._session_tag = f"{int(time.time()) % 100000}-{random.randint(1000, 9999)}"
         self._bg_tasks: set[asyncio.Task] = set()
+        self._consolidation_task: asyncio.Task | None = None
         self._started = False
         self._started_at: float | None = None
         self._log_handlers: list[logging.Handler] = []
@@ -165,6 +167,8 @@ class Orchestrator:
         self._started = True
         self._started_at = time.time()
         await self.autonomy.start()
+        if not self.config.consolidation_disable and (self._consolidation_task is None or self._consolidation_task.done()):
+            self._consolidation_task = asyncio.create_task(self._consolidation_loop(), name="memory-consolidation")
         self.logger.info(
             "Charmy Core wystartował (packs=%d, active=%s, tts=%s, autonomy=%s)",
             len(self.packs),
@@ -179,6 +183,12 @@ class Orchestrator:
             return
         self.logger.info("Zamykanie Charmy Core…")
         await self.autonomy.stop()
+        consolidation_task = self._consolidation_task
+        self._consolidation_task = None
+        if consolidation_task is not None and not consolidation_task.done():
+            consolidation_task.cancel()
+            with contextlib.suppress(BaseException):
+                await consolidation_task
         await self.cancel_current_turn()
         for task in list(self._bg_tasks):
             if not task.done():
@@ -860,6 +870,7 @@ class Orchestrator:
             "memory.delete": self.handle_memory_delete,
             "memory.edit": self.handle_memory_edit,
             "memory.reset": self.handle_memory_reset,
+            "memory.consolidate": self.handle_memory_consolidate,
             "diagnostics.get": self.handle_diagnostics_get,
             "diagnostics.exportLogs": self.handle_diagnostics_export_logs,
             "memory.backup": self.handle_memory_backup,
@@ -1387,6 +1398,72 @@ class Orchestrator:
         store = self.memory.store(cid)
         store.reset(scope)
         await self.hub.broadcast("memory.snapshot", store.get_snapshot())
+
+    # ------------------------------------------------ memory v2 (M2-07)
+    async def _consolidation_loop(self) -> None:
+        tick_s = max(0.01, float(self.config.consolidation_tick_s))
+        while True:
+            await asyncio.sleep(tick_s)
+            try:
+                await self.run_due_consolidation()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # pragma: no cover - defensywnie
+                self.logger.exception("Błąd nocnej konsolidacji pamięci")
+
+    async def run_due_consolidation(self, now: datetime | None = None) -> list[dict[str, Any]]:
+        """Nocna konsolidacja pamięci (M2-07): raz na dobę po ``consolidation_hour``, dla wszystkich postaci."""
+        local_now = now if now is not None else utc_now().astimezone()
+        if local_now.tzinfo is None:
+            local_now = local_now.astimezone()
+        if local_now.hour < int(self.config.consolidation_hour):
+            return []
+        today = local_now.date().isoformat()
+        reports: list[dict[str, Any]] = []
+        for cid in sorted(self.packs):
+            store = self.memory.store(cid)
+            last = store.get_meta().get("lastConsolidation")
+            if isinstance(last, str) and last[:10] == today:
+                continue
+            report = await asyncio.to_thread(store.consolidate, local_now)
+            entry = {"ts": utc_now_iso(), "companionId": cid, "source": "nightly", "report": report}
+            append_jsonl(self.config.logs_dir / "consolidation.jsonl", entry)
+            self.logger.info("Nocna konsolidacja pamięci %s: %s", cid, report["remaining"])
+            await self.hub.broadcast(
+                "memory.consolidated",
+                {"companionId": cid, "source": "nightly", "report": report, "at": entry["ts"]},
+            )
+            await self.hub.broadcast("memory.snapshot", store.get_snapshot())
+            reports.append({"companionId": cid, **report})
+        return reports
+
+    async def handle_memory_consolidate(self, client: Client, payload: dict[str, Any]) -> None:
+        cid = await self._require_companion_id(client, payload)
+        if cid is None:
+            return
+        store = self.memory.store(cid)
+        try:
+            report = await asyncio.to_thread(store.consolidate)
+        except Exception as exc:  # pragma: no cover - defensywnie
+            self.logger.warning("Konsolidacja pamięci nieudana: %s", exc.__class__.__name__)
+            await self._error(client, "memory_consolidate_failed", "Nie udało się skonsolidować pamięci.")
+            return
+        entry = {"ts": utc_now_iso(), "companionId": cid, "source": "manual", "report": report}
+        append_jsonl(self.config.logs_dir / "consolidation.jsonl", entry)
+        self.logger.info("Ręczna konsolidacja pamięci %s: %s", cid, report["remaining"])
+        await self.hub.broadcast("memory.snapshot", store.get_snapshot())
+        await self.hub.send_to(
+            client,
+            "memory.consolidated.result",
+            {
+                "ok": True,
+                "kind": "memory.consolidated",
+                "companionId": cid,
+                "source": "manual",
+                "report": report,
+                "at": entry["ts"],
+            },
+        )
 
     # ------------------------------------------- diagnostics & backups (M3-07/08)
     def _companion_list(self) -> list[dict[str, str]]:

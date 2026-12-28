@@ -278,6 +278,59 @@ async def test_open_loop_trigger_once_per_day(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_open_loop_upcoming_due_mentions_and_cooldown(tmp_path: Path) -> None:
+    """M2-07: wątek nadchodzący (do 2 dni) uruchamia trigger; po wypowiedzeniu cooldown 20 h i licznik."""
+    mgr, orch, clock, _ = _make(tmp_path, speak=True)
+    mgr._startup_done = True
+    store = orch.memory.store("kana")
+    due_soon = store.add_loop("Zapytać o prezent urodzinowy", due_at="2026-12-28")  # dziś
+    far = store.add_loop("Kupić bilety na koncert", due_at="2027-01-10")  # poza oknem 2 dni
+
+    await mgr.tick()
+    decisions = _decisions(orch)
+    assert len(decisions) == 1 and decisions[0]["trigger"] == "open_loop" and decisions[0]["speak"] is True
+    assert [t for t, _ in orch.autonomy_turns] == ["open_loop"]
+    # prompt dyrektora zawiera podpowiedź FOLLOW-UP i treść wątku, a nie odległy wątek
+    director_user = orch.mock.last_messages[-1]["content"]
+    assert "FOLLOW-UP:" in director_user and "Zapytać o prezent urodzinowy" in director_user
+    assert "Kupić bilety na koncert" not in director_user
+    loops = {l["id"]: l for l in store.list_loops()}
+    assert loops[due_soon["id"]]["mention_count"] == 1 and loops[due_soon["id"]]["last_mentioned_at"] is not None
+    assert loops[far["id"]]["mention_count"] == 0
+
+    # ten sam dzień: bez kolejnej decyzji (raz dziennie)
+    await mgr.tick()
+    assert len(_decisions(orch)) == 1
+
+    # następny dzień rano (15 h po wspomnieniu, < 20 h cooldownu): nowy dzień, ale wątek w cooldownie → cisza
+    clock["now"] += 15 * 3600
+    await mgr.tick()
+    assert len(_decisions(orch)) == 1
+
+    # następny dzień po południu (21 h po wspomnieniu): cooldown minął → wątek wraca, licznik rośnie
+    clock["now"] += 6 * 3600
+    await mgr.tick()
+    decisions = _decisions(orch)
+    assert len(decisions) == 2 and decisions[1]["trigger"] == "open_loop"
+    loops = {l["id"]: l for l in store.list_loops()}
+    assert loops[due_soon["id"]]["mention_count"] == 2
+
+
+@pytest.mark.asyncio
+async def test_open_loop_silent_director_does_not_mark_mention(tmp_path: Path) -> None:
+    """Gdy dyrektor milczy, wątek nie dostaje cooldownu (może zostać poruszony później)."""
+    mgr, orch, clock, _ = _make(tmp_path, speak=False)
+    mgr._startup_done = True
+    loop = orch.memory.store("kana").add_loop("Zapytać o egzamin", due_at="2026-12-27")
+    await mgr.tick()
+    decisions = _decisions(orch)
+    assert len(decisions) == 1 and decisions[0]["trigger"] == "open_loop" and decisions[0]["speak"] is False
+    row = {l["id"]: l for l in orch.memory.store("kana").list_loops()}[loop["id"]]
+    assert row["mention_count"] == 0 and row["last_mentioned_at"] is None
+    assert orch.autonomy_turns == []
+
+
+@pytest.mark.asyncio
 async def test_filters_dnd_mute_master_level_turn_active(tmp_path: Path) -> None:
     mgr, orch, clock, _ = _make(tmp_path, speak=True)
     mgr._startup_done = True

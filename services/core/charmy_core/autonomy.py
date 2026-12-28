@@ -307,17 +307,19 @@ class AutonomyManager:
                 self._late_night_done = key
                 chosen = ("late_night", {})
 
-        # 5. zaległy otwarty wątek (raz dziennie)
+        # 5. zaległy lub nadchodzący otwarty wątek (raz dziennie; per-wątek cooldown 20 h — M2-07)
         if chosen is None and "open_loop" in triggers:
             today = datetime.fromtimestamp(now).date().isoformat()
             if self._open_loop_done != today:
                 try:
-                    overdue = self.orch.memory.store(cid).get_overdue_loops(today)
+                    due_loops = self.orch.memory.store(cid).get_due_loops(
+                        today, now=datetime.fromtimestamp(now, tz=timezone.utc)
+                    )
                 except Exception:
-                    overdue = []
-                if overdue:
+                    due_loops = []
+                if due_loops:
                     self._open_loop_done = today
-                    chosen = ("open_loop", {"loops": overdue[:3]})
+                    chosen = ("open_loop", {"loops": due_loops[:3]})
 
         # 6. bezczynność (próg + cooldown + prawdopodobieństwo)
         idle_evaluated_false = False
@@ -387,6 +389,15 @@ class AutonomyManager:
         if decision.speak and decision.lines:
             # M2-04: nastrój ogranicza długość i wpływa na wyraz twarzy także w autonomii.
             decision = DirectorDecision(True, decision.reason, mood_for_lines(state, decision.lines, max_lines=2))
+            if trigger == "open_loop":
+                # M2-07: wątek wspomniany — cooldown 20 h i licznik wspomnień (bez nagabywania).
+                try:
+                    self.orch.memory.store(cid).mark_loops_mentioned(
+                        [loop.get("id") for loop in (meta.get("loops") or [])],
+                        now=datetime.fromtimestamp(now, tz=timezone.utc),
+                    )
+                except Exception:
+                    self.logger.info("Autonomia: nie udało się oznaczyć wątków jako wspomniane")
             # Rezerwujemy budżet i publikujemy decyzję PRZED utterance (kolejność WS).
             await self._publish(cid, trigger, decision)
             self._speak_times.append(now)

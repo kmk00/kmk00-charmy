@@ -99,6 +99,9 @@ class Config:
     autonomy_startup_delay_s: float = 4.0
     asr_model: str = "small"
     extraction_timeout_s: float = 25.0
+    consolidation_disable: bool = False
+    consolidation_tick_s: float = 900.0
+    consolidation_hour: int = 3
     extra: dict = field(default_factory=dict)
 
     @property
@@ -165,7 +168,8 @@ def load_config(environ: "os._Environ[str] | dict[str, str] | None" = None) -> C
     ``CHARMY_PACKS_DIR``, ``CHARMY_TTS_DISABLE``, ``CHARMY_AUTONOMY_DISABLE``,
     ``CHARMY_AUTONOMY_TICK_S``, ``CHARMY_CORE_PORT``, ``CHARMY_OLLAMA_BASE_URL``,
     ``CHARMY_TTS_START_TIMEOUT_S``, ``CHARMY_TTS_TIMEOUT_S``,
-    ``CHARMY_AUTONOMY_STARTUP_DELAY_S``, ``CHARMY_ASR_MODEL``.
+    ``CHARMY_AUTONOMY_STARTUP_DELAY_S``, ``CHARMY_ASR_MODEL``, ``CHARMY_CONSOLIDATION_DISABLE``,
+    ``CHARMY_CONSOLIDATION_TICK_S``, ``CHARMY_CONSOLIDATION_HOUR``.
     """
     env = os.environ if environ is None else environ
     default_repo = Path(__file__).resolve().parents[3]
@@ -188,4 +192,7 @@ def load_config(environ: "os._Environ[str] | dict[str, str] | None" = None) -> C
         autonomy_startup_delay_s=max(0.0, _env_float(env, "CHARMY_AUTONOMY_STARTUP_DELAY_S", 4.0)),
         asr_model=env.get("CHARMY_ASR_MODEL") or "small",
         extraction_timeout_s=max(1.0, _env_float(env, "CHARMY_EXTRACTION_TIMEOUT_S", 25.0)),
+        consolidation_disable=_env_bool(env, "CHARMY_CONSOLIDATION_DISABLE", False),
+        consolidation_tick_s=max(0.01, _env_float(env, "CHARMY_CONSOLIDATION_TICK_S", 900.0)),
+        consolidation_hour=max(0, min(23, _env_int(env, "CHARMY_CONSOLIDATION_HOUR", 3))),
     )

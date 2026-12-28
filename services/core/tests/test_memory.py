@@ -24,9 +24,15 @@ def test_schema_wal_and_tables(tmp_path: Path) -> None:
     mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
     assert mode.lower() == "wal"
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    for required in {"sessions", "turns", "facts", "episodes", "open_loops", "state", "facts_fts", "episodes_fts"}:
+    for required in {"sessions", "turns", "facts", "episodes", "open_loops", "state", "memory_meta", "facts_fts", "episodes_fts"}:
         assert required in tables
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 1
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 2  # M2-07: pamięć v2
+    fact_cols = {r[1] for r in conn.execute("PRAGMA table_info(facts)").fetchall()}
+    assert {"weight", "access_count", "last_accessed", "superseded_by", "closed_reason"} <= fact_cols
+    episode_cols = {r[1] for r in conn.execute("PRAGMA table_info(episodes)").fetchall()}
+    assert {"weight", "access_count", "last_accessed"} <= episode_cols
+    loop_cols = {r[1] for r in conn.execute("PRAGMA table_info(open_loops)").fetchall()}
+    assert {"last_mentioned_at", "mention_count"} <= loop_cols
     conn.close()
 
 

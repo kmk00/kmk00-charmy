@@ -2335,6 +2335,107 @@ async function runDesktopScenario(client: AutoCoreClient, dir: string): Promise<
   await sleep(400);
 }
 
+async function runMemoryV2Scenario(client: AutoCoreClient, dir: string): Promise<void> {
+  log('[auto] scenario: memoryv2');
+  if (!panelWin) return;
+  const js = async (code: string): Promise<any> => {
+    try {
+      return await panelWin!.webContents.executeJavaScript(code, true);
+    } catch (err) {
+      log('[auto] memoryv2 js error:', String(err), '||', code.replace(/\s+/g, ' ').slice(0, 120));
+      throw err;
+    }
+  };
+  const textOf = async (sel: string): Promise<string> =>
+    String(await js(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); return el ? el.innerText : ''; })()`));
+  const scrollTo = async (sel: string, block: ScrollLogicalPosition = 'start'): Promise<void> => {
+    await js(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (el) el.scrollIntoView({ block: ${JSON.stringify(block)} }); })()`);
+    await sleep(400);
+  };
+
+  panelWin.webContents.send('charmy:automation', { action: 'ui.companion', companionId: 'kana', tab: 'memory' });
+  await sleep(1000);
+  const deadline = Date.now() + 8000;
+  let ready = false;
+  while (Date.now() < deadline) {
+    ready = Boolean(await js(`!!document.querySelector('[data-memory="consolidation"]') && !!document.querySelector('[data-memory="consolidate"]')`));
+    if (ready) break;
+    await sleep(200);
+  }
+  await sleep(400);
+  await scrollTo('[data-memory="consolidation"]', 'center');
+  await sleep(400);
+  await captureWindow(panelWin, dir, 'memoryv2-1-before.png');
+  const before = {
+    status: await textOf('[data-memory="consolidation-status"]'),
+    report: await textOf('[data-memory="consolidation-report"]'),
+    count: await textOf('[data-memory="consolidation-count"]'),
+    contradictionChain: await textOf('[data-memory="contradiction-chain"]'),
+    facts: await js(`(() => Array.from(document.querySelectorAll('[data-memory-fact]')).map((el) => (el.innerText || '').replace(/\\s+/g, ' ').trim()))()`),
+  };
+
+  const clicked = await js(`(() => {
+    const b = document.querySelector('[data-memory="consolidate"]');
+    if (b && !b.disabled) { b.click(); return true; }
+    return false;
+  })()`);
+  let afterCount = '';
+  const d2 = Date.now() + 12000;
+  while (Date.now() < d2) {
+    afterCount = (await textOf('[data-memory="consolidation-count"]')).trim();
+    if (afterCount === '2') break;
+    await sleep(200);
+  }
+  await sleep(900);
+  await scrollTo('[data-memory="consolidation"]', 'center');
+  await sleep(450);
+  await captureWindow(panelWin, dir, 'memoryv2-2-consolidated.png');
+  const after = {
+    count: await textOf('[data-memory="consolidation-count"]'),
+    status: await textOf('[data-memory="consolidation-status"]'),
+    report: await textOf('[data-memory="consolidation-report"]'),
+    contradictionChain: await textOf('[data-memory="contradiction-chain"]'),
+    facts: await js(`(() => Array.from(document.querySelectorAll('[data-memory-fact]')).map((el) => (el.innerText || '').replace(/\\s+/g, ' ').trim()))()`),
+  };
+
+  await scrollTo('[data-memory="episodes"]', 'start');
+  await sleep(450);
+  await captureWindow(panelWin, dir, 'memoryv2-3-after-lists.png');
+  const lists = {
+    episodes: await js(`(() => Array.from(document.querySelectorAll('[data-memory="episodes"] .memory-item')).map((el) => (el.innerText || '').replace(/\\s+/g, ' ').trim()))()`),
+    loops: await js(`(() => Array.from(document.querySelectorAll('[data-memory="loops"] .memory-item')).map((el) => (el.innerText || '').replace(/\\s+/g, ' ').trim()))()`),
+  };
+
+  // log konsolidacji zapisany przez rdzeń
+  let logEntries: any[] = [];
+  try {
+    const logFile = path.join(LOGS_DIR, 'consolidation.jsonl');
+    logEntries = fs
+      .readFileSync(logFile, 'utf-8')
+      .split('\n')
+      .filter((line) => line.trim())
+      .map((line) => JSON.parse(line));
+  } catch {
+    logEntries = [];
+  }
+  const manual = logEntries.find((e) => e.source === 'manual');
+
+  const summary = {
+    ready,
+    clicked,
+    before,
+    afterCount,
+    after,
+    lists,
+    manualLog: manual ? { companionId: manual.companionId, source: manual.source, report: manual.report } : null,
+  };
+  log('[auto] memoryv2 summary:', JSON.stringify({ ...summary, before: { ...before, facts: before.facts.length }, after: { ...after, facts: after.facts.length }, lists: { episodes: lists.episodes.length, loops: lists.loops.length } }));
+  fs.writeFileSync(path.join(dir, 'memoryv2_summary.json'), JSON.stringify(summary, null, 2));
+  fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify(client.events.map((ev) => ({ type: ev.type, payload: ev.payload })), null, 2));
+  panelWin.webContents.send('charmy:automation', { action: 'ui.close' });
+  await sleep(400);
+}
+
 async function runAutomation(): Promise<void> {
   const dir = process.env.CHARMY_SHOT_DIR;
   if (!dir) return;
@@ -2408,6 +2509,10 @@ async function runAutomation(): Promise<void> {
     }
     if (scenario === 'desktop') {
       await runDesktopScenario(client, dir);
+      return;
+    }
+    if (scenario === 'memoryv2') {
+      await runMemoryV2Scenario(client, dir);
       return;
     }
 

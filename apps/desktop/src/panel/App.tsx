@@ -470,6 +470,18 @@ export function App() {
           }
           break;
         }
+        case 'memory.consolidated.result': {
+          const rep = payload?.report || {};
+          if (payload?.ok) {
+            pushToast(
+              `Konsolidacja pamięci (${payload.companionId}): scalono epizody ${rep.mergedEpisodes ?? 0}, wątki ${rep.dedupedLoops ?? 0}; wygasłe wątki ${rep.expiredLoops ?? 0}; zostało ${rep.remaining?.episodes ?? '?'} epizodów, ${rep.remaining?.loopsOpen ?? '?'} otwartych wątków.`,
+              'ok',
+            );
+          } else {
+            pushToast(`Konsolidacja pamięci: ${payload?.detail ?? 'błąd'}`, 'error');
+          }
+          break;
+        }
         case 'voice.save.result': {
           setVoiceSaveResult(payload as VoiceSaveResult);
           if (payload?.ok) {
@@ -1880,7 +1892,13 @@ function CompanionSettingsModal({
   onVoiceWizardReset: () => void;
 }) {
   const [confirm, setConfirm] = useState<string | null>(null);
+  const [consolidating, setConsolidating] = useState(false);
   const [personaTestText, setPersonaTestText] = useState('Hej, co tam? Opowiedz mi coś krótko.');
+  const consolidationCount = memory?.consolidation?.consolidationCount ?? 0;
+  useEffect(() => {
+    // wynik konsolidacji przychodzi jako broadcast memory.snapshot (nowy licznik) lub błąd → zdejmij pending
+    setConsolidating(false);
+  }, [consolidationCount, companion.id]);
   useEffect(() => {
     if (tab === 'persona' && companion.id !== personaData?.companionId) onPersonaLoad(companion.id);
   }, [tab, companion.id, personaData?.companionId, onPersonaLoad]);
@@ -2601,7 +2619,81 @@ function CompanionSettingsModal({
                 </div>
               )}
 
-              <div className="memory-section">
+              {memory.consolidation && (
+                <div className="memory-consolidation" data-memory="consolidation">
+                  <div className="memory-section-head">
+                    <h4>Konsolidacja pamięci (M2-07)</h4>
+                    <button
+                      className="btn small ghost"
+                      data-memory="consolidate"
+                      disabled={consolidating}
+                      onClick={() => {
+                        setConsolidating(true);
+                        send('memory.consolidate', { companionId: companion.id });
+                      }}
+                    >
+                      {consolidating ? 'Konsoliduję…' : 'Skonsoliduj teraz'}
+                    </button>
+                  </div>
+                  <div className="memory-meta" data-memory="consolidation-status">
+                    Ostatnia konsolidacja:{' '}
+                    <strong data-memory="consolidation-date">
+                      {memory.consolidation.lastConsolidation
+                        ? String(memory.consolidation.lastConsolidation).slice(0, 16).replace('T', ' ')
+                        : 'jeszcze nie było'}
+                    </strong>{' '}
+                    · liczba: <span data-memory="consolidation-count">{memory.consolidation.consolidationCount ?? 0}</span> · działa nocą
+                    (03:00) lub na żądanie
+                  </div>
+                  {memory.consolidation.lastReport && (
+                    <div className="memory-meta" data-memory="consolidation-report">
+                      Wygaszono: fakty {memory.consolidation.lastReport.decayed?.facts ?? 0}, epizody{' '}
+                      {memory.consolidation.lastReport.decayed?.episodes ?? 0} · usunięto: fakty{' '}
+                      {memory.consolidation.lastReport.pruned?.facts ?? 0}, epizody {memory.consolidation.lastReport.pruned?.episodes ?? 0} ·
+                      scalono epizody <strong>{memory.consolidation.lastReport.mergedEpisodes ?? 0}</strong>, wątki{' '}
+                      <strong>{memory.consolidation.lastReport.dedupedLoops ?? 0}</strong> · wygasłe wątki{' '}
+                      <strong>{memory.consolidation.lastReport.expiredLoops ?? 0}</strong> · zostało: fakty{' '}
+                      {memory.consolidation.lastReport.remaining?.factsActive ?? 0} (w tym zamknięte{' '}
+                      {memory.consolidation.lastReport.remaining?.factsTotal ?? 0}), epizody{' '}
+                      {memory.consolidation.lastReport.remaining?.episodes ?? 0}, otwarte wątki{' '}
+                      {memory.consolidation.lastReport.remaining?.loopsOpen ?? 0}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {(memory.contradictions?.length ?? 0) > 0 && (
+                <div className="memory-section" data-memory="contradictions">
+                  <div className="memory-section-head">
+                    <h4>Sprzeczności ({memory.contradictions!.length})</h4>
+                    <span className="muted">historia zmian faktów — aktywny jest najnowszy</span>
+                  </div>
+                  <ul className="memory-list">
+                    {memory.contradictions!.map((chain) => (
+                      <li key={`${chain.subject}-${chain.predicate}`} className="memory-item">
+                        <div className="memory-main">
+                          <div className="memory-key">
+                            {chain.subject} · {chain.predicate}
+                          </div>
+                          <div className="memory-value" data-memory="contradiction-chain">
+                            {chain.previous
+                              .slice()
+                              .reverse()
+                              .map((p) => `#${p.id} ${p.value}`)
+                              .join(' → ')}{' '}
+                            → <strong>#{chain.active?.id} {chain.active?.value ?? '—'}</strong>
+                          </div>
+                          <div className="memory-meta">
+                            zastąpione: {chain.count} · powód: contradicted (zamknięte zachowują historię)
+                          </div>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="memory-section" data-memory="facts">
                 <div className="memory-section-head">
                   <h4>Fakty ({memory.facts.length})</h4>
                   <span className="muted">co jest prawdą teraz</span>
@@ -2611,7 +2703,7 @@ function CompanionSettingsModal({
                 ) : (
                   <ul className="memory-list">
                     {memory.facts.map((f) => (
-                      <li key={f.id} className="memory-item">
+                      <li key={f.id} className={`memory-item ${f.valid_to ? 'is-closed' : ''}`} data-memory-fact={f.id}>
                         {editing?.kind === 'fact' && editing.id === f.id ? (
                           <>
                             <input className="memory-edit" value={editing.value} onChange={(e) => setEditing({ ...editing, value: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && saveEdit()} autoFocus />
@@ -2630,7 +2722,16 @@ function CompanionSettingsModal({
                               </div>
                               <div className="memory-value">{f.value}</div>
                               <div className="memory-meta">
-                                ważność {Math.round((f.importance ?? 0.5) * 100)}%{f.valid_to ? ' · nieaktualny' : ''}
+                                ważność {Math.round((f.importance ?? 0.5) * 100)}%
+                                {typeof f.effectiveWeight === 'number' ? ` · waga ${Math.round(f.effectiveWeight * 100)}%` : ''}
+                                {typeof f.access_count === 'number' ? ` · odczyt ${f.access_count}×` : ''}
+                                {f.valid_to
+                                  ? f.closed_reason === 'decayed'
+                                    ? ' · wygaszony (decay)'
+                                    : f.superseded_by
+                                      ? ` · zastąpiony przez #${f.superseded_by}`
+                                      : ' · nieaktualny'
+                                  : ''}
                                 {f.created_at ? ` · ${String(f.created_at).slice(0, 10)}` : ''}
                               </div>
                             </div>
@@ -2648,7 +2749,7 @@ function CompanionSettingsModal({
                 )}
               </div>
 
-              <div className="memory-section">
+              <div className="memory-section" data-memory="episodes">
                 <div className="memory-section-head">
                   <h4>Epizody ({memory.episodes.length})</h4>
                   <span className="muted">co się wydarzyło</span>
@@ -2663,6 +2764,8 @@ function CompanionSettingsModal({
                           <div className="memory-value">{ep.summary}</div>
                           <div className="memory-meta">
                             {String(ep.ts).slice(0, 16).replace('T', ' ')} · ważność {Math.round((ep.importance ?? 0.5) * 100)}%
+                            {typeof ep.effectiveWeight === 'number' ? ` · waga ${Math.round(ep.effectiveWeight * 100)}%` : ''}
+                            {typeof ep.access_count === 'number' ? ` · odczyt ${ep.access_count}×` : ''}
                             {typeof ep.valence === 'number' ? ` · ładunek ${ep.valence > 0 ? '+' : ''}${ep.valence.toFixed(2)}` : ''}
                           </div>
                         </div>
@@ -2676,7 +2779,7 @@ function CompanionSettingsModal({
               </div>
 
               {memory.loops.length > 0 && (
-                <div className="memory-section">
+                <div className="memory-section" data-memory="loops">
                   <div className="memory-section-head">
                     <h4>Otwarte wątki ({memory.loops.length})</h4>
                     <span className="muted">do których ma wrócić</span>
@@ -2689,6 +2792,8 @@ function CompanionSettingsModal({
                           <div className="memory-meta">
                             {l.status ?? 'open'}
                             {l.due_at ? ` · termin ${String(l.due_at).slice(0, 10)}` : ''}
+                            {l.mention_count ? ` · wspomniany ${l.mention_count}×` : ''}
+                            {l.last_mentioned_at ? ` (${String(l.last_mentioned_at).slice(0, 16).replace('T', ' ')})` : ''}
                           </div>
                         </div>
                         <button className="icon-btn danger" title="Usuń wątek" onClick={() => deleteMemory('loop', l.id)}>
