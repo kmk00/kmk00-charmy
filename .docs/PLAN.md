@@ -3,8 +3,8 @@
 | Pole | Wartość |
 |---|---|
 | Status projektu | **M1 — pionowy wycinek działa**: M1.1 ✅ · M1.2 🟡 · M1.3 🟡 (M0 ✅) |
-| Ostatnia aktualizacja | 2026-12-28 (Sesja 12) |
-| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2, refy emocji, aizuchi, próbka z kreatora głosu), ewentualny test `dpkg -i` na czystym systemie; **M3 zamknięte**; M2: pamięć v2 (M2-07), autonomia v2 (M2-08), podgląd ekranu (M2-09, opcjonalny), docelowy awatar (M2-10 — wymaga użytkownika); opcjonalnie kolejny przebieg eval |
+| Ostatnia aktualizacja | 2026-12-28 (Sesja 13) |
+| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2, refy emocji, aizuchi, próbka z kreatora głosu), ewentualny test `dpkg -i` na czystym systemie; M3 ✅; M2: autonomia v2 (M2-08), podgląd ekranu (M2-09, opcjonalny), docelowy awatar (M2-10 — wymaga użytkownika); opcjonalnie kolejny przebieg eval |
 | Dokumenty powiązane | [`PROJECT.md`](PROJECT.md) · [`CHECKLIST.md`](CHECKLIST.md) · [`PROGRESS.md`](PROGRESS.md) · [`screenshots/`](screenshots/README.md) |
 
 ## Jak czytamy i aktualizujemy ten plan
@@ -25,8 +25,15 @@
 | **M1.2** | Głos i pamięć | 🟡 | PTT/ASR działa (ścieżka `ptt.audio` zweryfikowana WAV-em JA, 1,9 s); pamięć i panel działają; brak testu z fizycznym mikrofonem i hotkeyem hold |
 | **M1.3** | VRM, przełączanie LLM, reakcje, autonomia | 🟡 | VRM 3D + przełączanie działają; OpenCode Go ↔ Ollama w UI + lista modeli live z `/v1/models` (test czatu z kluczem do wykonania); reakcje na poke/pat/drag i autonomia zweryfikowane automatyzacją na żywo (zrzuty w galerii) |
 | **M1** | Cienki plaster wszystkiego | 🟡 | Automatyczny E2E tekst→głos→dymek→pamięć→VRM przechodzi; streaming VoxCPM2 wpięty; **NFR-01 spełniony** (ciepły E2E 1,23–1,41 s z `deepseek-v4.1-flash`, 0,68–1,00 s z `-fast`); autonomia `active_app`/`idle` potwierdzona na żywo; zostają tylko testy ręczne użytkownika (mikrofon, tray/DND) |
-| **M2** | Naturalność | 🟡 | Sędzia strict-v2 + pełny eval 50 scenariuszy (M2-03 ✅), 20 przykładów few-shot + reguła różnorodnych otwarć + iteracja anty-kopiowania (M2-02 ✅), character bible Kany + przegląd rejestru/otwarć z evalem (M2-01 ✅), **stany postaci — 7 nastrojów wpływających na ton, długość i wyraz twarzy z testami stabilności (M2-04 ✅)**, refy emocji po `emotion`, bank aizuchi + natychmiastowe odtwarzanie (M2-06 ✅); zostają: pamięć v2, autonomia v2, docelowy awatar |
+| **M2** | Naturalność | 🟡 | Sędzia strict-v2 + pełny eval 50 scenariuszy (M2-03 ✅), 20 przykładów few-shot + reguła różnorodnych otwarć + iteracja anty-kopiowania (M2-02 ✅), character bible Kany + przegląd rejestru/otwarć z evalem (M2-01 ✅), stany postaci — 7 nastrojów (M2-04 ✅), **pamięć v2 — wagi/wygaszanie, sprzeczności, konsolidacja nocna, otwarte wątki w autonomii (M2-07 ✅)**, refy emocji po `emotion`, bank aizuchi + natychmiastowe odtwarzanie (M2-06 ✅); zostają: autonomia v2, podgląd ekranu (opcjonalny), docelowy awatar |
 | **M3** | Paczki i wygoda | ✅ | Import/eksport paczek (M3-01 ✅), edytor persony (M3-02 ✅), inspektor mapowań awatara z podglądem na żywo (M3-03 ✅), kreator głosu w panelu (M3-04 ✅), drugi silnik TTS (M3-05 ✅), **integracja z pulpitem + AppImage/deb + autostart + skrypty środowisk (M3-06 ✅)**, diagnostyka + logi/backupy pamięci (M3-07/08 ✅), CHANGELOG + FAQ + SETUP (M3-09 ✅) — **wszystkie pozycje M3 domknięte** |
+
+### Stan po Sesji 13 (2026-12-28)
+
+- **Pamięć v2 (M2-07, ADR-042, CONTRACT v0.12 §5.11):** `memory_v2.py` + `memory.py` (SQLite `user_version = 2` z migracją i przebudową FTS) — wagi i wygaszanie (half-life 45/21 dni, wzmacnianie przy odczycie +0.05), sprzeczności z łańcuchem `superseded_by`/`closed_reason` i historią, konsolidacja (nocna pętla 03:00 + ręczne WS `memory.consolidate`): scalanie epizodów (Dice ≥ 0.75) i wątków (≥ 0.7), wygaszanie słabych/zaległych (> 21 dni → `expired`), limit 300 epizodów; otwarte wątki w autonomii: lookahead 2 dni + cooldown 20 h + `FOLLOW-UP:` w promptcie dyrektora. Panel: karta „Konsolidacja pamięci (M2-07)” z przyciskiem „Skonsoliduj teraz”, sekcja „Sprzeczności”, wagi/odczyty/powody zamknięcia przy faktach i epizodach, licznik wspomnień wątków. Testy: 13 nowych (`test_memory_v2.py` 11 + 2 w `test_autonomy.py`), w tym trafność 12/12 faktów i 5/5 epizodów oraz migracja v1→v2. Na żywo (scenariusz `memoryv2`, baza Kany sprzed 120 dni): przed `liczba: 1`, łańcuch `#1 Kraków → #2 Warszawa`, `herbata … waga 105% · odczyt 1×`; po kliknięciu: `liczba: 2`, `Wygaszono: fakty 3, epizody 5 · usunięto: fakty 1, epizody 1 · scalono epizody 1, wątki 1 · wygasłe wątki 1 · zostało: fakty 2 (w tym zamknięte 4), epizody 3, otwarte wątki 2`.
+- **Testy:** `./scripts/check.sh` → `196 passed, 1 skipped` (core, +13), `tsc --noEmit` OK, build OK.
+- **Zrzuty ekranu:** `M2-10`…`M2-12` (pamięć v2: przed, po konsolidacji, listy po) — subagent `docs-screenshots`; razem 58 plików.
+- **Nadal otwarte:** testy ręczne użytkownika (mikrofon/PTT, tray/DND), klip referencyjny + odsłuch, `dpkg -i` na czystym systemie, M2-08 (autonomia v2), M2-09 (opcjonalny), M2-10 (docelowy awatar), opcjonalnie kolejny eval.
 
 ### Stan po Sesji 12 (2026-12-28) — M3 zamknięte
 

@@ -45,7 +45,7 @@ uv run --project services/core charmyd          # nasłuchuje na 127.0.0.1:<loso
 
 - Rdzeń zapisuje `data/runtime.json` (port + token, 0600) i usuwa przy czystym zamknięciu.
 - `GET /health` → `{"ok": true, "name": "charmy-core", "version": "0.1.0"}`.
-- Opcjonalnie `CHARMY_AUTONOMY_DISABLE=1` do testów bez samodzielnego odzywania się; `CHARMY_TTS_DISABLE=1`, `CHARMY_ASR_MODEL=small` (domyślny), `CHARMY_CORE_PORT`.
+- Opcjonalnie `CHARMY_AUTONOMY_DISABLE=1` do testów bez samodzielnego odzywania się; `CHARMY_TTS_DISABLE=1`, `CHARMY_ASR_MODEL=small` (domyślny), `CHARMY_CORE_PORT`; konsolidacja pamięci: `CHARMY_CONSOLIDATION_HOUR=3` (godzina lokalna), `CHARMY_CONSOLIDATION_TICK_S=900`, `CHARMY_CONSOLIDATION_DISABLE=1` (wyłącza nocną pętlę; ręczne „Skonsoliduj teraz” w panelu działa dalej).
 
 ### 3.2. Workery TTS (Qwen3-TTS, VoxCPM2)
 
@@ -103,7 +103,7 @@ npm run start:fast          # build main + vite build + electron .
 ./scripts/run.sh                                # build + start Electrona (sam startuje rdzeń)
 ./scripts/dev.sh                                # rdzeń + Vite HMR (5273) + Electron (autonomia wyłączona domyślnie)
 ./scripts/check.sh                              # pytest + typecheck + build
-uv run --project services/core pytest -q        # 183 passed, 1 skipped (184 testy, stan 2026-12-28, po Sesji 12)
+uv run --project services/core pytest -q        # 196 passed, 1 skipped (197 testów, stan 2026-12-28, po Sesji 13)
 cd apps/desktop && npx tsc --noEmit -p tsconfig.json
 ```
 

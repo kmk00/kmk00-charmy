@@ -15,7 +15,7 @@ M0 zamknięte, M2 i M3 w toku. Szczegóły, pomiary i otwarte testy ręczne:
 |---|---|---|
 | M0 — fundamenty i spike | ✅ | Dokumentacja, kontrakt integracyjny, działający pionowy wycinek, wybór Qwen3-TTS; bake-off z klipem użytkownika nadal otwarty |
 | M1 — pionowy wycinek | 🟡 (testy ręczne) | Panel + overlay, Live2D/VRM, oba silniki TTS, pamięć, PTT/ASR, interakcje, autonomia, OpenCode Go, NFR-01 |
-| M2 — naturalność | 🟡 | 50 scenariuszy eval, sędzia strict-v2, 20 przykładów few-shot + reguła otwarć + iteracja anty-kopiowania, character bible Kany z przeglądem otwarć i pełnym evalem, stany postaci (7 nastrojów), refy emocji, aizuchi, NFR-01; brakuje pamięci v2, autonomii v2, opcjonalnego podglądu ekranu i docelowego awatara |
+| M2 — naturalność | 🟡 | 50 scenariuszy eval, sędzia strict-v2, 20 przykładów few-shot + reguła otwarć + iteracja anty-kopiowania, character bible Kany z przeglądem otwarć i pełnym evalem, stany postaci (7 nastrojów), pamięć v2 (wagi, sprzeczności, konsolidacja, wątki w autonomii), refy emocji, aizuchi, NFR-01; brakuje autonomii v2, opcjonalnego podglądu ekranu i docelowego awatara |
 | M3 — paczki i wygoda | ✅ | Import/eksport paczek ZIP, edytor persony, inspektor mapowań awatara z podglądem na żywo, kreator głosu w panelu, drugi silnik TTS, diagnostyka + logi z redakcją + backupy pamięci, integracja z pulpitem + autostart + paczki AppImage/deb + skrypty środowisk, dokumentacja użytkownika |
 
 ### Dodane
@@ -91,12 +91,13 @@ M0 zamknięte, M2 i M3 w toku. Szczegóły, pomiary i otwarte testy ręczne:
   `tools/voice/README.md`, `services/tts-voxcpm/README.md`, `.docs/FAQ.md`, ten `CHANGELOG.md`; 31 zrzutów ekranu
   w `.docs/screenshots/` (M1/M2/M3) osadzonych w README i indeksie.
 
-### Dodane w Sesjach 9–12 (M2-01/M2-02/M2-04, M3-02…M3-06)
+### Dodane w Sesjach 9–13 (M2-01/M2-02/M2-04/M2-07, M3-02…M3-06)
 
 - **Edytor persony (M3-02)** — Ustawienia postaci → Persona: podgląd promptu, test przez skonfigurowany mózg, zapis z walidacją, backupem i rollbackiem.
 - **Inspektor mapowań awatara (M3-03)** — `avatar-mappings.json` jako jedno źródło prawdy, podgląd na żywo Live2D/VRM w panelu, tabele emocji/ruchów/lip sync/stref, realne parametry modelu, WS `avatar.models`.
 - **Kreator głosu (M3-04)** — Ustawienia postaci → Głos: klip → normalizacja ffmpeg (−18 LUFS, 24 kHz mono) + auto-transkrypt ASR → test syntezy z odsłuchem → zapis profilu `data/voices/<id>/` z backupem i ustawieniem trybu clone (WS `voice.prepare`/`voice.test`/`voice.save`).
 - **Stany postaci (M2-04)** — 7 nastrojów wyprowadzanych z pamięci relacji wpływających na ton, limit długości, intensywność i wyraz twarzy (prompt + deterministyczna warstwa w Core), karta nastroju w zakładce Pamięć, `memory.snapshot.mood`.
+- **Pamięć v2 (M2-07)** — wagi i wygaszanie faktów/epizodów (wzmocnienie przy odczycie, half-life 45/21 dni), sprzeczności z historią (`zastąpiony przez #N`), nocna + ręczna konsolidacja (scalanie podobnych epizodów/wątków, wygaszanie słabych i zaległych, raport w `data/logs/consolidation.jsonl`), otwarte wątki w autonomii z lookaheadem 2 dni i cooldownem 20 h; migracja SQLite v1 → v2.
 - **Integracja z pulpitem i paczki (M3-06)** — `scripts/install-desktop.sh` (menu XDG, ikona, autostart), przełącznik autostartu w Ustawieniach globalnych → Ogólne, `scripts/package.sh` + electron-builder → AppImage (139 MiB) i deb (115 MiB), `scripts/install-envs.sh`.
 - **Jakość persony (M2-01/M2-02)** — 20 przykładów few-shot, reguła różnorodnych otwarć, stopka anty-kopiowania, przegląd rejestru Kany (sekcja „Naturalność i otwieracze”, `はあ？` 4 → 1); pełny eval 50 scenariuszy: char 4,02 / nat 4,12, Kana z `はあ` w 3/31 odpowiedzi (było 17/31).
 
