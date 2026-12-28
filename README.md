@@ -2,7 +2,7 @@
 
 Prywatny, lokalny companion na pulpit: postać anime (Live2D lub VRM 3D), która mówi po japońsku (klonowany głos TTS, zero-shot), pokazuje to, co mówi, w dymku w wybranym języku (EN/PL/JA), ma osobowość, pamięć krótko- i długotrwałą oraz reaguje na dotyk, bezczynność i kontekst komputera.
 
-> **Status (2026-12-28):** pionowy wycinek M1 działa — panel z 2 postaciami, przezroczysty overlay z Live2D i VRM 3D, lokalny japoński głos Qwen3-TTS i VoxCPM2 (wybór per postać, cache TTS), Ollama (`huihui_ai/gemma-4-abliterated:e4b`) i OpenCode Go (lista modeli live z `/v1/models`), pamięć SQLite per postać, ASR dla PTT, reakcje na dotyk (poke/pat/drag) i autonomia na żywo. Szczegóły postępu, testów ręcznych i następnych kroków: [`.docs/PROGRESS.md`](.docs/PROGRESS.md) i [`.docs/PLAN.md`](.docs/PLAN.md).
+> **Status (2026-12-28):** pionowy wycinek M1 działa — panel z 2 postaciami, przezroczysty overlay z Live2D i VRM 3D, lokalny japoński głos Qwen3-TTS i VoxCPM2 (wybór per postać, cache TTS), Ollama (`huihui_ai/gemma-4-abliterated:e4b`) i OpenCode Go (lista modeli live z `/v1/models`), pamięć SQLite per postać, ASR dla PTT, reakcje na dotyk (poke/pat/drag) i autonomia na żywo. Szczegóły postępu, testów ręcznych i następnych kroków: [`.docs/PROGRESS.md`](.docs/PROGRESS.md) i [`.docs/PLAN.md`](.docs/PLAN.md). Zweryfikowane na żywo: interakcje poke/drag/pat (prawdziwy kursor X11), autonomia (`return` → wypowiedź), czat OpenCode Go (`deepseek-v4.1-flash` – 3 linie JSON w ~2 s), PTT (F9 i przycisk toolbaru → nagranie → ASR; treść z fizycznego mikrofonu do testu ręcznego).
 
 ## Podgląd
 

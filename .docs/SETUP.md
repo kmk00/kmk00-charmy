@@ -9,8 +9,8 @@ Stan na 2026-12-28 (po Sesji 2). Projekt jest w fazie M1: działa pionowy wyciek
 | Rzecz | Do czego | Kiedy | Jak |
 |---|---|---|---|
 | Klip referencyjny głosu | Zero-shot klon w TTS i bake-off | M0/M2 (mile widziany) | 8–15 s czystej mowy jednej osoby, bez muzyki; WAV/FLAC/MP3; **transkrypt po japońsku** w pliku `.txt`. Opcjonalnie 2–3 dodatkowe klipy na emocje (zły, złośliwy, miękki). Wrzuć do `data/voices/<nazwa>/refs/` (poza repo) |
-| Klucz OpenCode | Mózg w chmurze (Go lub Console pay-as-you-go) | do testu `opencode-go` | Konto na <https://opencode.ai/console> → subskrypcja Go ($10/mc) lub balance → personal API key. Klucz wpiszesz w panelu: Ustawienia globalne → Mózg i API. Uwaga: Go jest zaprojektowane pod agentów kodujących — możliwe limity przy companionie; awaryjnie Ollama |
-| Ollama | Mózg lokalny (domyślny, już działa) | teraz | Usługa na `127.0.0.1:11434`; paczki domyślnie używają `huihui_ai/gemma-4-abliterated:e4b` (jeśli brak: `ollama pull huihui_ai/gemma-4-abliterated:e4b` albo zmień model w panelu). `mistral:latest` jest słabym fallbackiem (nie trzyma formatu JSON) |
+| Klucz OpenCode | Mózg w chmurze — **domyślny provider postaci** (Go lub Console pay-as-you-go) | teraz (domyślny) | Konto na <https://opencode.ai/console> → subskrypcja Go ($10/mc) lub balance → personal API key. Klucz wpiszesz w panelu: Ustawienia globalne → Mózg i API. Uwaga: Go jest zaprojektowane pod agentów kodujących — możliwe limity przy companionie; awaryjnie Ollama |
+| Ollama | Mózg lokalny — opcjonalny tryb/fallback (nie jest już domyślny) | opcjonalnie | Usługa na `127.0.0.1:11434`; użyj, jeśli wybierzesz provider Ollama w Ustawieniach postaci → Mózg (np. `huihui_ai/gemma-4-abliterated:e4b`; `ollama pull huihui_ai/gemma-4-abliterated:e4b`). `mistral:latest` jest słabym fallbackiem (nie trzyma formatu JSON) |
 | Decyzja o docelowym awatarze Kany | Zamiast sample w M2 | M2 | VRM z VRoid Studio (darmowo) **albo** zlecony model Live2D (koszt czasowo-pieniężny) |
 | Decyzja o licencji repo | Publikacja kodu | M3 / przed upublicznieniem | Domyślnie brak licencji = wszystkie prawa zastrzeżone |
 
@@ -146,7 +146,7 @@ uv run --project services/core python tools/evals/persona_eval.py \
 1. Otwórz panel (start aplikacji): powinny być 2 karty — Arima Kana (Live2D) i Kurose Shiori (VRM 3D) — oraz sekcja Silniki z trzema zielonymi statusami (LLM, TTS, ASR).
 2. Kliknij „Uruchom” przy postaci (albo zostaw aktywną). Overlay pojawi się w prawym dolnym rogu głównego monitora i powita Cię japońskim głosem + dymkiem w języku z opcji.
 3. Rozmawiaj: przytrzymaj **F9** i mów (PTT) albo kliknij 💬 na toolbarze i wpisz tekst. Odpowiedź: japoński głos, dymek EN/PL/JA (Ustawienia postaci → Dymek), emocja i ruch postaci.
-4. W „Ustawienia postaci” zmienisz język dymka, głos (placeholder / klon z klipu), mózg (Ollama / OpenCode Go + model), autonomię i pamięć.
+4. W „Ustawienia postaci” zmienisz język dymka, głos (placeholder / klon z klipu), mózg (domyślnie OpenCode Go + model, opcjonalnie Ollama), autonomię i pamięć.
 5. Jeśli wybierzesz OpenCode Go bez klucza, panel pokaże baner „Dodaj klucz” (Ustawienia globalne → Mózg i API) i przykładową listę modeli. Z zapisanym kluczem lista modeli w Ustawienia postaci → Mózg jest pobierana na żywo z `/v1/models` (przycisk „↻ Odśwież”, status „Pobrano N modeli z OpenCode Go”).
 
 ---
@@ -154,7 +154,7 @@ uv run --project services/core python tools/evals/persona_eval.py \
 ## 5. Rozwiązywanie problemów
 
 - **Panel pokazuje „Core offline” / „Łączenie z rdzeniem…”** — sprawdź `data/logs/desktop.log` i `data/logs/core.log`; upewnij się, że `uv` jest dostępne i `uv sync --project services/core --extra asr` przeszło. Możesz uruchomić rdzeń ręcznie (`uv run --project services/core charmyd`) i odpalić Electron z `CHARMY_NO_SPAWN=1`.
-- **„Model … nie jest dostępny w Ollama”** — nazwa w paczce to `huihui_ai/gemma-4-abliterated:e4b`; sprawdź `ollama list` i albo pobierz model, albo zmień model w Ustawienia postaci → Mózg.
+- **„Model … nie jest dostępny w Ollama”** — dotyczy tylko, gdy w Ustawieniach postaci → Mózg wybrano provider Ollama. Domyślnie postacie używają OpenCode Go (`deepseek-v4.1-flash`); sprawdź klucz API i połączenie. Dla Ollama sprawdź `ollama list` i albo pobierz model, albo zmień model w panelu.
 - **Pierwsza odpowiedź trwa ~10–20 s** — worker TTS ładuje model; kolejne linie ~3,5–4,3 s (Qwen) albo ~1–2 s (VoxCPM2). Brak `flash-attn` i streamingu w kliencie Core — patrz `RESEARCH.md` §8. Powtarzane linie powinny trafić do `data/tts-cache/`; jeśli nie chcesz cache, ustaw `CHARMY_TTS_CACHE=0`.
 - **Pełne logi/historię ewaluacji persony** znajdziesz w `tools/evals/README.md`; raporty z przebiegów lądują w `data/evals/` (poza repo). `uv run --project services/core python tools/evals/persona_eval.py --dry-run` sprawdza paczki/klucz/scenariusze bez sieci.
 - **VoxCPM2: `CUDA out of memory` na długiej linii** — model 2B zajmuje ~7 GB VRAM; w teście bake-offu linia 08_long (bardzo długa) nie zmieściła się przy współdzielonym GPU (16 GB). Użyj krótszych linii, zwolnij VRAM (`POST /unload` lub wyłącz inny worker) albo zostań przy Qwen3-TTS 0.6B. VoxCPM2 nie ma wbudowanych głosów — w trybie placeholder używa `data/voices/placeholder/ref_ja.wav`.

@@ -24,6 +24,44 @@ Chronologiczny zapis pracy nad projektem. Każdy wpis: data, zrobione, decyzje, 
 
 ---
 
+## 2026-12-28 — Domyślny mózg postaci: OpenCode Go (`deepseek-v4.1-flash`), nie Ollama
+
+**Zrobione:**
+- **Paczki (`LLM-10`, ADR-024):** `packs/companions/kana/pack.yaml` i `packs/companions/shiori/pack.yaml` — `llm.provider: opencode-go`, `llm.model: deepseek-v4.1-flash` (wcześniej `ollama` / `huihui_ai/gemma-4-abliterated:e4b`).
+- **Core:** domyślne wartości loadera `charmy_core/packs.py` (`provider` → `opencode-go`, `model` → `deepseek-v4.1-flash`) i `charmy_core/settings.py` (`effective()` fallback dla brakującego llm) zmienione spójnie; `DEFAULT_GLOBAL_SETTINGS.llm.fallbackModel` i awaryjne przejście na Ollamę zostają opcjonalne (fallback nie jest domyślnym providerem).
+- **Panel:** w Ustawieniach postaci → Mózg OpenCode Go jest pierwszą opcją selecta, a podpowiedź mówi, że OpenCode Go jest domyślny, Ollama opcjonalna.
+- **Testy:** `test_repo_packs_default_to_opencode_go` (obie prawdziwe paczki), `test_missing_llm_defaults_to_opencode_go` (loader); core `108 passed, 1 skipped`.
+- **Dokumentacja:** `PROJECT.md`, `CONTRACT.md`, `SETUP.md`, `DECISIONS.md` (ADR-024, ADR-015 zastąpiona), `README.md`, `CHECKLIST.md`, `.docs/README.md`, `PROGRESS.md`.
+
+**Screenshoty (przez subagenta `docs-screenshots`):**
+- `M1-19-panel-default-opencode-go.png` — panel startowy na świeżym rdzeniu: obie postacie (Kana i Shiori) mają badge `OpenCode Go · deepseek-v4.1-flash` (bez Ollama).
+- `M1-20-panel-shiori-mozg-opencode-go.png` — Ustawienia Shiori → Mózg: provider OpenCode Go, model `deepseek-v4.1-flash`, pobrana lista 42 modeli.
+
+**Uwaga:** istniejące lokalne nadpisanie `data/companions/kana/settings.json` już wskazuje OpenCode Go; dla Shiori nie ma nadpisania, więc po restarcie rdzenia dziedziczy nową domyślną wartość paczki. Stary rdzeń cache'uje paczki — zmiana działa po restarcie `charmyd`.
+
+**Następny krok:**
+- Restart rdzenia/aplikacji, żeby wczytać nowe paczki; test czatu na żywo z OpenCode Go (`L-02`), test zachowania bez klucza (baner + ewentualny fallback Ollama), dalsze testy ręczne z `TEST_PLAN.md`.
+
+---
+
+## 2026-12-28 — Sesja 3: weryfikacja na żywo OpenCode Go, PTT i przełączania TTS; budżety tokenów dyrektora
+
+**Zrobione / zweryfikowane na żywo:**
+- **OpenCode Go (LLM-03, LLM-04, LLM-09):** klucz zapisany z panelu (`data/secrets.json`, prefiks `oc_s…`, 0600) działa. `llm.test` przez rdzeń: `deepseek-v4.1-flash` ok 1693 ms, `glm-5.3-flash` ok 1889 ms, `kimi-k3.2-flash` ok 2259 ms, `claude-haiku-5-5` ok 1622 ms; `/v1/models` → 42 modele. Pełna tura czatu (izolowany rdzeń, TTS wyłączony): `deepseek-v4.1-flash` → 3 linie JSON w 2,01 / 2,21 / 2,39 s (teasing / annoyed / soft, wierna persona i angielski gloss), `glm-5.3-flash` → 3 linie, pierwsza po 7,33 s. Wygasły klucz z `~/.local/share/opencode/auth.json` → czytelny błąd 401 `api_key_expired` z podpowiedzią (nowy test `test_map_opencode_expired_key_gives_actionable_hint`); 404 → podpowiedź z listą modeli Go i ostrzeżeniem, że nazwy z dwukropkiem to modele Ollama (test).
+- **Interakcje (OVL-02/03, OVL-06, L2D-07, VRM-06, AUTO-01):** scenariusz `interact` z prawdziwym kursorem X11 (`xdotool`) na żywym rdzeniu: poke w policzek → `react-8` („ちょっと、人の頬っぺたつつかないでよ。”), drag za ciało → okno przesunięte o −30,−9 px → `react-9` („……落とさないでよね。”), 3 szybkie kliknięcia w głowę → `react-10` (poke_head) anulowane przez `pat` → `react-11` („……その手、あと五秒だけ許してあげる。”). Log renderera: `click zone=head recent=1/2/3`. Naprawiono gubienie `pat` (rdzeń pozwala `pat` wyprzedzić trwającą reakcję `react`; test `test_pat_after_poke_is_delivered_not_dropped`); overlay wysyła `poke` od razu, a trzecie szybkie kliknięcie zamienia je na `pat`.
+- **Autonomia (AUTO-04…06):** na żywo trigger `return` → dyrektor (OpenCode Go `deepseek-v4.1-flash`) `speak=true`, tura `auto-1`: „戻ったの？ 画面ばかり見てないで、ちょっと目を休めなさいよ。” (EN: „You're back? Don't just stare at the screen — rest your eyes for a bit.”) — dymek + wpis „odezwała się · return” w panelu (zrzuty `M1-16`/`M1-17`). Przy `active_app` i `startup` dyrektor zwracał `parse_error` — przyczyną był zbyt niski limit tokenów (260) przy ukrytym rozumowaniu modelu `deepseek-v4.1-flash`; podniesiono limit dyrektora do 900 i ekstrakcji pamięci do 800 tokenów (`autonomy.py`, `orchestrator.py`).
+- **PTT (OVL-06, ASR-01, ASR-02):** `xdotool keydown/keyup F9` → overlay nagrywa i wysyła `ptt.audio`; przycisk 🎤 na toolbarze robi to samo (tury `turn-1…turn-8`, stan listening → transcribing → ASR). Nagranie z wirtualnego źródła (monitor `module-null-sink`, puszczona próbka japońska) ma RMS ≈ 0,14 i trafia do rdzenia, ale Chromium-owe AEC/AGC zniekształca je w periodyczny ton → `asr_empty`; wyłączenie `echoCancellation/noiseSuppression/autoGainControl` dało `NotReadableError` na tym źródle, więc przywrócono ustawienia domyślne. Czysty WAV wstrzyknięty w `ptt.audio` → transkrypcja „また忘れちゃったの? 本当にうっかりさんなんだから” (ja) w 1,9 s → odpowiedź Kany. Treść mowy z fizycznego mikrofonu (HyperX QuadCast) pozostaje do testu ręcznego użytkownika. Debug: `CHARMY_PTT_DEBUG=1` zapisuje ostatnie nagranie do `data/logs/ptt-debug.wav`, a `mic capture`/`mic stop` (RMS, peak, sample rate) trafia do `data/logs/desktop.log`.
+- **Przełączanie silników TTS na żywo (TTS-11, TTS-12):** Kana `qwen3-tts` → `voxcpm2`: `/unload` qwen, start workera VoxCPM2; `tts.test` 21,49 s (zimny start z ładowaniem/kompilacją, audio 3,04 s), powtórka z cache 0,01 s; powrót na `qwen3-tts`: start workera Qwen + synteza 12,17 s (zimny model), audio 3,12 s. Po teście przywrócono Kanie `qwen3-tts`.
+- **Ewaluacja persony po poprawce promptu (M2-03):** ponowny przebieg `deepseek-v4.1-flash` (52/120 wywołań, 0 błędów): `json_ok` 100%, char 4,96, nat 4,88, średnio 2,50 linii, few-shot copy 1 (było 2), repeat 1, 0 naruszeń granic, średnia latencja 3,31 s; tokeny promptu wzrosły (208,6k vs 147,7k łącznie) — pełna persona i 14 przykładów wchodzą do promptu.
+- **Testy:** `./scripts/check.sh` → `106 passed, 1 skipped`, `tsc --noEmit` OK, build main + Vite OK.
+
+**Otwarte / następny krok:**
+- Fizyczny mikrofon (treść PTT od użytkownika), tray/DND wizualnie, ponowny test autonomii `active_app`/`idle` po podniesieniu budżetu tokenów dyrektora.
+- Streaming VoxCPM2 w Core/Desktop (worker ma gotowy `/synthesize_stream` z TTFA ~40 ms; Core nadal pobiera cały WAV) — najkrótsza droga do pierwszego dźwięku < 1,5 s.
+- Odsłuch i wybór silnika głosu (Qwen 0.6B/1.7B vs VoxCPM2), klip referencyjny użytkownika, kalibracja sędziego ewaluacji.
+
+---
+
 ## 2026-12-28 — Sesja 2: VoxCPM2 + cache TTS, interakcje i autonomia na żywo, eval persony, TEST_PLAN, subagent docs-screenshots
 
 **Zrobione:**

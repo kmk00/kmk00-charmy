@@ -3,7 +3,7 @@
 | Pole | Wartość |
 |---|---|
 | Status projektu | **M1 — pionowy wycinek działa**: M1.1 ✅ · M1.2 🟡 · M1.3 🟡 (M0 ✅) |
-| Ostatnia aktualizacja | 2026-12-28 (Sesja 2) |
+| Ostatnia aktualizacja | 2026-12-28 (Sesja 3) |
 | Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), pełny test czatu z OpenCode Go (`L-02`), wydajność TTS (pierwszy dźwięk ~4,2 s), klip referencyjny użytkownika i odsłuch bake-offu (Qwen3-TTS vs VoxCPM2), 50 scenariuszy eval i kalibracja sędziego |
 | Dokumenty powiązane | [`PROJECT.md`](PROJECT.md) · [`CHECKLIST.md`](CHECKLIST.md) · [`PROGRESS.md`](PROGRESS.md) · [`screenshots/`](screenshots/README.md) |
 
@@ -30,6 +30,7 @@
 
 ### Stan po Sesji 2 (2026-12-28)
 
+- **Domyślny mózg postaci:** OpenCode Go (`deepseek-v4.1-flash`) w obu paczkach (`kana`, `shiori`) i w domyślnych wartościach loadera; Ollama jest opcjonalnym providerem/fallbackiem (ADR-024, zrzuty `M1-19`, `M1-20`).
 - **Dodane i zweryfikowane:** drugi silnik TTS **VoxCPM2** (`services/tts-voxcpm/`, wybór w panelu „Głos”, benchmark `required` 5/5 i `bakeoff` 7/8) + **cache dyskowy TTS** w Core; **lista modeli OpenCode Go** pobierana na żywo z `/v1/models` (42 modele, dropdown + odświeżanie + fallback bez klucza); **interakcje na żywo** (poke/pat/drag przez prawdziwy kursor X11 `xdotool`, `pat` wygrywa z trwającym `poke`); **autonomia na żywo** (scenariusz `autonomy`: triggery przez `context.update`, decyzje w panelu i `autonomy.jsonl`); **harness ewaluacji persony** `tools/evals/persona_eval.py` + 24 scenariusze; **plan testów M1** `TEST_PLAN.md`; **dedykowany subagent `docs-screenshots`** do dokumentacji wizualnej.
 - **Ewaluacja persony:** `tools/evals/persona_eval.py` + 24 scenariusze; pełny przebieg live na 2 modelach (`deepseek-v4.1-flash`, `glm-5.3-flash`: 100% JSON/JA/gloss, 0 assistant-speak/błędów/boundary, 104/120 wywołań) wykrył ucinanie persony Kany (9000 znaków) i limit 6 przykładów → poprawione (`MAX_PERSONA_CHARS=20000`, `MAX_EXAMPLES=20`, zasady anty-powtórkowe; testy `test_prompts.py`); powtórka deepseek po poprawce: char 4,96 / nat 4,88, 100% formatu. Szczegóły: `tools/evals/README.md`, `.docs/RESEARCH.md` §8.8, zrzut `M2-01-persona-eval-report.png`.
 - **Testy:** `./scripts/check.sh` → `106 passed, 1 skipped` (core), `tsc --noEmit` OK, build main + Vite OK.

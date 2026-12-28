@@ -8,7 +8,7 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 | ADR-002 | Monorepo: `apps/desktop`, `services/core`, `services/tts-*`, `packs`, `tools`, `.docs` | Zaakceptowana | 2026-12-28 |
 | ADR-003 | Companion = paczka danych; pamięć i ustawienia osobne per postać | Zaakceptowana | 2026-12-28 |
 | ADR-004 | Głos: zero-shot z jednego klipu, bez fine-tuningu; wybór silnika po bake-offie | Zaakceptowana (silnik tymczasowo: Qwen3-TTS 0.6B — ADR-014) | 2026-12-28 |
-| ADR-005 | Mózg: OpenCode Go + Ollama, wybór per postać, zmiana bez restartu, fallback | Zaakceptowana (domyślny model lokalny: ADR-015) | 2026-12-28 |
+| ADR-005 | Mózg: OpenCode Go + Ollama, wybór per postać, zmiana bez restartu, fallback | Zaakceptowana (domyślny provider: OpenCode Go — ADR-024) | 2026-12-28 |
 | ADR-006 | Pamięć: SQLite per companion + FTS5 + lokalne embeddingi (numpy cosine), bez bazy wektorowej | Zaakceptowana (FTS5 działa; `fastembed` opcjonalny, niezainstalowany) | 2026-12-28 |
 | ADR-007 | Odpowiedź LLM jako linie JSON (`ja`, `gloss`, `emotion`, `intensity`, `motion`) | Zaakceptowana | 2026-12-28 |
 | ADR-008 | Live2D i VRM pod wspólnym interfejsem `Stage` + `mapping.yaml` per model | Zaakceptowana | 2026-12-28 |
@@ -18,7 +18,7 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 | ADR-012 | Repozytorium GitHub początkowo prywatne | Zaakceptowana | 2026-12-28 |
 | ADR-013 | M1 = cienki plaster wszystkich funkcji w trzech bramkach (M1.1, M1.2, M1.3) | Zaakceptowana | 2026-12-28 |
 | ADR-014 | Tymczasowy domyślny głos: Qwen3-TTS 12Hz 0.6B (CustomVoice „Ono_Anna” + Base do klonu) | Zaakceptowana tymczasowo | 2026-12-28 |
-| ADR-015 | Domyślny lokalny LLM paczek: `huihui_ai/gemma-4-abliterated:e4b` (nie `mistral:latest`) | Zaakceptowana | 2026-12-28 |
+| ADR-015 | Domyślny lokalny LLM paczek: `huihui_ai/gemma-4-abliterated:e4b` (nie `mistral:latest`) | Zastąpiona przez ADR-024 (domyślny provider to OpenCode Go; Ollama opcjonalna) | 2026-12-28 |
 | ADR-016 | Sample awatarów w repo: Live2D Haru + VRM VRoid AvatarSample_A (materiały VRM0 przebudowane na unlit) | Zaakceptowana | 2026-12-28 |
 | ADR-017 | ASR: faster-whisper `small`, CPU int8, dekodowanie WAV przez `wave`+`numpy` (bez PyAV) | Zaakceptowana | 2026-12-28 |
 | ADR-018 | Zrzuty overlayu: prawdziwy `capturePage` z kanałem alfa + kompozycja na tle tylko do dokumentacji | Zaakceptowana | 2026-12-28 |
@@ -27,6 +27,9 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 | ADR-021 | Drugi silnik TTS VoxCPM2 obok Qwen3-TTS (wybór per postać) + cache dyskowy TTS w Core | Zaakceptowana | 2026-12-28 |
 | ADR-022 | Dokumentacja wizualna zawsze przez dedykowanego subagenta `docs-screenshots` (zrzuty osadzone w README/indeksie) | Zaakceptowana | 2026-12-28 |
 | ADR-023 | Budżet promptu: pełna persona do 20 000 znaków, do 20 przykładów + zakaz kopiowania przykładów i spójność rejestru (po ewaluacji `M2-03`) | Zaakceptowana | 2026-12-28 |
+| ADR-024 | Budżety tokenów dyrektora autonomii (900) i ekstrakcji pamięci (800) dla modeli z ukrytym rozumowaniem | Zaakceptowana | 2026-12-28 |
+| ADR-025 | PTT: domyślne przetwarzanie audio Chromium (AEC/NS/AGC) + debug `CHARMY_PTT_DEBUG` | Zaakceptowana | 2026-12-28 |
+| ADR-024 | Domyślny mózg postaci: OpenCode Go (`deepseek-v4.1-flash`) w paczkach i loaderze; Ollama tylko opcjonalny provider/fallback | Zaakceptowana | 2026-12-28 |
 
 ---
 
@@ -160,3 +163,28 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 **Decyzja:** podnieść `MAX_PERSONA_CHARS` do 20 000 i `MAX_EXAMPLES` do 20; dodać do zasad promptu jawne instrukcje: nie powtarzaj linii z przykładów ani wcześniejszych odpowiedzi, zmieniaj początki zdań, trzymaj zaimki i rejestr postaci z character bible. Testy w `test_prompts.py` pilnują pełnej persony i limitu przykładów.
 
 **Konsekwencje:** prompt rośnie o ~4–5 tys. znaków persony + 8 przykładów (więcej tokenów wejścia na turę i większy kontekst, w tym przy OpenCode Go); zachowanie persony i format pozostają w normie w powtórce eval (`deepseek-v4.1-flash`: 100% JSON/JA/gloss, 0 assistant-speak, char 4,96 / nat 4,88), ale sędzia jest nasycony i potrzebny jest przegląd ludzki/kalibracja. Jeśli kontekst lub koszt staną się problemem, alternatywą jest skrócenie `persona.md` zamiast podnoszenia limitu.
+
+## ADR-024 — Domyślny mózg postaci: OpenCode Go (`deepseek-v4.1-flash`), Ollama tylko opcjonalnie
+
+**Kontekst:** obie paczki (`kana`, `shiori`) miały w `pack.yaml` `llm.provider: ollama` i model `huihui_ai/gemma-4-abliterated:e4b`; panel pokazywał Ollamę jako domyślny mózg postaci (m.in. Shiori), mimo że OpenCode Go jest skonfigurowane i przetestowane (lista 42 modeli, ewaluacja `deepseek-v4.1-flash`). Użytkownik chce, żeby postacie domyślnie działały na OpenCode Go, a nie na Ollamie.
+
+**Decyzja:** domyślny `llm.provider` w obu paczkach oraz w domyślnych wartościach loadera `packs.py`/`settings.py` to `opencode-go`, a domyślny model to `deepseek-v4.1-flash`. Ollama pozostaje dostępnym providerem do wyboru per postać oraz opcjonalnym fallbackiem (awaryjne przejście w panelu); nie jest już domyślna. Panel w Ustawieniach postaci → Mózg ma OpenCode Go jako pierwszą opcję i podpowiedź o domyślnym providerze. Testy `test_repo_packs_default_to_opencode_go` i `test_missing_llm_defaults_to_opencode_go` pilnują wartości domyślnych.
+
+**Konsekwencje:** świeża instalacja bez klucza OpenCode Go pokaże baner „Dodaj klucz” (a przy włączonym fallbacku może awaryjnie zejść na Ollamę, jeśli jest dostępna) — klucz jest teraz wymagany do domyślnego działania. Istniejące nadpisania w `data/companions/<id>/settings.json` (np. Ollama wybrana ręcznie) pozostają szanowane; aby wrócić do domyślnych, wystarczy usunąć `llm` z nadpisania lub wybrać OpenCode Go w panelu. Aktualizacja `pack.yaml` wymaga restartu rdzenia (paczki są cache'owane).
+
+
+## ADR-024 — Budżety tokenów dyrektora autonomii i ekstrakcji pamięci
+
+**Kontekst:** na żywo z OpenCode Go `deepseek-v4.1-flash` dyrektor autonomii przy `active_app`/`startup` zwracał `parse_error` (pusty `content`), bo przy limicie 260 tokenów ukryte rozumowanie modelu zjadało całą odpowiedź. Ten sam problem groził ekstrakcji pamięci (420 tokenów).
+
+**Decyzja:** `max_tokens` dyrektora autonomii 260 → 900, ekstrakcji pamięci 420 → 800 (`autonomy.py`, `orchestrator.py`). Model nadal może odpowiedzieć „milczę” — większy limit nie wymusza mówienia, tylko pozwala modelowi z reasoningiem dojść do JSON-a.
+
+**Konsekwencje:** minimalnie większy koszt tokenów przy każdym wywołaniu dyrektora/ekstrakcji; do ponownego testu na żywo `active_app`/`idle` po zmianie.
+
+## ADR-025 — PTT: domyślne przetwarzanie audio Chromium i diagnostyka
+
+**Kontekst:** nagranie z wirtualnego źródła (monitor `module-null-sink`) trafiało do rdzenia, ale Chromium-owe AEC/AGC zniekształcało sygnał (periodyczny ton → `asr_empty`). Próba wyłączenia `echoCancellation/noiseSuppression/autoGainControl` dała `NotReadableError` na tym źródle.
+
+**Decyzja:** zostawiamy domyślne `echoCancellation: true, noiseSuppression: true, autoGainControl: true` (dobre dla fizycznego mikrofonu USB); PTT jest half-duplex (odtwarzanie zatrzymuje się przed nagrywaniem). Dodano diagnostykę: log `mic capture`/`mic stop` (RMS, peak, sample rate) w `data/logs/desktop.log` oraz `CHARMY_PTT_DEBUG=1` zapisujący ostatnie nagranie do `data/logs/ptt-debug.wav`.
+
+**Konsekwencje:** ścieżka hotkey→nagranie→WAV→ASR zweryfikowana bez fizycznego mówienia; końcowy test mowy z HyperX QuadCast należy do użytkownika. Ewentualny przełącznik „raw mic” można dodać w Ustawieniach postaci, jeśli okaże się potrzebny.

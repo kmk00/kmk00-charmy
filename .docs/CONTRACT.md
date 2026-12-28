@@ -168,8 +168,8 @@ voice:
   ref_audio: null         # ścieżka względem repo lub null
   ref_text: null
 llm:
-  provider: ollama        # ollama | opencode-go
-  model: mistral:latest
+  provider: opencode-go  # domyślnie opencode-go | ollama (opcjonalnie)
+  model: deepseek-v4.1-flash
 bubble:
   language: en            # en | pl | ja
 autonomy:

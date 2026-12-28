@@ -283,8 +283,8 @@ voice:
   ref_audio: null                 # ścieżka do klipu (klon zero-shot) lub null
   ref_text: null
 llm:
-  provider: ollama                # ollama | opencode-go (domyślny profil; nadpisywalny w ustawieniach)
-  model: huihui_ai/gemma-4-abliterated:e4b
+  provider: opencode-go          # ollama | opencode-go (domyślnie opencode-go; nadpisywalny w ustawieniach)
+  model: deepseek-v4.1-flash     # domyślny model OpenCode Go; Ollama to opcjonalny fallback/opcja
 bubble:
   language: en                    # en | pl | ja (globalny default + override)
 autonomy:
@@ -506,8 +506,8 @@ Strategia: profile „local-fast” (e4b/8B + TTS 0.6B + ASR CPU) i „api” (d
 
 | Profil | Endpoint | Uwierzytelnianie | Uwagi |
 |---|---|---|---|
-| `opencode-go` | `https://opencode.ai/inference/go/...` (ścieżki wg dokumentacji Go; OpenAI-compatible dla modeli z rodziny OpenAI) | `Authorization: Bearer <personal API key>` | Wymagany nagłówek `x-opencode-session` (stabilny identyfikator rozmowy/postaci); własny User-Agent. Subskrypcja Go $10/mc; **Go jest zaprojektowane pod agentów kodujących** — monitoring/limity mogą być nieprzychylne dla companiona; fallback: Ollama lub Console pay-as-you-go |
-| `ollama` | `http://127.0.0.1:11434/v1` (OpenAI-compatible) + `/api/tags` | brak | Modele lokalne użytkownika: `qwen3.8:27b` (17 GB), `huihui_ai/gemma-4-abliterated:26b` (17 GB), `gemma-4-abliterated:e4b` (9,6 GB), `mistral` (4,4 GB) |
+| `opencode-go` | `https://opencode.ai/inference/go/...` (ścieżki wg dokumentacji Go; OpenAI-compatible dla modeli z rodziny OpenAI) | `Authorization: Bearer <personal API key>` | **Domyślny profil i domyślny mózg postaci** (`deepseek-v4.1-flash`); wymagany nagłówek `x-opencode-session` (stabilny identyfikator rozmowy/postaci); własny User-Agent. Subskrypcja Go $10/mc; **Go jest zaprojektowane pod agentów kodujących** — monitoring/limity mogą być nieprzychylne dla companiona; fallback: Ollama lub Console pay-as-you-go |
+| `ollama` | `http://127.0.0.1:11434/v1` (OpenAI-compatible) + `/api/tags` | brak | Opcjonalny tryb lokalny / awaryjny fallback (nie jest już domyślnym providerem paczek). Modele lokalne użytkownika: `qwen3.8:27b` (17 GB), `huihui_ai/gemma-4-abliterated:26b` (17 GB), `gemma-4-abliterated:e4b` (9,6 GB), `mistral` (4,4 GB) |
 | (M3/opcjonalnie) `openai-compatible` | dowolny URL | klucz | OpenRouter, LM Studio, vLLM itp. |
 
 - Klucz API wpisywany w panelu (globalne ustawienia → Konta/API), zapis w `data/secrets.json` (0600) lub keyring; nigdy w logach.
@@ -516,7 +516,7 @@ Strategia: profile „local-fast” (e4b/8B + TTS 0.6B + ASR CPU) i „api” (d
 
 ### 10.2. Wybór i przełączanie
 
-- Domyślny provider/model w `pack.yaml` (`llm.provider`, `llm.model`); nadpisywany w `data/companions/<id>/settings.json`.
+- Domyślny provider/model w `pack.yaml` (`llm.provider`, `llm.model`): **`opencode-go` / `deepseek-v4.1-flash`** (ADR-024); nadpisywany w `data/companions/<id>/settings.json`. Ollama jest opcjonalnym providerem/fallbackiem.
 - Zmiana w panelu obowiązuje od następnej tury — bez restartu (nowy klient/provider cache'owany per profil).
 - Fallback opcjonalny: lista profili zapasowych; jeśli pierwszy zawiedzie przed pierwszym tokenem, próbujemy następnego i informujemy w dymku/panelu.
 - Parametry per postać: temperatura (domyślnie ~0.9), maks. linii (3), maks. tokenów odpowiedzi, timeout.
@@ -663,7 +663,7 @@ Zakładki: **Persona** (podgląd/edycja pól, opis relacji i granic; w M1 read-o
 
 Kreator przy pierwszym starcie (3 kroki, można pominąć):
 1. Wybierz postać (karty; domyślnie Kana).
-2. Mózg: „Wykryto Ollama (modele: …)” → wybór modelu; albo „Dodaj klucz OpenCode Go” (link do Console, pole klucza, test).
+2. Mózg: „Dodaj klucz OpenCode Go” (domyślny provider; link do Console, pole klucza, test) albo „Użyj Ollama lokalnie (opcjonalnie)” — wybór modelu.
 3. Głos: „Użyj placeholdera” albo „Wgraj klip referencyjny” (plik + transkrypt; walidacja długości; test syntezy).
 4. Gotowe → „Uruchom companionkę”.
 

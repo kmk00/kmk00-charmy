@@ -2,7 +2,7 @@
 
 | Pole | Wartość |
 |---|---|
-| Ostatnia aktualizacja | 2026-12-28 (Sesja 2) |
+| Ostatnia aktualizacja | 2026-12-28 (Sesja 2 + follow-up) |
 | Bieżący etap | M1 — pionowy wycinek działa (M1.1 ✅, M1.2 🟡, M1.3 🟡) |
 | Legenda | `[ ]` do zrobienia · `[~]` w toku / częściowo · `[x]` zrobione · `[!]` zablokowane (z powodem) · `[-]` odłożone/odrzucone |
 
@@ -47,7 +47,7 @@ Zasady: każde zadanie ma ID `OBSZAR-NN`; ID używamy w commitach i w [`PROGRESS
 - [x] **OVL-03** Przeciąganie postaci: IPC `overlay:drag` + zapis `data/overlay-position.json`; zweryfikowane w scenariuszu `interact` (`xdotool` drag przesunął okno o -30,-9 px i wywołał reakcję `react`).
 - [~] **OVL-04** Tray: ikona, menu (panel, pokaż/ukryj, DND 30 min, zakończ); zaimplementowane, niezweryfikowane wizualnie na Cinnamon.
 - [x] **OVL-05** Panel jako osobne okno 1120×740, ciemny motyw, otwierane przy starcie, „Ukryj” chowa do tray.
-- [~] **OVL-06** Globalny hotkey PTT (uiohook-napi): startuje, F9 zarejestrowany (keycode 67), konfigurowalny w panelu; nagrywanie mikrofonu i hold-to-talk z prawdziwym klawiszem do testu ręcznego (ścieżka `ptt.audio` zweryfikowana testem).
+- [x] **OVL-06** Globalny hotkey PTT (uiohook-napi): startuje, F9 zarejestrowany (keycode 67), konfigurowalny w panelu; `xdotool keydown/keyup F9` uruchamia nagrywanie i wysyła `ptt.audio` do rdzenia (scenariusz `ptt`, tury `turn-1…turn-8`); przycisk 🎤 na toolbarze działa tak samo (zrzut awatara pod prawdziwym kursorem nadal do sprawdzenia ręcznie).
 - [x] **OVL-07** Wskaźnik stanu w dymku: „Słucham…”, „Zapisuję…”, „Myśli…”, linia z paskiem postępu.
 - [~] **OVL-08** Test na Cinnamon/X11: przezroczystość, render i interakcje (poke/pat/drag przez `xdotool`) potwierdzone zrzutami; nadal do sprawdzenia ręcznie tray i toolbar pod prawdziwym kursorem.
 - [~] **OVL-09** Multi-monitor i DPI: klamrowanie pozycji do monitora zaimplementowane; brak testu na dwóch monitorach.
@@ -64,7 +64,7 @@ Zasady: każde zadanie ma ID `OBSZAR-NN`; ID używamy w commitach i w [`PROGRESS
 - [ ] **TTS-05** Środowisko `services/tts-cosyvoice` (Fun-CosyVoice3) — nie rozpoczęte.
 - [x] **TTS-06** Stały zestaw 8 zdań japońskich w `tools/voice/bakeoff.py` + klip referencyjny.
 - [~] **TTS-07** `tools/voice/bakeoff.py`: silnik `qwen` działa (clone/custom, WAV + `timings*.json` + `report*.md`); VoxCPM2 mierzony osobnym `services/tts-voxcpm/bench.py` (te same 8 zdań bake-offu); hook `voxcpm2`/`cosyvoice` w `bakeoff.py` nadal `NotImplementedError`.
-- [~] **TTS-08** Tymczasowo wybrany Qwen3-TTS 0.6B (CustomVoice „Ono_Anna” jako placeholder; Base dla klonu); VoxCPM2 dostępny jako alternatywa (benchmark `required` 5/5 i `bakeoff` 7/8, RTF ~0,347, streaming TTFA ~39 ms); odsłuch 0.6B vs 1.7B vs VoxCPM2 i finalny wybór po klipie użytkownika — niewykonane.
+- [~] **TTS-08** Tymczasowo wybrany Qwen3-TTS 0.6B (CustomVoice „Ono_Anna” jako placeholder; Base dla klonu); VoxCPM2 dostępny jako alternatywa (benchmark `required` 5/5 i `bakeoff` 7/8, RTF ~0,347, streaming TTFA ~39 ms; przełączenie na żywo qwen→voxcpm2→qwen działa, cache 0,01 s); odsłuch 0.6B vs 1.7B vs VoxCPM2 i finalny wybór po klipie użytkownika — niewykonane.
 - [x] **TTS-09** TTS worker: `GET /health`, `POST /synthesize`, `POST /unload`, cache promptu klonu, leniwy spawn z Core, `X-Synth-Ms`, PCM16 24 kHz mono.
 - [x] **TTS-10** Głos placeholder: Qwen3-TTS CustomVoice „Ono_Anna” działa (health `tts ok`, realne audio w E2E).
 - [x] **TTS-11** Drugi silnik TTS jako alternatywa: VoxCPM2 wybierany per postać (`voice.engine=voxcpm2` w panelu „Głos”), Core przełącza workery i zwalnia VRAM poprzedniego; integracja z Core + panel (zrzut `M1-12`).
@@ -142,20 +142,21 @@ Zasady: każde zadanie ma ID `OBSZAR-NN`; ID używamy w commitach i w [`PROGRESS
 
 - [x] **LLM-01** Interfejs `LLMProvider` + rejestr profili (ollama, opencode-go, mock).
 - [x] **LLM-02** Provider Ollama: `127.0.0.1:11434/v1`, streaming, timeout, obsługa błędów, `reasoning_effort: none` dla modeli gemma; przetestowany na żywo (gemma-4-abliterated:e4b, ~0,3 s pierwszy token).
-- [~] **LLM-03** Provider OpenCode Go: endpoint, Bearer, `x-opencode-session`, User-Agent, streaming, mapowanie 401/402/403/429/5xx (w tym `api_key_expired` i 404 z podpowiedzią o modelach Ollama) — zweryfikowane na mocku HTTP oraz na żywo dla `/v1/models` (42 modele); test czatu/`llm.test` z kluczem do wykonania.
-- [~] **LLM-04** Zapis klucza (secrets.json 0600, maskowanie), „Testuj połączenie” w panelu, statusy; lista modeli Go w UI pobierana przez `llm.models` (`/v1/models`, dropdown + odświeżanie + fallback example models bez klucza) — zweryfikowana na żywo (42 modele); zrzuty `M1-10` i `M1-11`; brak pełnego testu ręcznego scenariusza L-02.
-- [x] **LLM-05** Wybór providera + modelu per postać w panelu (zapis przez `settings.update`); zmiana obowiązuje od następnej tury.
+- [x] **LLM-03** Provider OpenCode Go: endpoint, Bearer, `x-opencode-session`, User-Agent, streaming, mapowanie 401/402/403/429/5xx (w tym `api_key_expired` i 404 z podpowiedzią o modelach Ollama) — zweryfikowane na mocku HTTP oraz **na żywo z kluczem użytkownika**: `/v1/models` (42 modele), `llm.test` dla `deepseek-v4.1-flash`/`glm-5.3-flash`/`kimi-k3.2-flash`/`claude-haiku-5-5` (ok, 1,6–2,3 s), pełne tury czatu (deepseek: 3 linie JSON w 2,0 s; glm: 3 linie, 7,3 s) oraz wygasły klucz → 401 `api_key_expired` z podpowiedzią (test).
+- [x] **LLM-04** Zapis klucza (secrets.json 0600, maskowanie), „Testuj połączenie” w panelu, statusy; lista modeli Go w UI pobierana przez `llm.models` (`/v1/models`, dropdown + odświeżanie + fallback example models bez klucza) — zweryfikowana na żywo (42 modele, zrzuty `M1-10`/`M1-11`); klucz zapisany z panelu, `llm.test` i pełne tury czatu na żywo (Sesja 3).
+- [x] **LLM-05** Wybór providera + modelu per postać w panelu (zapis przez `settings.update`); zmiana obowiązuje od następnej tury. Domyślnie OpenCode Go (`deepseek-v4.1-flash`), Ollama opcjonalnie (LLM-10).
 - [x] **LLM-06** Fallback na Ollamę (opcjonalny): zaimplementowany w core i przetestowany na mocku; na żywo nie wymuszano błędu.
 - [x] **LLM-07** Wywołania pomocnicze: memory extractor + autonomy director (krótki JSON, timeout, nie blokują odpowiedzi).
 - [x] **LLM-08** Prompt builder: warstwy (silnik, persona, przykłady, stan, pamięć, kontekst, historia ≤12 tur), budżety tokenów.
-- [~] **LLM-09** Testy jakości: `mistral:latest` nie trzyma formatu (fallback tekstowy), `gemma-4-abliterated:e4b` zwraca poprawne linie JSON i trzyma personę; pełna ewaluacja 24 scenariuszy na żywo (`tools/evals/`): `deepseek-v4.1-flash` i `glm-5.3-flash` 100% `json_ok`/strict JSON, 0 assistant-speak, 0 błędów, ale sędzia nasycony (5/5) — brak innych modeli Go/Ollama i kalibracji sędziego.
+- [x] **LLM-09** Testy jakości: `mistral:latest` nie trzyma formatu (fallback tekstowy), `huihui_ai/gemma-4-abliterated:e4b` zwraca poprawne linie JSON i trzyma personę; pełna ewaluacja 24 scenariuszy na żywo (`tools/evals/`): `deepseek-v4.1-flash` i `glm-5.3-flash` 100% `json_ok`/strict JSON, 0 assistant-speak, 0 błędów; po poprawce budżetu promptu powtórka deepseek (52 wywołania: char 4,96 / nat 4,88, avg 2,50 linii, few-shot copy 1, latency 3,31 s); 3 modele testowane w `llm.test`; sędzia nasycony (5/5) — kalibracja sędziego w M2.
+- [x] **LLM-10** Domyślny mózg postaci: `opencode-go` + `deepseek-v4.1-flash` w `pack.yaml` obu paczek (`kana`, `shiori`) oraz w domyślnych wartościach loadera `packs.py`/`settings.py`; Ollama tylko opcjonalny provider/fallback (ADR-024); panel: OpenCode Go pierwszą opcją; testy `test_repo_packs_default_to_opencode_go`, `test_missing_llm_defaults_to_opencode_go`; zrzuty `M1-19`, `M1-20`.
 
 ---
 
 ## I. Push-to-talk i ASR `[M1.2]`
 
-- [~] **ASR-01** Hold-to-talk: hotkey w `uiohook-napi` + `ptt` IPC do overlayu (down/up), wskaźnik „Słucham…”; ścieżka audio przetestowana wstrzyknięciem WAV (bez prawdziwego mikrofonu).
-- [~] **ASR-02** Nagrywanie w rendererze: `getUserMedia` → ScriptProcessor 16 kHz → WAV PCM16 → `ptt.audio`; błędy mikrofonu obsłużone; brak testu z fizycznym mikrofonem.
+- [x] **ASR-01** Hold-to-talk: hotkey w `uiohook-napi` + `ptt` IPC do overlayu (down/up), wskaźnik „Słucham…”; na żywo: F9 i przycisk toolbaru uruchamiają nagrywanie, WAV trafia do rdzenia (`ptt.audio`), stany listening→transcribing→ASR; treść z czystego WAV (wstrzykniętego) → transkrypcja JA 1,9 s. Treść z fizycznego mikrofonu — test ręczny użytkownika.
+- [~] **ASR-02** Nagrywanie w rendererze: `getUserMedia` → ScriptProcessor 48→16 kHz → WAV PCM16 → `ptt.audio`; błędy mikrofonu obsłużone (`NotReadableError`, brak urządzenia); nagranie z wirtualnego źródła (monitor null-sink) trafia do rdzenia (RMS ≈ 0,14), ale AEC/AGC Chromium zniekształca je → `asr_empty`; brak testu mowy z fizycznego mikrofonu (HyperX QuadCast). Debug: `CHARMY_PTT_DEBUG=1` → `data/logs/ptt-debug.wav`.
 - [x] **ASR-03** `faster-whisper` w env core (`--extra asr`), domyślnie CPU int8, model `small` (nie `large-v3-turbo`), lazy load; WAV dekodowany przez `wave`+`numpy` (bez PyAV); test JA: 1,9 s.
 - [x] **ASR-04** Język: auto-detekcja (test JA → `ja`), fallback do ustawień, wymuszenie języka w panelu.
 - [x] **ASR-05** Błędy: `asr_unavailable` / `asr_error` z podpowiedzią, powrót do idle, brak crasha.
@@ -186,9 +187,9 @@ Zasady: każde zadanie ma ID `OBSZAR-NN`; ID używamy w commitach i w [`PROGRESS
 - [x] **AUTO-01** Zdarzenia interakcji: `poke`/`pat`/`drag_start`/`drag_end` z overlayu (strefy head/cheek/body) — zweryfikowane prawdziwymi kliknięciami/przeciągnięciem X11 (`xdotool`, scenariusz `interact`); `pat` wyprzedza trwającą reakcję na `poke` (test core `test_pat_after_poke_is_delivered_not_dropped`).
 - [x] **AUTO-02** Reakcje natychmiastowe z `events.yaml`: warianty bez powtórek, cooldown per strefa, `expression` przy cooldownie `pat`; testy core.
 - [~] **AUTO-03** Kontekst: Electron wysyła `context.update` co 15 s (idle z `powerMonitor`, aktywna aplikacja/tytuł przez `xdotool`/`xprop`); muzyka (MPRIS/`playerctl`) niepodłączona (brak narzędzia), tytuł nie jest logowany.
-- [~] **AUTO-04** Silnik autonomii w core: tick, filtry (master/DND/poziom/cooldown/budżet/wyciszone aplikacje), log `autonomy.jsonl`, `autonomy.decision`; testy na mocku + przebieg na żywo scenariusza `autonomy` (trigger `return` → `speak=true`, dymek + wpis w panelu, zrzuty `M1-16`/`M1-17`); przy `active_app` dyrektor zwrócił `parse_error` → bezpieczna cisza (do poprawy prompt/parser).
-- [~] **AUTO-05** Dyrektor: prompt + decyzja `speak`/`silence`, domyślna cisza, timeout; przetestowany na mocku oraz na żywo raz z `speak=true` (`return`) i raz z błędem parsowania odpowiedzi (`active_app` → cisza); brak szerszego testu na żywo.
-- [~] **AUTO-06** Triggery: `startup`, `return`, `idle`, `late_night`, `active_app`, `open_loop` w core; na żywo zweryfikowane `startup` (powitanie) i `return` (wypowiedź autonomii), `active_app` wywołał decyzję (ale `parse_error`); `idle`/`late_night`/`open_loop` — testy jednostkowe, brak testu na żywo.
+- [~] **AUTO-04** Silnik autonomii w core: tick, filtry (master/DND/poziom/cooldown/budżet/wyciszone aplikacje), log `autonomy.jsonl`, `autonomy.decision`; testy na mocku + przebieg na żywo scenariusza `autonomy` (trigger `return` → `speak=true`, dymek + wpis w panelu, zrzuty `M1-16`/`M1-17`); `parse_error` przy `active_app`/`startup` wynikał z limitu 260 tokenów przy ukrytym reasoning modelu → limit dyrektora podniesiony do 900, ekstrakcji do 800 (do ponownego testu na żywo).
+- [~] **AUTO-05** Dyrektor: prompt + decyzja `speak`/`silence`, domyślna cisza, timeout; na żywo: `return` → `speak=true` z poprawnymi liniami, `active_app` → `parse_error` (przyczyna: budżet tokenów na reasoning; naprawione limitem 900 — wymaga ponownego przebiegu).
+- [~] **AUTO-06** Triggery: `startup`, `return`, `idle`, `late_night`, `active_app`, `open_loop` w core; na żywo zweryfikowane `startup` (powitanie) i `return` (wypowiedź autonomii `auto-1`), `active_app` wywołał decyzję (po naprawie budżetu tokenów do ponownego testu); `idle`/`late_night`/`open_loop` — testy jednostkowe, brak testu na żywo.
 - [x] **AUTO-07** Ustawienia per postać: poziom, triggery, lista aplikacji; master/mute/DND/budżety globalnie w panelu.
 - [~] **AUTO-08** Tray: DND 30 min (WS direct), „Pokaż/ukryj”; panel: DND 15/30/60, mute, budżety; brak wskaźnika DND na overlayu i testu wizualnego tray.
 - [ ] **AUTO-09** Test „nie irytuje” (30–60 min) + podgląd decyzji z poziomu panelu (lista jest, ale bez danych z prawdziwej sesji).
@@ -201,10 +202,10 @@ Zasady: każde zadanie ma ID `OBSZAR-NN`; ID używamy w commitach i w [`PROGRESS
 - [x] **QA-01** Testy jednostkowe core: parser, języki/prompt, walidacja paczek, pamięć, ustawienia, autonomia, providerzy (MockTransport), TTS na atrapie.
 - [x] **QA-02** Testy integracyjne WS: kolejność zdarzeń, multi-klient, anulowanie, fallback, PTT/ASR unavailable, greeting, interakcje, pamięć, restart.
 - [~] **QA-03** Smoke Electrona: automatyzacja `M1` przechodzi (10 zrzutów, `events.json`); brak testów `vitest`/Playwright.
-- [~] **QA-04** E2E na żywo: tekst→głos→dymek→pamięć→przełączenie VRM, interakcje poke/pat/drag (`xdotool`) i autonomia (`return` z prawdziwym LLM+TTS) przetestowane automatycznie; PTT z prawdziwym mikrofonem, tray/DND i pełny czat OpenCode Go — do testu ręcznego.
-- [~] **QA-05** `latency.jsonl` zbierany; skrypt raportu p50/p95 (`tools/reports/latency_report.py`) do napisania; NFR-01 w trybie lokalnym nie spełniony (pierwszy dźwięk ~4,2 s).
+- [~] **QA-04** E2E na żywo: tekst→głos→dymek→pamięć→przełączenie VRM, interakcje poke/pat/drag (`xdotool`), autonomia (`return` z prawdziwym LLM+TTS), czat OpenCode Go (deepseek/glm, 3 linie JSON) i PTT (F9 + przycisk toolbaru → nagranie → `ptt.audio` → ASR) przetestowane; brak: mowa z fizycznego mikrofonu, tray/DND wizualnie, ponowny test `active_app`/`idle`.
+- [~] **QA-05** `latency.jsonl` zbierany; skrypt raportu p50/p95 (`tools/reports/latency_report.py`) do napisania; NFR-01: Ollama+Qwen ~4,2 s, OpenCode Go deepseek pierwsza linia 2,0 s, VoxCPM2 RTF 0,347 (pierwszy dźwięk z streamingiem ~40 ms TTFA, ale Core jeszcze nie streamuje) — cel ≤1,5 s wymaga wpięcia streamingu.
 - [~] **QA-06** Przełączanie postaci w sesji: zweryfikowane (Kana → Shiori), pamięć osobna i ustawienia zachowane; restart UI + odzyskanie pamięci: testy core, brak testu ręcznego UI.
-- [~] **QA-07** Błędy: ścieżki błędów w testach core; ręczny test braku internetu/złego klucza/mikrofonu — do zrobienia.
+- [~] **QA-07** Błędy: ścieżki błędów w testach core; na żywo: wygasły klucz Go → 401 z podpowiedzią, model Ollama na OpenCode Go → 404 z podpowiedzią, brak mikrofonu/`NotReadableError` → komunikat w dymku, `asr_empty` → podpowiedź; brak testu braku internetu.
 - [x] **QA-08** Audyt prywatności: `git ls-files` bez sekretów, WAV-ów, DB, runtime; `data/` w `.gitignore`; WS tylko loopback.
 - [x] **QA-09** Zrzuty ekranu implementacji w `.docs/screenshots/` + indeks + galeria osadzona w README i wpis w `PROGRESS.md` (9 z M1 + 10 z Sesji 2 = 19 plików; Sesja 2 przez subagenta `docs-screenshots`).
 - [~] **QA-10** `SETUP.md` i README zaktualizowane o realne komendy; brak listy znanych problemów z prawdziwego pulpitu.
