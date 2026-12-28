@@ -85,7 +85,13 @@ curl -s -X POST http://127.0.0.1:8766/synthesize -H 'Content-Type: application/j
 
 ### 3.3. Aplikacja desktop (Electron)
 
+**Najprościej — dwuklikiem:** po jednorazowym `./scripts/install-envs.sh --all` i `./scripts/install-desktop.sh` na pulpicie (katalog z `xdg-user-dir DESKTOP`, tutaj `~/Pulpit`) pojawia się ikona **Charmy** (`Charmy.desktop`), a w menu aplikacji wpis „Charmy”. Dwuklik ikony uruchamia `scripts/run.sh` (bez terminala, log w `data/logs/run.log`): w razie potrzeby buduje UI, startuje Electrona, panel, overlay i rdzeń. Jeśli Cinnamon zapyta o zaufanie, wybierz prawy klik → Właściwości → Uprawnienia → „Zezwól na uruchamianie” (`install-desktop.sh` ustawia też `gio metadata::trusted true`). Szczegóły integracji: §3.9.
+
+Z terminala:
+
 ```bash
+./scripts/run.sh            # to samo co dwuklik: build + Electron + rdzeń
+# albo ręcznie:
 cd apps/desktop
 npm install                 # pierwszy raz
 npm run start:fast          # build main + vite build + electron .
@@ -103,7 +109,7 @@ npm run start:fast          # build main + vite build + electron .
 ./scripts/run.sh                                # build + start Electrona (sam startuje rdzeń)
 ./scripts/dev.sh                                # rdzeń + Vite HMR (5273) + Electron (autonomia wyłączona domyślnie)
 ./scripts/check.sh                              # pytest + typecheck + build
-uv run --project services/core pytest -q        # 201 passed, 1 skipped (202 testy, stan 2026-12-28, po Sesji 14)
+uv run --project services/core pytest -q        # 202 passed, 1 skipped (stan 2026-12-28, po Sesji 14 + skrót na pulpicie)
 cd apps/desktop && npx tsc --noEmit -p tsconfig.json
 ```
 
@@ -186,12 +192,13 @@ uv run --project services/core python tools/voice/aizuchi.py --start-worker
 ./scripts/install-envs.sh --all           # + Qwen3-TTS (~6 GB), VoxCPM2 (~6 GB), npm install + build
 ./scripts/install-envs.sh --all --print-plan   # tylko podgląd poleceń
 
-# 2) Wpis w menu + ikona (XDG, bez roota); --autostart włącza też start przy logowaniu
-./scripts/install-desktop.sh              # ~/.local/share/applications/charmy.desktop + ikona
+# 2) Wpis w menu + ikona + skrót na pulpicie do dwukliku (XDG, bez roota); --autostart włącza też start przy logowaniu
+./scripts/install-desktop.sh              # ~/.local/share/applications/charmy.desktop + ikona + <Pulpit|Desktop>/Charmy.desktop
 ./scripts/install-desktop.sh --autostart  # + ~/.config/autostart/charmy.desktop
-./scripts/install-desktop.sh --no-autostart   # wyłącza autostart (menu zostaje)
-./scripts/install-desktop.sh --status     # co jest zainstalowane
-./scripts/install-desktop.sh --uninstall  # usuwa wpis, ikonę i autostart
+./scripts/install-desktop.sh --no-autostart   # wyłącza autostart (menu/skrót zostają)
+./scripts/install-desktop.sh --no-desktop     # bez skrótu na pulpicie (tylko menu + ikona)
+./scripts/install-desktop.sh --status     # co jest zainstalowane (menu, ikona, skrót, autostart)
+./scripts/install-desktop.sh --uninstall  # usuwa wpis, ikonę, skrót i autostart
 
 # 3) Paczki dystrybucyjne (electron-builder) → release/
 ./scripts/package.sh                      # AppImage + .deb
@@ -200,6 +207,7 @@ uv run --project services/core python tools/voice/aizuchi.py --start-worker
 ./scripts/package.sh --print-plan         # podgląd bez budowania
 ```
 
+- **Skrót na pulpicie (dwuklik):** `scripts/install-desktop.sh` zapisuje `<XDG_DESKTOP_DIR>/Charmy.desktop` (katalog z `xdg-user-dir DESKTOP`, np. `~/Pulpit`, nadpisywalny `CHARMY_DESKTOP_DIR`), ustawia `chmod 0755` i `gio set metadata::trusted true`; wpis ma `Exec="<repo>/scripts/run.sh"`, `Path=<repo>`, `Icon=<ikona hicolor>` i `Terminal=false`. Dwuklik uruchamia `scripts/run.sh`, który dokłada typowe ścieżki GUI do `PATH` (`~/.local/bin`, pi-node/nvm/fnm), w razie braku robi `npm install`, buduje UI, startuje Electrona i zapisuje log do `data/logs/run.log`; przy błędzie w trybie bez terminala pokazuje okno `zenity`/`notify-send` z treścią i ścieżką logu. `--no-desktop` pomija skrót, `--uninstall` go usuwa, a `--status` go raportuje. Po przeniesieniu repo trzeba ponownie uruchomić `install-desktop.sh` (skrót trzyma ścieżkę).
 - **Autostart w panelu:** Ustawienia globalne → **Ogólne** → „Autostart przy logowaniu (XDG)” (przełącznik zapisuje/usuwa `~/.config/autostart/charmy.desktop`; obok stan wpisu w menu aplikacji i polecenie, które zostanie uruchomione). Skrypt `install-desktop.sh` i panel operują na tych samych plikach.
 - **Co jest w paczce:** aplikacja Electrona (`dist/`, `dist-electron/`, ikona, `uiohook-napi`) + `resources/root` z runtime bez środowisk (`services/{core,tts-qwen,tts-voxcpm}` bez `.venv`, `packs/companions`, `tools`, `scripts`) + `resources/seed-data/voices/placeholder` (placeholder głosu referencyjnego). Paczka ma ~140 MB (AppImage 139 MiB, deb 115 MiB), a nie 12 GB, bo środowiska TTS i modele dociągają się przy pierwszym użyciu.
 - **Pierwszy start spakowanej aplikacji** (`AppImage`: `chmod +x Charmy-*.AppImage && ./Charmy-*.AppImage`; `deb`: `sudo dpkg -i Charmy-*.deb`): aplikacja kopiuje runtime do `~/.local/share/charmy/runtime` i seed danych do `~/.local/share/charmy/data`, a rdzeń startuje jako `uv run --project services/core --extra asr charmyd` — `uv` tworzy `.venv` w runtime (potrzebny internet i `uv` w PATH; `ffmpeg`/`ffprobe` w PATH dla kreatora głosu). Klucz OpenCode i własny klip referencyjny wpisujesz w panelu (świeże dane są puste poza seedem placeholderowym). Workery TTS dociągają swoje zależności (~6 GB każdy) przy pierwszej syntezie.

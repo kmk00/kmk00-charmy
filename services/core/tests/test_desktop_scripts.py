@@ -1,4 +1,4 @@
-"""Testy skryptów pulpitu (M3-06): install-desktop.sh (XDG wpis/ikona/autostart) i install-envs.sh."""
+"""Testy skryptów pulpitu (M3-06): install-desktop.sh (XDG wpis/ikona/skrót/autostart) i install-envs.sh."""
 
 from __future__ import annotations
 
@@ -113,6 +113,38 @@ def test_install_desktop_autostart_toggle_and_uninstall(tmp_path: Path) -> None:
     first = desktop_file.read_text(encoding="utf-8")
     assert _run(INSTALL_DESKTOP, [], env).returncode == 0
     assert desktop_file.read_text(encoding="utf-8") == first
+
+
+def test_install_desktop_shortcut_for_double_click(tmp_path: Path) -> None:
+    env = {**_xdg_env(tmp_path), "CHARMY_DESKTOP_DIR": str(tmp_path / "Pulpit")}
+    desktop_dir = tmp_path / "Pulpit"
+    shortcut = desktop_dir / "Charmy.desktop"
+    icon_file = Path(env["XDG_DATA_HOME"]) / "icons" / "hicolor" / "256x256" / "apps" / "charmy.png"
+
+    res = _run(INSTALL_DESKTOP, [], env)
+    assert res.returncode == 0, res.stderr
+    assert shortcut.is_file()
+    assert os.access(shortcut, os.X_OK), "skrót na pulpicie musi być wykonywalny do dwukliku"
+    text = shortcut.read_text(encoding="utf-8")
+    assert f'Exec="{REPO_ROOT}/scripts/run.sh"' in text
+    assert f"Path={REPO_ROOT}" in text
+    assert f"Icon={icon_file}" in text
+    assert "Terminal=false" in text
+    assert "X-GNOME-Autostart" not in text
+
+    st = _run(INSTALL_DESKTOP, ["--status"], env)
+    assert f"skrót na pulpicie: zainstalowany ({shortcut})" in st.stdout
+
+    # --uninstall sprząta też skrót z pulpitu
+    assert _run(INSTALL_DESKTOP, ["--uninstall"], env).returncode == 0
+    assert not shortcut.exists()
+
+    # --no-desktop: tylko menu + ikona, bez skrótu na pulpicie
+    env2 = {**_xdg_env(tmp_path / "second"), "CHARMY_DESKTOP_DIR": str(tmp_path / "second" / "Pulpit")}
+    res2 = _run(INSTALL_DESKTOP, ["--no-desktop"], env2)
+    assert res2.returncode == 0, res2.stderr
+    assert not (tmp_path / "second" / "Pulpit" / "Charmy.desktop").exists()
+    assert (Path(env2["XDG_DATA_HOME"]) / "applications" / "charmy.desktop").is_file()
 
 
 def test_install_envs_print_plan(tmp_path: Path) -> None:

@@ -32,7 +32,7 @@
 
 - **Autonomia v2 (M2-08, ADR-043, CONTRACT v0.13 §5.12):** dyrektor z historią decyzji (ostatnie 12 z `data/logs/autonomy.jsonl`, restart-safe; sekcja `RECENT AUTONOMY DECISIONS` w prompcie; `autonomy.snapshot().history` + panel), tryby skupienia `focusMode` (`off`/`work`/`study`/`relax` — filtry triggerów + `FOCUS:` w prompcie + bonus `idle` +0,15 dla relaksu; przyciski w Ustawieniach globalnych → Autonomia), `minGapS` (dom. 900 s) między odzywkami, `idle` wyciszony 7 min po ostatniej wiadomości użytkownika. Panel: badge `tryb: praca|nauka|relaks` i lista decyzji z godziną.
 - **Testy:** `./scripts/check.sh` → `201 passed, 1 skipped` (core, +5 w `test_autonomy.py`), `tsc --noEmit` OK, build OK.
-- **Zrzuty ekranu:** `M2-13` (Ustawienia globalne → Autonomia: tryby skupienia, `minGapS`, próg bezczynności), `M2-14` (panel: badge `tryb: praca` + 4 decyzje z historii) — subagent `docs-screenshots`; razem 60 plików.
+- **Zrzuty ekranu:** `M2-13` (Ustawienia globalne → Autonomia: tryby skupienia, `minGapS`, próg bezczynności), `M2-14` (panel: badge `tryb: praca` + 4 decyzje z historii), `M3-24` (skrót `Charmy.desktop` do dwukliku na pulpicie) — subagent `docs-screenshots`; razem 61 plików.
 - **Nadal otwarte:** testy ręczne użytkownika (mikrofon/PTT, tray/DND), klip referencyjny + odsłuch, `dpkg -i` na czystym systemie, M2-09 (opcjonalny podgląd ekranu — wymaga zgody użytkownika na prywatność), M2-10 (docelowy awatar — wymaga decyzji/zasobów użytkownika), opcjonalnie kolejny eval (prompt zmienił się przez M2-07/M2-08).
 
 ### Stan po Sesji 13 (2026-12-28)

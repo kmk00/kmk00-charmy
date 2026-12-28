@@ -24,6 +24,21 @@ Chronologiczny zapis pracy nad projektem. Każdy wpis: data, zrobione, decyzje, 
 
 ---
 
+## 2026-12-28 — Uruchamianie dwuklikiem: skrót „Charmy” na pulpicie + instrukcje (M3-06)
+
+**Zrobione:**
+- **`scripts/install-desktop.sh`:** domyślnie instaluje też skrót na pulpicie `<katalog z xdg-user-dir DESKTOP>/Charmy.desktop` (tutaj `~/Pulpit/Charmy.desktop`), z `chmod 0755`, `gio set metadata::trusted true` i bezwzględną ścieżką ikony; nowe flagi `--no-desktop` / `--desktop`, `--status` raportuje skrót, `--uninstall` go usuwa; `XDG_DESKTOP_DIR`/`CHARMY_DESKTOP_DIR` ułatwia testy.
+- **`scripts/run.sh`:** przyjazny dla dwukliku (`.desktop` z `Terminal=false`): dokłada typowe ścieżki GUI do `PATH` (`~/.local/bin`, pi-node/nvm/fnm), loguje start/błędy do `data/logs/run.log`, przy błędzie bez terminala pokazuje `zenity`/`notify-send`, robi `npm install` gdy brak `node_modules`, buduje main + Vite i startuje Electrona.
+- **Instrukcje:** nowa sekcja „Uruchomienie — najprościej” na górze `README.md` (pierwszy raz, dwuklik na pulpicie/menu, terminal, opcje integracji z pulpitem, AppImage/deb); zaktualizowane `.docs/SETUP.md` §3.3/§3.9, `.docs/FAQ.md`, `CHANGELOG.md`, `CHECKLIST.md`.
+- **Testy:** nowy `test_install_desktop_shortcut_for_double_click` w `services/core/tests/test_desktop_scripts.py` (skrót wykonywalny, `Exec`/`Path`/`Icon`, `--status`, `--uninstall`, `--no-desktop`).
+- **Na tej maszynie:** uruchomiono `./scripts/install-desktop.sh` — wpis w menu, ikona i skrót `~/Pulpit/Charmy.desktop` zainstalowane, `desktop-file-validate` OK, `gio metadata::trusted: true`.
+
+**Weryfikacja:** `./scripts/check.sh` → **`202 passed, 1 skipped`**, `tsc --noEmit` OK, build OK; `test_install_desktop_shortcut_for_double_click` (skrót wykonywalny, `Exec`/`Path`/`Icon`, `--status`, `--uninstall`, `--no-desktop`); instalacja w izolowanym `HOME`/`XDG_*` i na realnym pulpicie (`~/Pulpit/Charmy.desktop`, `desktop-file-validate` OK, `gio metadata::trusted: true`); start przez wpis `.desktop` (`gio launch` z izolowanym `CHARMY_DATA_DIR`/`XDG_CONFIG_HOME`/`CHARMY_SHOT_SCENARIO=panel`) zbudował UI, wystartował Electron + rdzeń i zapisał `panel.png` 1120×820 do `/tmp/charmy-launch-shots` (log: `data/logs/run.log`).
+
+**Screenshoty:** `M3-24-desktop-shortcut.png` — skrót „Charmy” na pulpicie (zrobione przez subagenta `docs-screenshots`, osadzone w README i indeksie).
+
+---
+
 ## 2026-12-28 — Sesja 14: autonomia v2 — dyrektor z historią decyzji, tryby skupienia, inteligentniejsze triggery (M2-08)
 
 **Zrobione:**

@@ -6,16 +6,26 @@ Najczęstsze pytania użytkownika (stan: 2026-12-28, wersja 0.1.0). Instrukcja k
 
 ### Jak uruchomić Charmy po raz pierwszy?
 
-Z katalogu repo:
+Najprościej (i później dwuklikiem):
+
+```bash
+./scripts/install-envs.sh --all    # rdzeń+ASR, Qwen3-TTS (~6 GB), VoxCPM2 (~6 GB), Electron (npm install + build)
+./scripts/install-desktop.sh       # ikona „Charmy” na pulpicie (dwuklik) + wpis w menu aplikacji
+./scripts/install-desktop.sh --status   # sprawdź, czy menu/ikona/skrót są zainstalowane
+```
+
+Po instalacji kliknij dwukrotnie ikonę **Charmy** na pulpicie (`~/Pulpit/Charmy.desktop`) albo wybierz **Charmy** w menu Cinnamon. Skrót uruchamia `scripts/run.sh` (bez terminala; log w `data/logs/run.log`), który zbuduje UI, wystartuje Electrona, panel, overlay i rdzeń. Opcjonalnie `./scripts/install-desktop.sh --autostart` włącza start przy logowaniu.
+
+Z terminala (alternatywa):
 
 ```bash
 uv sync --project services/core --extra asr    # rdzeń + ASR (faster-whisper)
 uv sync --project services/tts-qwen            # worker Qwen3-TTS (~6 GB env)
 uv sync --project services/tts-voxcpm          # opcjonalnie: drugi silnik VoxCPM2 (~6 GB env)
-./scripts/run.sh                               # Electron zbuduje UI, wystartuje rdzeń i otworzy panel
+./scripts/run.sh                               # build UI + Electron + rdzeń
 ```
 
-`run.sh` przy pierwszym uruchomieniu zrobi też `npm install` w `apps/desktop`. Rdzeń i workery TTS startują automatycznie z Electrona. W trybie developerskim: `./scripts/dev.sh` (Vite HMR na porcie 5273; rdzeń ręcznie, autonomia domyślnie wyłączona). Testy: `./scripts/check.sh`.
+`run.sh` przy pierwszym uruchomieniu zrobi też `npm install` w `apps/desktop`. Rdzeń i workery TTS startują automatycznie z Electrona. W trybie developerskim: `./scripts/dev.sh` (Vite HMR na porcie 5273; rdzeń ręcznie, autonomia domyślnie wyłączona). Testy: `./scripts/check.sh`. Integracja z pulpitem: `./scripts/install-desktop.sh` (`--autostart`, `--no-desktop`, `--uninstall`, `--status`); po przeniesieniu repo uruchom skrypt ponownie. Szczegóły: `SETUP.md` §3.3 i §3.9.
 
 ### Jakie są wymagania?
 

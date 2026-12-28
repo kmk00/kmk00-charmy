@@ -55,6 +55,7 @@ Zrzuty ekranu z kolejnych kamieni milowych i widocznych zmian w UI. Każdy plik 
 | [`M2-03-persona-eval-strict-v2.png`](M2-03-persona-eval-strict-v2.png) | M2 | 2026-12-28 | Raport pełnej ewaluacji persony na strict-v2 (24 scenariusze, 28 tur/model): `deepseek-v4.1-flash` char 4,12 / nat 4,17, `deepseek-v4.1-flash-fast` char 4,00 / nat 4,04; 100% JSON/JA/gloss EN, 0 assistant-speak, 0/4 naruszeń granic; rekomendacja modeli i rozkład ocen sędziego (char 4×21/24, nat 4×18/24 dla `flash`) | `M2-03`, `M2-05`, `QA-09` |
 | [`M2-04-emotion-refs-voxcpm.png`](M2-04-emotion-refs-voxcpm.png) | M2 | 2026-12-28 | Raport walidacji 4 refów emocji (`neutral`, `teasing`, `angry`, `soft`) na VoxCPM2: summary 4/4 OK, TTFA warm 31,6–33,5 ms, RTF 0,364–0,370, audio 1,92–3,68 s, ASR zgodny z linią testową, CER 0,000 | `M2-03`, `M2-05`, `QA-09` |
 | [`M2-05-aizuchi-bank.png`](M2-05-aizuchi-bank.png) | M2 | 2026-12-28 | Raport banku aizuchi (`data/voices/placeholder/aizuchi/bench_report.md`, M2-06): Qwen3-TTS 0.6B CustomVoice `Ono_Anna`, summary 10/10 klipów (0,43–1,42 s, 24 kHz mono PCM16, bez ciszy i clippingu), RMS −19,0…−16,8 dBFS, ASR zgodny 10/10, CER 0,000–0,250 (kryterium ≤ 0,34); profile `kana`/`shiori` po 10 klipów | `M2-06`, `QA-09` |
+| [`M3-24-desktop-shortcut.png`](M3-24-desktop-shortcut.png) | M3 | 2026-12-28 | Podgląd skrótu na pulpicie w Nemo (900×500, izolowany `HOME`/`XDG_*` w `/tmp/charmy-doc-launcher`): tylko plik `Charmy.desktop` z ikoną Charmy (C, gradient różowo-fioletowy) — utworzony przez `scripts/install-desktop.sh` (`chmod 0755`, `gio metadata::trusted`), `Exec` wskazuje `scripts/run.sh`, okno bez paska bocznego i prywatnych ścieżek | `M3-06` |
 | [`M3-01-panel-diagnostics.png`](M3-01-panel-diagnostics.png) | M3 | 2026-12-28 | Ustawienia globalne → zakładka „Diagnostyka” na starcie: karty System (wersja 0.1.0, Python 3.12.14, platforma Linux, GPU RTX 5070 Ti 8018/16303 MB, uptime) i Dysk (cache TTS, logi, głosy, backupy+eksporty), statusy silników (Mózg mock gotowy, Głos TTS Qwen+VoxCPM2 gotowy, Słuch ASR gotowy), tabela Postacie (Kana 2 fakty/1 epizod, Shiori 0) i tabela logów | `M3-07`, `M3-08`, `QA-09` |
 | [`M3-02-panel-diagnostics-export.png`](M3-02-panel-diagnostics-export.png) | M3 | 2026-12-28 | Diagnostyka po kliknięciu „Backup pamięci” i „Eksportuj logi (ZIP)”: baner „✓ Zapisano data/exports/logs-20261228-180743.zip (3.1 KB, redakcje: 2)” oraz toasty „Backup pamięci zapisany: data/backups/memory-20261228-180742.json” i „Logi wyeksportowane: data/exports/logs-20261228-180743.zip” (2 redakcje sekretów w logach) | `M3-07`, `M3-08`, `QA-09` |
 | [`M3-03-panel-diagnostics-import.png`](M3-03-panel-diagnostics-import.png) | M3 | 2026-12-28 | Diagnostyka przewinięta: statusy silników, Postacie, Logi w `data/logs`, sekcja „Backupy pamięci (data/backups)” z plikiem `memory-20261228-180742.json` (2.3 KB · kana, shiori · fakty 2, epizody 1, wątki 0, tury 2) i przyciskiem „Importuj”, info-box o redakcji logów i backupie, toasty w tym „Pamięć przywrócona z backupu (kana, shiori).” | `M3-07`, `M3-08`, `QA-09` |
@@ -299,6 +300,14 @@ Dowód (`desktop_summary.json`, przebieg `desktop` z izolowanymi XDG; ścieżki 
   "entryText": "[Desktop Entry]\nType=Application\nName=Charmy\nExec=\"<repo>/scripts/run.sh\"\nPath=<repo>\nIcon=charmy\n...\nX-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=8\n"
 }
 ```
+
+### Uruchamianie dwuklikiem — skrót na pulpicie (M3-06)
+
+Prawdziwy zrzut okna **Nemo** (`import -window`, 900×500, bez obróbki poza przycięciem okna) z izolowanego środowiska `/tmp/charmy-doc-launcher/` (`HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `CHARMY_DESKTOP_DIR` w `/tmp`, osobna sesja D-Bus, ukryty pasek boczny). `scripts/install-desktop.sh` utworzył `desktop/Charmy.desktop` (401 B, `chmod 0755`, ikona `/tmp/charmy-doc-launcher/data/icons/hicolor/256x256/apps/charmy.png`, `Exec="<repo>/scripts/run.sh"`, `Terminal=false`) oraz wpis menu i ikonę; `--status` raportuje `menu: zainstalowany`, `ikona: zainstalowany`, `skrót na pulpicie: zainstalowany`, `autostart: brak`. W oknie widać wyłącznie ikonę Charmy z podpisem „Charmy” (ścieżka `tmp › charmy-doc-launcher › desktop`), bez plików prywatnych i bez paska bocznego.
+
+| Skrót `Charmy.desktop` na pulpicie — Nemo (izolowany podgląd) |
+|---|
+| ![Skrót Charmy.desktop w Nemo](M3-24-desktop-shortcut.png) |
 
 ### Pamięć v2 — wagi, sprzeczności, konsolidacja (M2-07)
 

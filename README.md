@@ -4,6 +4,52 @@ Prywatny, lokalny companion na pulpit: postać anime (Live2D lub VRM 3D), która
 
 > **Status (2026-12-28):** pionowy wycinek M1 działa — panel z 2 postaciami, przezroczysty overlay z Live2D i VRM 3D, lokalny japoński głos Qwen3-TTS i VoxCPM2 (wybór per postać, cache TTS), **domyślny mózg OpenCode Go** (`deepseek-v4.1-flash`, lista modeli live z `/v1/models`) z opcjonalną Ollamą jako fallbackiem, pamięć SQLite per postać, ASR dla PTT, reakcje na dotyk (poke/pat/drag) i autonomia na żywo. Szczegóły postępu, testów ręcznych i następnych kroków: [`.docs/PROGRESS.md`](.docs/PROGRESS.md) i [`.docs/PLAN.md`](.docs/PLAN.md). Zweryfikowane na żywo: interakcje poke/drag/pat (prawdziwy kursor X11), autonomia (`return` → wypowiedź), czat OpenCode Go (`deepseek-v4.1-flash` – 3 linie JSON w ~2 s), PTT (F9 i przycisk toolbaru → nagranie → ASR; treść z fizycznego mikrofonu do testu ręcznego).
 
+## Uruchomienie — najprościej
+
+### 1. Pierwszy raz (jednorazowo)
+
+Z katalogu repozytorium:
+
+```bash
+./scripts/install-envs.sh --all   # środowiska: rdzeń+ASR, Qwen3-TTS, VoxCPM2, Electron (kilka GB, wymaga internetu)
+./scripts/install-desktop.sh      # ikona „Charmy” na pulpicie (dwuklik) + wpis w menu + ikona
+# opcjonalnie: ./scripts/install-desktop.sh --autostart   # start Charmy przy logowaniu
+```
+
+- Wymagane: Linux X11 (Cinnamon), `uv`, Node 22 + npm, GPU NVIDIA ~16 GB VRAM dla lokalnego TTS; `ffmpeg`/`ffprobe` do kreatora głosu.
+- Klucz **OpenCode Go** (domyślny mózg) wpisz w panelu: **Ustawienia globalne → Mózg i API → Klucz API OpenCode**. Bez klucza zobaczysz baner „Dodaj klucz”; Ollama zostaje opcjonalnym fallbackiem/lokalnym providerem.
+- Zamiast budować ze źródeł możesz użyć gotowej paczki z lokalnego `release/`: `chmod +x release/Charmy-*.AppImage && ./release/Charmy-*.AppImage` (bez FUSE: `APPIMAGE_EXTRACT_AND_RUN=1 ./release/Charmy-*.AppImage`) albo `sudo dpkg -i release/Charmy-*-amd64.deb`.
+
+### 2. Na co dzień — dwuklikiem
+
+- **Pulpit / menu:** kliknij dwukrotnie ikonę **Charmy** na pulpicie (`~/Pulpit/Charmy.desktop` — w katalogu z `xdg-user-dir DESKTOP`) albo wybierz **Charmy** w menu aplikacji Cinnamon.
+- Skrót uruchamia `scripts/run.sh`: w razie potrzeby instaluje zależności desktopu i buduje UI, startuje Electrona (panel + overlay), a Electron sam uruchamia rdzeń i workery TTS przy pierwszej syntezie.
+- Pierwszy start po instalacji może potrwać kilkanaście–kilkadziesiąt sekund (build + start rdzenia + ładowanie modelu TTS). Jeśli na Cinnamon pojawi się pytanie o zaufanie do pliku `.desktop`: prawy klik na ikonę → **Właściwości → Uprawnienia → Zezwól na uruchamianie** (skrypt dodatkowo ustawia `gio set metadata::trusted true`).
+- Zamknięcie panelu chowa aplikację do tray; **Zakończ Charmy** w tray zatrzymuje rdzeń i workery.
+- Logi startu z dwukliku: `data/logs/run.log` (oraz `desktop.log`, `core.log`). Stan integracji z pulpitem: `./scripts/install-desktop.sh --status`.
+
+### 3. Z terminala
+
+```bash
+./scripts/run.sh      # to samo co dwuklik: build + Electron + rdzeń
+./scripts/dev.sh      # developersko: Vite HMR (5273) + Electron (rdzeń ręcznie)
+./scripts/check.sh    # testy: pytest + tsc + build
+```
+
+Zatrzymanie: tray → **Zakończ Charmy** (w `run.sh`/`dev.sh` z terminala możesz też użyć Ctrl+C).
+
+### 4. Integracja z pulpitem — opcje
+
+```bash
+./scripts/install-desktop.sh              # menu + ikona + skrót na pulpicie (bez autostartu)
+./scripts/install-desktop.sh --autostart  # jw. + autostart przy logowaniu
+./scripts/install-desktop.sh --no-desktop # tylko menu + ikona (bez skrótu na pulpicie)
+./scripts/install-desktop.sh --status     # co jest zainstalowane
+./scripts/install-desktop.sh --uninstall  # usuwa wpis, ikonę, skrót i autostart
+```
+
+Skrót zawiera ścieżkę do repo — po przeniesieniu katalogu uruchom `./scripts/install-desktop.sh` ponownie. Szczegółowa instrukcja i rozwiązywanie problemów: [`.docs/SETUP.md`](.docs/SETUP.md) §3.3 i §3.9, [`.docs/FAQ.md`](.docs/FAQ.md).
+
 ## Podgląd
 
 | Panel startowy | Kana (Live2D) — powitanie |
@@ -158,6 +204,12 @@ Pamięć v2 (M2-07): prawdziwe zrzuty panelu (`capturePage()`, scenariusz `memor
 
 Integracja z pulpitem i paczki (M3-06): przełącznik w Ustawieniach globalnych → Ogólne (IPC `autostart:get`/`autostart:set`) tworzy i usuwa wpis `XDG_CONFIG_HOME/autostart/charmy.desktop` (`Exec="<repo>/scripts/run.sh"`, `Path`, `Icon=charmy`, `X-GNOME-Autostart-enabled=true`, `X-GNOME-Autostart-Delay=8`) — off → on utworzył plik, off → usunął. `scripts/package.sh` buduje `release/Charmy-0.1.0-x86_64.AppImage` (145 044 040 B, 139 MiB, sha256 `845570d8…0fb6a9a`) i `release/Charmy-0.1.0-amd64.deb` (119 951 948 B, 115 MiB, sha256 `6c4c422c…9dba85a`); spakowana aplikacja po świeżym starcie (izolowane `XDG_DATA_HOME`, `--appimage-extract-and-run`, `CHARMY_TTS_DISABLE=1`) skopiowała seed runtime 1,6 MB + danych 3,3 MB, `uv` utworzył `.venv` rdzenia 388 MB z `ctranslate2`/faster-whisper, `core ready` w ~3 s, overlay załadował Live2D, panel pokazał `Core online` i zielone `Słuch (ASR) … gotowe` (LLM i TTS `niedostępne`: brak klucza w świeżych danych i wyłączony TTS).
 
+| Skrót na pulpicie (M3-06) — Nemo: tylko `Charmy.desktop` z ikoną Charmy, bez prywatnych plików |
+|---|
+| ![Skrót Charmy.desktop na pulpicie](.docs/screenshots/M3-24-desktop-shortcut.png) |
+
+Skrót na pulpicie (M3-06): `scripts/install-desktop.sh` instaluje ikonę i wpis menu oraz skrót `Charmy.desktop` (`chmod 0755`, `gio metadata::trusted`) w katalogu `xdg-user-dir DESKTOP` (u użytkownika `~/Pulpit/Charmy.desktop`, tu podgląd z izolowanego `/tmp/charmy-doc-launcher/`); `Exec` wskazuje `scripts/run.sh`, który działa z dwukliku (`Terminal=false`, log `data/logs/run.log`).
+
 | Autonomia v2 (M2-08) — Ustawienia globalne → Autonomia: aktywny tryb `praca` (różowy), budżety 3/h i 12/dzień, `minGap` 900 s | Panel główny — karta „Autonomia”: badge `tryb: praca`, `czuwa` i 4 decyzje z historii |
 |---|---|
 | ![Autonomia v2 — tryb skupienia](.docs/screenshots/M2-13-panel-autonomy-v2-focus.png) | ![Autonomia v2 — historia decyzji](.docs/screenshots/M2-14-panel-autonomy-v2-history.png) |
@@ -199,7 +251,7 @@ Więcej (w tym indeks i sposób powstawania zrzutów): [`.docs/screenshots/READM
 - **M3 w toku:** edytor persony (M3-02), inspektor mapowań awatara (M3-03), kreator głosu (M3-04), pakowanie AppImage/deb/autostart (M3-06). Paczki nie przenoszą plików awatarów ani głosów (tylko nazwy lokalnych modeli i placeholder głosu).
 - **Autonomia:** triggery `return`, `startup`, `active_app`, `idle` potwierdzone na żywo z OpenCode Go (0 `parse_error`); `late_night`, `open_loop` i `music` — tylko testy jednostkowe / niepodpięte w pętli.
 
-## Szybki start
+## Szybki start (CLI — szczegóły deweloperskie)
 
 ```bash
 # 1. Rdzeń (Python 3.12 przez uv) + ASR
@@ -208,8 +260,10 @@ uv sync --project services/core --extra asr
 uv sync --project services/tts-voxcpm
 
 # 2. Aplikacja desktop (Electron sam wystartuje rdzeń i worker TTS)
-cd apps/desktop && npm install && npm run start:fast
-# albo z katalogu repo: ./scripts/run.sh   (dev: ./scripts/dev.sh, testy: ./scripts/check.sh, zrzuty: ./scripts/shoot.sh)
+cd apps/desktop && npm install && npm run build
+cd ../.. && ./scripts/run.sh
+# albo bezpośrednio z Electrona: cd apps/desktop && npm run start:fast
+# inne skrypty: ./scripts/dev.sh (HMR), ./scripts/check.sh (testy), ./scripts/install-desktop.sh (dwuklik/autostart), ./scripts/shoot.sh (zrzuty)
 ```
 
 Wymagania: Linux X11 (Cinnamon), **klucz OpenCode Go** (domyślny mózg postaci; Ollama opcjonalnie jako fallback/lokalny provider), GPU NVIDIA ~16 GB VRAM dla lokalnego TTS (VoxCPM2 ~7 GB). Pełna instrukcja, testy i rozwiązywanie problemów: [`.docs/SETUP.md`](.docs/SETUP.md).
@@ -231,7 +285,7 @@ Cała dokumentacja żyje w [`.docs/`](.docs/README.md):
 | [`.docs/SETUP.md`](.docs/SETUP.md) | Co przygotować, jak uruchomić, testować i rozwiązywać problemy |
 | [`.docs/FAQ.md`](.docs/FAQ.md) | FAQ użytkownika: uruchomienie, klucze, głos, PTT, pamięć/backupy, autonomia, diagnostyka, prywatność |
 | [`CHANGELOG.md`](CHANGELOG.md) | Historia zmian (wersja 0.1.0, kamienie M0–M3, Dodane/Zmienione/Naprawione/Bezpieczeństwo) |
-| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (60 plików, osadzone obrazy) |
+| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (61 plików, osadzone obrazy) |
 | [`tools/evals/`](tools/evals/README.md) | Harness ewaluacji persony, scenariusze, metryki, wyniki i rekomendacje |
 
 ## Stack
