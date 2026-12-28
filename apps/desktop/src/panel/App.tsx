@@ -128,7 +128,7 @@ interface ModelListState {
   detail?: string;
 }
 
-const OPENCODE_MODEL_FALLBACKS = ['deepseek-v4.1-flash', 'glm-5.3-flash', 'kimi-k3.2-flash', 'claude-haiku-5-5'];
+const OPENCODE_MODEL_FALLBACKS = ['deepseek-v4.1-flash', 'deepseek-v4.1-flash-fast', 'glm-5.3-flash', 'kimi-k3.2-flash', 'claude-haiku-5-5'];
 const HOTKEYS = ['F8', 'F9', 'F10', 'F11', 'RightCtrl', 'Space'];
 const ALL_TRIGGERS: { id: string; label: string }[] = [
   { id: 'startup', label: 'Powitanie na starcie' },

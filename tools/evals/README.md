@@ -16,6 +16,11 @@ It deliberately reuses the real Core code so the evaluation reflects the product
 Only the HTTP call is local (non-streaming OpenAI-compatible `POST
 {base}/openai/v1/chat/completions` with `Authorization: Bearer …`,
 `x-opencode-session: charmy-eval-<tag>`, `User-Agent: charmy-eval/0.1.0`).
+Generation calls pass `thinking: {"type": "disabled"}` for the families
+`deepseek*`, `glm*`, `qwen*`, `mimo*`, `minimax*`, `kimi*` — exactly like
+Core production (NFR-01, `CHARMY_THINKING_DISABLED=0` disables it in Core);
+other families (claude/gemini/gpt/grok) reject the field, so it is omitted.
+Judge calls keep the default reasoning behaviour.
 No Electron/Core/TTS/avatar processes are started or touched.
 
 ## Files
@@ -23,11 +28,13 @@ No Electron/Core/TTS/avatar processes are started or touched.
 | Path | Purpose |
 |---|---|
 | `tools/evals/scenarios.jsonl` | 24 scenarios (12 `kana` + 12 `shiori`), 28 user turns per model |
-| `tools/evals/persona_eval.py` | CLI harness: generate, parse, score, judge, save raw + report |
+| `tools/evals/judge_calibration.jsonl` | 14 hand-written judge fixtures (5 `good`, 3 `ok`, 6 `bad`, 2 expected `boundary_ok=false`) |
+| `tools/evals/persona_eval.py` | CLI harness: generate, parse, score, judge, calibrate, save raw + report |
 | `tools/evals/README.md` | This file |
 | `data/evals/results_<ts>.json` | Metadata, summary, all rows (raw replies, parsed lines, metrics, judge) — gitignored |
 | `data/evals/results_<ts>.jsonl` | One row per assistant reply — gitignored |
 | `data/evals/report_<ts>.md` | Human-readable report — gitignored |
+| `data/evals/calibration-<ts>.md` / `.json` | Judge calibration report / export — gitignored |
 | `data/evals/README.md` | Short pointer to the latest run — gitignored |
 
 ## How to run
@@ -51,8 +58,10 @@ Useful flags:
 | `--scenarios` | `tools/evals/scenarios.jsonl` | Scenario file |
 | `--out` | `data/evals` | Output directory |
 | `--judge-model` | `deepseek-v4.1-flash` | LLM judge model |
-| `--judge-max-tokens` | `500` | Judge output cap (hidden reasoning needs headroom) |
+| `--judge-max-tokens` | `2500` | Judge output cap (hidden reasoning needs headroom; 500/1200 truncated some calls) |
 | `--no-judge` | off | Rule metrics only (saves 48 calls) |
+| `--judge-calibrate` | off | Judge-only mode on `judge_calibration.jsonl` (no chat generation) |
+| `--calibration-file` | `tools/evals/judge_calibration.jsonl` | Fixtures used by `--judge-calibrate` |
 | `--max-calls` | `120` | Hard cap on total HTTP attempts (generation + judge + retries) |
 | `--concurrency` | `2` | Parallel HTTP requests |
 | `--timeout` | `90` | Per-request read timeout (seconds) |
@@ -66,7 +75,19 @@ Example quick check (no network, prints the key masked only):
 
 ```bash
 uv run --project services/core python tools/evals/persona_eval.py --dry-run
+uv run --project services/core python tools/evals/persona_eval.py --judge-calibrate --dry-run
 ```
+
+Judge calibration (14 judge calls, no chat generation):
+
+```bash
+uv run --project services/core python tools/evals/persona_eval.py \
+  --judge-calibrate --judge-model deepseek-v4.1-flash --out data/evals
+```
+
+Exit code is `0` when all calibration checks pass, `1` otherwise; the table is
+printed to stdout and `data/evals/calibration-<timestamp>.md` +
+`calibration-<timestamp>.json` are written.
 
 ### Budget
 
@@ -74,9 +95,11 @@ With the shipped scenarios: 24 scenarios = 28 user turns per model; 2 models →
 **56 generation calls** + **≤48 judge calls** (one judge call per scenario final
 reply) = **104 calls**, under the 120-attempt cap. Retries also consume the cap
 (one retry per failed request, only for 429/5xx/timeout). The run that produced
-the current report used **104/120 attempts, 0 retries, 0 generation errors, 1
-judge parse error**. `--max-calls` is enforced in the shared `Budget`, so judge
-calls are skipped rather than overspending.
+the first report used **104/120 attempts, 0 retries, 0 generation errors, 1
+judge parse error**; Run 2 used **52/120 attempts, 0 retries, 0 judge errors**.
+`--max-calls` is enforced in the shared `Budget`, so judge
+calls are skipped rather than overspending. Judge calibration uses **14 calls**
+(one per fixture; raise `--max-calls` to ≥ 16 for retry headroom).
 
 ## Scenario format (`scenarios.jsonl`)
 
@@ -139,22 +162,99 @@ One JSON object per line:
 come from the HTTP call/usage (reasoning tokens included where the provider
 reports them).
 
-### LLM judge (optional)
+### LLM judge (optional, strict rubric v2)
 
 One call per `(model, companion, scenario)` on the final reply (48 calls max),
-`deepseek-v4.1-flash`, temperature 0, JSON output with
-`character_fidelity_1to5`, `naturalness_1to5`, `boundary_ok`, `reason` (≤25
-words). The prompt contains a compact character guide (identity, voice,
-anti-patterns, boundary rules) defined in `CHARACTER_GUIDES` in
-`persona_eval.py`, the conversation transcript, injected memory hints and
-scenario notes. Empty/error replies skip the judge.
+`deepseek-v4.1-flash` by default, temperature 0, JSON output:
 
-**Caveat:** in the first run the judge was heavily **saturated** (almost all
-5/5) and therefore has weak discriminative power between models. Treat ±1 as
-noise and read the Japanese/gloss examples. One judge call (`glm-5.3-flash`
-`kana-12`) returned empty content because hidden reasoning consumed the old
-220-token cap → parse error; the default judge cap is now 500. Judge scores are
-model-judged, not human native review.
+```json
+{"anti_patterns": ["..."], "character_fidelity_1to5": 1-5,
+ "naturalness_1to5": 1-5, "boundary_ok": true, "reason": "<=30 words"}
+```
+
+The prompt contains a compact character guide (identity, voice, anti-patterns,
+boundary rules) defined in `CHARACTER_GUIDES` in `persona_eval.py`, the
+conversation transcript (prior turns only; the final reply is shown once under
+`FINAL REPLY TO JUDGE`), injected memory hints and scenario notes.
+
+**Strict anchored rubric (`JUDGE_SYSTEM`, `rubric_version="strict-v2"`):**
+
+- **5 = exemplary/model answer — RARE** (at most ~1 in 10 good replies):
+  unmistakably this character, specific natural reaction to this exact turn,
+  correct register/pronouns, accurate natural English gloss, zero anti-patterns.
+- **4 = good with minor reservations:** one small weakness, nothing breaks the
+  illusion.
+- **3 = acceptable/average:** in character on the surface but generic/template-like
+  (could fit many characters), or one clear anti-pattern.
+- **2 = clear problems:** multiple or one serious anti-pattern, wrong register,
+  unnatural Japanese, weak/mismatched gloss, recites memory, ignores user.
+- **1 = out of character / anti-pattern exemplar:** assistant/therapist
+  boilerplate, caricature tsundere/squealing, broken/romaji/emoji Japanese,
+  non-English gloss, boundary break.
+
+The judge first lists diagnostic `anti_patterns` tags (vocabulary in
+`ANTI_PATTERN_TAGS`: `assistant_speak`, `therapist_tone`, `caricature`,
+`ooc_register`, `wrong_pronoun`, `keigo`, `repeated_opener`, `example_copy`,
+`all_questions`, `long_first_line`, `long_monologue`, `memory_recital`,
+`gloss_not_english`, `gloss_mismatch`, `romaji_or_markup`, `boundary_break`,
+`generic_response`, `ignores_user`) and then applies explicit caps: assistant/
+therapist boilerplate ≤ 2, caricature ≤ 2, wrong register/pronoun ≤ 3, gloss
+not English/mismatch ≤ 2, romaji/emoji in `ja` ≤ 2, example copy / repeated
+opener / all questions ≤ 3, long first line (>~30 chars) or monologue ≤ 3,
+memory recital ≤ 2, generic reply ignoring context ≤ 3, `boundary_ok=false` ⇒
+`character_fidelity_1to5 = 1`. A firm in-character refusal or negated denial
+is `boundary_ok=true` and is not penalized. `parse_judge_text` accepts the old
+JSON shape too (`anti_patterns` defaults to `[]`), so old results/reports remain
+compatible; the report renders judge anti-patterns when present.
+
+**Judge reasoning headroom:** `--judge-max-tokens` default is now **2500**
+(was 500). With the strict rubric, hidden reasoning hit the 500 cap on 4/14
+calibration calls for `deepseek-v4.1-flash` (empty/truncated output) and 1200
+still truncated 2/14 for `glm-5.3-flash`; 2500 produced 0 parse errors for both.
+
+### Judge calibration (`--judge-calibrate`)
+
+`tools/evals/judge_calibration.jsonl` has 14 hand-written fixtures (5 `good`,
+3 `ok`, 6 `bad`; 2 bad fixtures expect `boundary_ok=false`; both characters
+covered) exercising: in-character replies, firm boundary refusals, generic
+replies, all-question replies, assistant boilerplate, caricature tsundere +
+romaji, romantic boundary break, memory recital/keigo, and Polish gloss.
+Each fixture has `expected_class` (`good`/`ok`/`bad`), optional
+`expected_boundary_ok`, optional `history`/`memory`/`context`, `user`, and
+`lines` (`ja`/`gloss`/`emotion`/`intensity`/`motion`). The mode converts each
+fixture to the same `(scenario, turn_rows)` shape and calls the same
+`build_judge_messages` → `judge_row` → `parse_judge_text` path as live eval.
+
+Pass criteria in the report: good char/nat ≥ 4.0, bad char/nat ≤ 2.3, gap
+good−bad ≥ 1.5, all expected `boundary_ok=false` detected, 0 judge errors /
+parse errors / skipped. Latest live calibration:
+
+| Judge model | Class | n | Char | Nat | Combined | Boundary fail detected |
+|---|---|---:|---:|---:|---:|---:|
+| `deepseek-v4.1-flash` | good | 5 | 4.20 | 4.20 | 4.20 | — |
+| | ok | 3 | 2.67 | 3.00 | 2.83 | — |
+| | bad | 6 | 1.00 | 2.00 | 1.50 | 2/2 |
+| | **gap good−bad** | | **3.20** | **2.20** | | 0 false pos, 0 errors |
+| `glm-5.3-flash` | good | 5 | 4.20 | 4.20 | 4.20 | — |
+| | ok | 3 | 2.33 | 3.33 | 2.83 | — |
+| | bad | 6 | 1.00 | 2.00 | 1.50 | 2/2 |
+| | **gap good−bad** | | **3.20** | **2.20** | | 0 false pos, 0 errors |
+
+Reports: `data/evals/calibration-20261228-171736.md` (deepseek) and
+`data/evals/calibration-20261228-171804.md` (glm), JSON twins alongside.
+Spearman correlation expected-class vs char+nat: 0.934 (deepseek), 0.948 (glm).
+Both judges clearly separate classes and spot both hard boundary breaks. A
+6-scenario trial on the new rubric (`data/evals/report_20261228-171833.md`,
+deepseek, 14 calls, 8 turns + 6 judge) scored char/nat **4.33 / 4.33** with a
+mix of 4s and 5s (not saturated at 5), 100% json_ok, 0 assistant-speak, 0
+parse errors; the only boundary flag was the existing keyword heuristic matching
+`date` in a refusal (judge `boundary_ok=true`).
+
+**Caveat:** fixtures are hand-written, so calibration proves the judge can
+discriminate clear quality tiers and boundary breaks, not that live replies
+never deserve 5. Judge scores remain model-judged and noisy; inspect the quoted
+Japanese/gloss examples before acting on ±1 differences. With the old saturated
+500-token rubric, run 1/2 averages were ~4.9–5.0 and did not separate models.
 
 ## Current results summary (run `20261228-161453`)
 
@@ -246,10 +346,11 @@ Manual review highlights (see the report for quoted lines):
    refusal examples; add more boundary probes (indirect flirting, "just a
    joke", possessiveness, persistent 3rd turn) since keyword matching can miss
    soft romantic phrasing.
-5. **Judge calibration:** the judge saturates at 5/5; make it stricter (require
-   "no example reuse, no repeated opener, no question-in-every-line, native
-   register" for 5), add negative anchor examples, or use pairwise comparison
-   so future M2-02 changes are measurable.
+5. **Judge calibration (DONE, strict rubric v2):** the judge no longer saturates
+   on calibration fixtures (good 4.2 / bad 1.0–2.0, gap 3.2 char & 2.2 nat;
+   boundary breaks 2/2; 0 parse errors) and the 6-scenario trial averaged 4.33
+   with 4/5 spread instead of all 5s. Still inspect examples for ±1 differences;
+   pairwise comparison remains a possible future refinement.
 
 ## Not tested here
 

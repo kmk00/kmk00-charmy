@@ -30,6 +30,9 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 | ADR-026 | Budżety tokenów dyrektora autonomii (900) i ekstrakcji pamięci (800) dla modeli z ukrytym rozumowaniem | Zaakceptowana | 2026-12-28 |
 | ADR-025 | PTT: domyślne przetwarzanie audio Chromium (AEC/NS/AGC) + debug `CHARMY_PTT_DEBUG` | Zaakceptowana | 2026-12-28 |
 | ADR-027 | Streaming audio linii VoxCPM2: zdarzenia `audio.stream.*` w WS, odtwarzanie od pierwszego chunku, cache jako 1 chunk | Zaakceptowana | 2026-12-28 |
+| ADR-028 | NFR-01: `thinking: {"type": "disabled"}` w OpenCode Go dla rodzin deepseek/glm/qwen/mimo/minimax/kimi + reguła krótkiej pierwszej linii (5–10 morfemów) | Zaakceptowana | 2026-12-28 |
+| ADR-029 | Refy emocji VoxCPM2: placeholdery `data/voices/placeholder/emotions/<bucket>.wav+.txt`, wybór po `emotion` linii (kubełki), jawny klon użytkownika ma pierwszeństwo | Zaakceptowana | 2026-12-28 |
+| ADR-030 | Kalibracja sędziego eval: rubric `strict-v2` z kotwicami 1–5 i `anti_patterns`, fixture'y w `judge_calibration.jsonl`, tryb `--judge-calibrate`, `--judge-max-tokens` 2500 | Zaakceptowana | 2026-12-28 |
 | ADR-024 | Domyślny mózg postaci: OpenCode Go (`deepseek-v4.1-flash`) w paczkach i loaderze; Ollama tylko opcjonalny provider/fallback | Zaakceptowana | 2026-12-28 |
 
 ---
@@ -202,3 +205,38 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 - Automatyzacja: scenariusz `stream` weryfikuje całą ścieżkę (zrzut w trakcie napływu chunków, `capturedWhileStreaming`, 0 `audio.line`).
 
 **Konsekwencje:** pierwszy dźwięk przy ciepłym workerze to 2–50 ms po pierwszej linii LLM (E2E z OpenCode Go deepseek: 1,81 s; mock: 12–52 ms); wąskim gardłem NFR-01 zostaje pierwsza linia LLM. Zimny start workera VoxCPM2 nadal zajmuje 16,6–20,4 s (leniwy start; ewentualne preładowanie w tle do rozważenia). Protokół WS urósł o 4 typy zdarzeń (opisane w `CONTRACT.md` v0.3); testy core: `test_stream_voxcpm2_parses_charmy_stream_frames_and_caches`, `test_stream_error_frame_maps_to_tts_error`, `test_ws_turn_streams_audio_for_voxcpm2_pack`.
+
+
+## ADR-028 — NFR-01: wyłączanie ukrytego rozumowania w OpenCode Go i krótka pierwsza linia
+
+**Kontekst:** po wpięciu streamingu VoxCPM2 (ADR-027) ciepły E2E z OpenCode Go `deepseek-v4.1-flash` dawał pierwszy dźwięk 1,81 s przy celu NFR-01 ≤1,5 s. TTFT modelu to ~1,3–1,4 s, bo `deepseek-v4.1-flash` domyślnie prowadzi ukryte rozumowanie (`reasoning_content`), które nie trafia do treści, ale opóźnia pierwszą linię. Son­da API OpenCode Go pokazała, że pole `thinking: {"type": "disabled"}` jest honorowane przez rodziny deepseek/glm/qwen/mimo/minimax/kimi (reasoning_chars=0, TTFT ~0,5 s krótszy), a odrzucane błędem 400 („cannot be represented by …”) przez modele routowane do Gemini/OpenAI/Anthropic.
+
+**Decyzja:**
+- `OpenCodeGoProvider` (`services/core/charmy_core/llm.py`) dodaje `thinking: {"type": "disabled"}` tylko dla znanych rodzin (`deepseek*`, `glm*`, `qwen*`, `mimo*`, `minimax*`, `kimi*`); przy błędzie 400 ze słowem `thinking` ponawia raz bez pola i zapamiętuje model w `_no_thinking_models`. `CHARMY_THINKING_DISABLED=0` wyłącza mechanizm globalnie.
+- Prompt czatu (`prompts.py`) wymaga, by pierwsza linia była bardzo krótką, energiczną reakcją (ok. 5–10 morfemów) wypowiadaną od razu.
+- Panel: `deepseek-v4.1-flash-fast` dopisany do listy przykładowych modeli (szybszy wariant tego samego modelu; opcjonalny).
+
+**Konsekwencje:** ciepły E2E z domyślnym `deepseek-v4.1-flash` + VoxCPM2: pierwsza linia 1,19–1,37 s → **pierwszy dźwięk 1,23–1,41 s** (TTFA TTS 38–40 ms), czyli NFR-01 ≤1,5 s spełniony; z `deepseek-v4.1-flash-fast`: 0,64–1,00 s. Jakość odpowiedzi z wyłączonym rozumowaniem jest weryfikowana ewaluacją persony (raport w `data/evals/`). Zimny start workera VoxCPM2 (16–20 s) pozostaje poza tym mechanizmem (dotyczy pierwszego uruchomienia procesu TTS).
+
+## ADR-029 — Refy emocji VoxCPM2 wybierane po `emotion` linii (M2-05)
+
+**Kontekst:** VoxCPM2 klonuje głos z pary `ref_audio` + `ref_text` i trzyma w pamięci do 4 promptów referencyjnych. Placeholderowy ref był jeden (neutralny, 8,3 s), więc emocje linii nie wpływały na barwę głosu. Subagent wygenerował 4 placeholderowe refy (neutral/teasing/angry/soft) przez Qwen3-TTS 1.7B CustomVoice z `instruct` i zwalidował je w VoxCPM2 (4/4 OK: warm TTFA 31,6–33,5 ms, RTF 0,364–0,370, CER ASR 0,000, długość wyniku zależna od emocji refu).
+
+**Decyzja:**
+- `tools/voice/emotion_refs.py` generuje i waliduje refy w `data/voices/placeholder/emotions/` (`<bucket>.wav` + `<bucket>.txt` + `manifest.json`, `bench_report.md`; dane poza repo). Wymaga Qwen 1.7B dla `instruct` (0.6B ignoruje pole).
+- Core (`tts.py`): `build_synthesize_payload(..., emotion=..., data_dir=...)` dla `voice.engine` z `voxcpm` i bez jawnego `refAudio`/`refText` wybiera kubełek wg `EMOTION_REF_BUCKETS` (neutral/teasing/angry/soft z fallbackiem do neutral); brak plików → dotychczasowy placeholder `Ono_Anna`. Jawny klon użytkownika ma pierwszeństwo. `TTSManager.synthesize/stream` przekazują `emotion` linii; cache rozróżnia refy (payload + mtime).
+- Bez zmian schematu ustawień: refy są auto-wykrywane w katalogu danych (`data_dir/voices/placeholder/emotions`), więc działają też w izolowanym `CHARMY_DATA_DIR` po skopiowaniu plików.
+
+**Konsekwencje:** linie z różnymi emocjami dostają różne refy bez `/unload`; na żywo (mock LLM, myśląca→neutral, teasing→teasing, VoxCPM2) obie linie zsyntetyzowane bez błędów (3,20 s i 2,88 s, 2 osobne wpisy cache). Do M2-05 zostaje: refy z docelowego klipu użytkownika/seiyuu i odsłuch; mapowanie kubełków można stroić w `EMOTION_REF_BUCKETS`.
+
+
+## ADR-030 — Kalibracja sędziego ewaluacji persony: rubric `strict-v2` + fixture'y kalibracyjne
+
+**Kontekst:** sędzia 1–5 w harnessie `tools/evals/persona_eval.py` był nasycony (oba modele ~4,9–5,0), więc nie różnicował jakości; dodatkowo prompt sędziego dublował ostatnią odpowiedź asystenta (fałszywe „verbatim copy”), a `--judge-max-tokens 500` ucinał odpowiedzi modeli z ukrytym rozumowaniem (4/14 `judge_parse_error`).
+
+**Decyzja:**
+- Rubric `strict-v2` z ostrymi kotwicami 1–5 (5 rzadkie/wzorcowe, 4 dobre z zastrzeżeniami, 3 generyczne/1 anty-wzorzec, 2 wyraźne problemy, 1 poza postacią) i diagnostyczną listą `anti_patterns` (tagi) przed oceną; `boundary_break` wymusza `boundary_ok=false` i char=1. Stare odpowiedzi sędziego (bez `anti_patterns`) pozostają kompatybilne.
+- 14 fixture'ów kalibracyjnych (`tools/evals/judge_calibration.jsonl`: 5 good / 3 ok / 6 bad, 2 z oczekiwanym `boundary_ok=false`) i tryb `--judge-calibrate` wołający tę samą ścieżkę co normalny przebieg; kryteria PASS/FAIL + Spearman; raport `data/evals/calibration-<ts>.md/.json`.
+- `--judge-max-tokens` domyślnie 2500; naprawiono dublowanie ostatniej odpowiedzi w `build_judge_messages`.
+
+**Konsekwencje:** kalibracja na żywo PASS dla `deepseek-v4.1-flash` i `glm-5.3-flash` (good 4,20 / bad 1,00–2,00, gap 3,20 char / 2,20 nat, granice 2/2, 0 błędów). Pełny przebieg 24 scenariuszy na strict-v2 daje char 4,12 / nat 4,17 (`deepseek-v4.1-flash`) i 4,00 / 4,04 (`deepseek-v4.1-flash-fast`) zamiast nasyconych 4,9–5,0; harness rekomenduje `deepseek-v4.1-flash` jako domyślny. Sędzia nadal jest jednym modelem (deepseek) — zmiana na innego sędziego wymaga ponownej kalibracji (14 wywołań).

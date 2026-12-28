@@ -3,8 +3,8 @@
 | Pole | Wartość |
 |---|---|
 | Status projektu | **M1 — pionowy wycinek działa**: M1.1 ✅ · M1.2 🟡 · M1.3 🟡 (M0 ✅) |
-| Ostatnia aktualizacja | 2026-12-28 (Sesja 4) |
-| Następny krok | Skrócić pierwszą linię LLM (NFR-01: ciepły E2E 1,81 s, cel ≤1,5 s) i rozważyć preładowanie workera VoxCPM2 (zimny start 16,6–20,4 s), testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika i odsłuch bake-offu (Qwen3-TTS vs VoxCPM2), kalibracja sędziego eval |
+| Ostatnia aktualizacja | 2026-12-28 (Sesja 5) |
+| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2 i refy emocji), M2: character bible/examples (M2-01/02), stany postaci w tonie (M2-04), bank aizuchi (M2-06), pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika), 50 scenariuszy eval |
 | Dokumenty powiązane | [`PROJECT.md`](PROJECT.md) · [`CHECKLIST.md`](CHECKLIST.md) · [`PROGRESS.md`](PROGRESS.md) · [`screenshots/`](screenshots/README.md) |
 
 ## Jak czytamy i aktualizujemy ten plan
@@ -24,9 +24,17 @@
 | **M1.1** | Rozmowa tekstem | ✅ | Panel z 2 postaciami, przełączanie bez restartu; tekst → LLM (Ollama) → dymek EN → japoński głos → lipsync/emocje na Live2D |
 | **M1.2** | Głos i pamięć | 🟡 | PTT/ASR działa (ścieżka `ptt.audio` zweryfikowana WAV-em JA, 1,9 s); pamięć i panel działają; brak testu z fizycznym mikrofonem i hotkeyem hold |
 | **M1.3** | VRM, przełączanie LLM, reakcje, autonomia | 🟡 | VRM 3D + przełączanie działają; OpenCode Go ↔ Ollama w UI + lista modeli live z `/v1/models` (test czatu z kluczem do wykonania); reakcje na poke/pat/drag i autonomia zweryfikowane automatyzacją na żywo (zrzuty w galerii) |
-| **M1** | Cienki plaster wszystkiego | 🟡 | Automatyczny E2E tekst→głos→dymek→pamięć→VRM przechodzi; streaming VoxCPM2 wpięty (ciepły E2E 1,81 s); zostają testy ręczne (mikrofon, tray/DND, autonomia `active_app`/`idle`) i skrócenie pierwszej linii LLM do ≤1,5 s |
-| **M2** | Naturalność | ⬜ | Ewaluacja 50 scenariuszy, character bible Kany, refy emocji + aizuchi, pamięć v2, autonomia v2, docelowy awatar |
+| **M1** | Cienki plaster wszystkiego | 🟡 | Automatyczny E2E tekst→głos→dymek→pamięć→VRM przechodzi; streaming VoxCPM2 wpięty; **NFR-01 spełniony** (ciepły E2E 1,23–1,41 s z `deepseek-v4.1-flash`, 0,68–1,00 s z `-fast`); autonomia `active_app`/`idle` potwierdzona na żywo; zostają tylko testy ręczne użytkownika (mikrofon, tray/DND) |
+| **M2** | Naturalność | 🟡 | Sędzia skalibrowany (strict-v2, PASS), pełna ewaluacja 2 modeli, refy emocji VoxCPM2 z wyborem po `emotion` (placeholdery); zostają: 50 scenariuszy, character bible/examples, aizuchi, pamięć v2, autonomia v2, docelowy awatar |
 | **M3** | Paczki i wygoda | ⬜ | Import/eksport paczek, edytor persony, inspektor mapowań, kreator głosu, AppImage/autostart, diagnostyka |
+
+### Stan po Sesji 5 (2026-12-28)
+
+- **NFR-01 spełniony (ADR-028):** OpenCode Go dostaje `thinking: {"type": "disabled"}` dla znanych rodzin (deepseek/glm/qwen/mimo/minimax/kimi; retry na 400 „thinking”, env `CHARMY_THINKING_DISABLED=0`) + reguła promptu „pierwsza linia 5–10 morfemów”. Ciepły E2E z VoxCPM2: `deepseek-v4.1-flash` pierwsza linia 1,19–1,37 s → **pierwszy dźwięk 1,23–1,41 s** (TTFA 38–40 ms; było 1,81 s); `deepseek-v4.1-flash-fast` 0,64–0,96 s → 0,68–1,00 s. Testy: `116 passed, 1 skipped`.
+- **Kalibracja sędziego (M2-03, ADR-030):** rubric `strict-v2` + `anti_patterns`, 14 fixture'ów, `--judge-calibrate`, `--judge-max-tokens` 2500, naprawiony bug dublowania ostatniej odpowiedzi; kalibracja PASS dla deepseek i glm (good 4,20 / bad 1,00–2,00; gap 3,20 char / 2,20 nat; granice 2/2). Pełny eval 24 scenariuszy: `deepseek-v4.1-flash` char 4,12 / nat 4,17; `-fast` 4,00 / 4,04; 100% JSON, 0 błędów, 0 assistant-speak — oceny nie są już nasycone.
+- **Refy emocji VoxCPM2 (M2-05, ADR-029):** `tools/voice/emotion_refs.py` (Qwen 1.7B `instruct` → 4 refy neutral/teasing/angry/soft; walidacja VoxCPM2: TTFA 31,6–33,5 ms, RTF 0,364–0,370, ASR CER 0,000); Core wybiera ref po `emotion` linii (`EMOTION_REF_BUCKETS`, auto-discovery w `data_dir/voices/placeholder/emotions`); testy + przebieg na żywo (mock→VoxCPM2, 2 różne refy, 0 błędów). Zostaje odsłuch i refy z docelowego klipu użytkownika.
+- **Zrzuty ekranu:** `M2-02` (kalibracja), `M2-03` (raport strict-v2), `M2-04` (refy emocji) — subagent `docs-screenshots`.
+- **Nadal otwarte:** testy ręczne użytkownika (fizyczny mikrofon, tray/DND), klip referencyjny głosu i odsłuch, M2-01/02 (character bible, 20+ przykładów), M2-04 stany, M2-06 aizuchi, M2-07/08 pamięć/autonomia v2, M2-10 docelowy awatar (wymaga użytkownika), 50 scenariuszy eval.
 
 ### Stan po Sesji 4 (2026-12-28)
 

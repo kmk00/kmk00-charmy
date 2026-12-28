@@ -1,6 +1,6 @@
 # Kontrakt integracyjny (Core ↔ Desktop ↔ TTS worker ↔ Paczki)
 
-Wersja 0.3 · 2026-12-28 · źródło prawdy dla równoległej implementacji modułów. Zmiany 0.2: `llm.models`/`llm.models.result`, drugi worker TTS (VoxCPM2) + cache dyskowy, `pat` wyprzedzający reakcję na `poke`. Zmiany 0.3: strumieniowe audio linii dla VoxCPM2 (`audio.stream.start` / `audio.stream.chunk` / `audio.stream.end` / `audio.stream.error`) zamiast `audio.line`; `CHARMY_TTS_STREAM=0` wyłącza streaming. Jeśli kod musi odejść od kontraktu — zmieniamy ten plik i informujemy w `PROGRESS.md`.
+Wersja 0.4 · 2026-12-28 · źródło prawdy dla równoległej implementacji modułów. Zmiany 0.2: `llm.models`/`llm.models.result`, drugi worker TTS (VoxCPM2) + cache dyskowy, `pat` wyprzedzający reakcję na `poke`. Zmiany 0.3: strumieniowe audio linii dla VoxCPM2 (`audio.stream.start` / `audio.stream.chunk` / `audio.stream.end` / `audio.stream.error`) zamiast `audio.line`; `CHARMY_TTS_STREAM=0` wyłącza streaming. Zmiany 0.4: NFR-01 — wyłączanie ukrytego rozumowania w OpenCode Go + reguła krótkiej pierwszej linii; M2-05 — refy emocji VoxCPM2 wybierane po `emotion` linii. Jeśli kod musi odejść od kontraktu — zmieniamy ten plik i informujemy w `PROGRESS.md`.
 
 ## 1. Katalogi i własność
 
@@ -27,7 +27,7 @@ Wersja 0.3 · 2026-12-28 · źródło prawdy dla równoległej implementacji mod
 - `data/voices/<voice-profile>/` — klipy referencyjne (opcjonalne, poza repo).
 - `data/tts-cache/` — cache dyskowy wygenerowanych linii TTS (WAV, poza repo).
 
-Env Core: `CHARMY_DATA_DIR` (domyślnie `<repo>/data`), `CHARMY_REPO_ROOT` (domyślnie katalog 2 poziomy nad `services/core`), `CHARMY_TTS_DISABLE=1` (wyłącza workery TTS), `CHARMY_AUTONOMY_DISABLE=1` (wyłącza pętlę autonomii; do testów), `CHARMY_TTS_CACHE=0` (wyłącza cache dyskowy TTS), `CHARMY_TTS_STREAM=0` (wyłącza strumieniowanie audio VoxCPM2 — Core wraca do `audio.line` z pełnym WAV).
+Env Core: `CHARMY_DATA_DIR` (domyślnie `<repo>/data`), `CHARMY_REPO_ROOT` (domyślnie katalog 2 poziomy nad `services/core`), `CHARMY_TTS_DISABLE=1` (wyłącza workery TTS), `CHARMY_AUTONOMY_DISABLE=1` (wyłącza pętlę autonomii; do testów), `CHARMY_TTS_CACHE=0` (wyłącza cache dyskowy TTS), `CHARMY_TTS_STREAM=0` (wyłącza strumieniowanie audio VoxCPM2 — Core wraca do `audio.line` z pełnym WAV), `CHARMY_THINKING_DISABLED=0` (wyłącza `thinking: {"type": "disabled"}` w wywołaniach OpenCode Go).
 
 ## 3. WebSocket Core
 
@@ -142,7 +142,8 @@ Uwagi:
 - Błąd LLM: `error` + `state: idle` + `utterance.end` (jeśli turn był rozpoczęty).
 - Brak TTS: każda linia dostaje `audio.none` z `reason` (np. `"tts_unavailable"`, `"tts_error"`), turn kończy się normalnie.
 - Odpowiedź LLM zawsze przechodzi przez parser linii (`ja`, `gloss`, `emotion`, `intensity`, `motion`); fallback tekstowy gdy model nie zwróci JSON.
-- Prompt zawiera: zasady formatu i języków (odpowiedź po japońsku, gloss w języku `bubble.language`), personę, przykłady, stan, wybrane wspomnienia, historię (ostatnie ≤ 12 tur), kontekst czasu.
+- Prompt zawiera: zasady formatu i języków (odpowiedź po japońsku, gloss w języku `bubble.language`), personę (≤ 20 000 znaków), przykłady (≤ 20), stan, wybrane wspomnienia, historię (ostatnie ≤ 12 tur), kontekst czasu. Reguła NFR-01: pierwsza linia ma być bardzo krótką, energiczną reakcją (ok. 5–10 morfemów) wypowiadaną od razu, zanim przyjdą kolejne linie.
+- OpenCode Go (NFR-01): dla rodzin modeli `deepseek*`, `glm*`, `qwen*`, `mimo*`, `minimax*`, `kimi*` Core wysyła w body `thinking: {"type": "disabled"}` (wyłącza ukryte rozumowanie → szybszy pierwszy token); inne rodziny (claude/gemini/gpt/grok) go nie dostają, bo gateway zwraca 400. Jeśli gateway odrzuci pole błędem 400 ze słowem `thinking`, provider ponawia żądanie bez pola i zapamiętuje model. `CHARMY_THINKING_DISABLED=0` wyłącza mechanizm.
 - Pamięć: SQLite per companion; ekstrakcja faktów po turze przez LLM (przy błędzie po prostu pomiń); embeddingi opcjonalne (gdy `fastembed` niedostępny — działa FTS5).
 - Autonomia: pętla co ~20 s (env `CHARMY_AUTONOMY_TICK_S`), domyślna cisza; triggery z cooldownami; budżety z ustawień; NIE odzywa się w trakcie tury użytkownika; log do `data/logs/autonomy.jsonl`.
 
@@ -243,6 +244,13 @@ Wybór silnika: pole `voice.engine` w ustawieniach postaci (`qwen3-tts` — domy
 - **Streaming (VoxCPM2):** `TTSManager.stream(text, voice)` woła `POST /synthesize_stream` workera VoxCPM2, parsuje `CHARMY_STREAM_V1` (nagłówek + ramki) i zwraca zdarzenia `("start", meta)` → `("chunk", pcm16)`×N → `("end", meta)`; po zakończeniu składa PCM w WAV i zapisuje do tego samego cache. Trafienie cache jest zwracane jako `start` + jeden `chunk` (cały PCM) + `end` z `cached: true`, więc klient ma jedną ścieżkę odtwarzania. `CHARMY_TTS_STREAM=0` wyłącza streaming (Core używa wtedy `synthesize()` + `audio.line`).
 - `CHARMY_TTS_CACHE=0` wyłącza cache; cache można bezpiecznie wyczyścić (`rm -rf data/tts-cache`).
 - Wyniki syntez nadal zapisują się do `data/voices/` (próbki) i `data/tts-cache/` — oba poza repo.
+
+### 5.4. Refy emocji VoxCPM2 (M2-05)
+
+- Po wygenerowaniu placeholderowych refów przez `tools/voice/emotion_refs.py` w `data/voices/placeholder/emotions/` leżą pary `<bucket>.wav` + `<bucket>.txt` (`neutral`, `teasing`, `angry`, `soft`; transkrypt w `.txt`).
+- Dla `voice.engine` zawierającego `voxcpm` i bez jawnego klipu użytkownika (`refAudio`/`refText`) Core wybiera ref po `emotion` linii (`build_synthesize_payload(..., emotion=..., data_dir=...)`): `neutral` → `neutral`; `happy`/`teasing`/`surprised` → `teasing` (z fallbackiem do `neutral`); `annoyed`/`angry`/`pout` → `angry`; `soft`/`sad`/`shy` → `soft`; `thinking` → `neutral`. Kubełki i kolejność fallbacków: `EMOTION_REF_BUCKETS` w `services/core/charmy_core/tts.py`.
+- Wybrany ref trafia do body workera jako `mode: "clone"`, `ref_audio`, `ref_text`; brak plików = dotychczasowy placeholder (`custom` + `speaker`). Jawny `refAudio` + `refText` (klon z głosu użytkownika) ma zawsze pierwszeństwo.
+- Cache dyskowy rozróżnia refy (payload + mtime `ref_audio`), a worker VoxCPM2 trzyma do 4 promptów referencyjnych w pamięci — zmiana emocji nie wymaga `/unload`.
 
 ## 6. Desktop (Electron)
 

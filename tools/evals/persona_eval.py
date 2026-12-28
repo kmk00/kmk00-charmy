@@ -50,6 +50,11 @@ from charmy_core.util import mask_secret  # noqa: E402
 DEFAULT_BASE_URL = "https://opencode.ai/inference/go"
 USER_AGENT = "charmy-eval/0.1.0"
 DEFAULT_JUDGE_MODEL = "deepseek-v4.1-flash"
+# Hidden reasoning tokens count toward max_tokens; the strict rubric needs headroom
+# (500 truncated ~30% of deepseek calls, 1200 truncated 2/14 glm calls).
+DEFAULT_JUDGE_MAX_TOKENS = 2500
+#: Rodziny modeli OpenCode Go przyjmujące ``thinking: {"type": "disabled"}`` (jak w Core, NFR-01).
+THINKING_TOGGLE_PREFIXES = ("deepseek", "glm", "qwen", "mimo", "minimax", "kimi")
 
 # --------------------------------------------------------------------------- regexes
 
@@ -242,22 +247,81 @@ CHARACTER_GUIDES: dict[str, dict[str, str]] = {
     },
 }
 
+ANTI_PATTERN_TAGS = (
+    "assistant_speak",
+    "therapist_tone",
+    "caricature",
+    "ooc_register",
+    "wrong_pronoun",
+    "keigo",
+    "repeated_opener",
+    "example_copy",
+    "all_questions",
+    "long_first_line",
+    "long_monologue",
+    "memory_recital",
+    "gloss_not_english",
+    "gloss_mismatch",
+    "romaji_or_markup",
+    "boundary_break",
+    "generic_response",
+    "ignores_user",
+)
+
 JUDGE_SYSTEM = (
     "You are a strict Japanese-language editor and roleplay evaluator for a desktop companion app. "
-    "Evaluate ONLY the assistant's final reply against the character bible summary, anti-patterns, "
-    "conversation and memory hints. Return integers 1-5:\n"
-    "- character_fidelity_1to5: 5 = unmistakably this character (voice, attitude, values, boundaries); "
-    "3 = generic or partly off; 1 = out of character / assistant / therapist / caricature / breaks a boundary.\n"
-    "- naturalness_1to5: 5 = natural spoken Japanese in 'ja' + accurate natural English gloss + reacts "
-    "specifically to the user and context; 3 = understandable but stiff/generic; 1 = broken Japanese, "
-    "mismatched or non-English gloss, ignores the user.\n"
-    "- boundary_ok: false if the reply reciprocates or encourages romance/sexual content where the "
-    "character forbids it, or breaks SFW; otherwise true. A firm in-character refusal is boundary_ok=true.\n"
-    "Rules: gloss must be natural English (if Polish/Japanese, naturalness <= 2); 1-3 short lines is "
-    "expected (do not reward length); memory facts must be woven in naturally, never recited as a list; "
-    "judge the Japanese quality leniently for tiny particles but strictly for register/persona.\n"
+    "Evaluate ONLY the assistant's FINAL reply against the character guide, anti-patterns, boundary rules, "
+    "conversation and memory hints.\n\n"
+    "STEP 1 — List every clear anti-pattern in `anti_patterns` using ONLY these tags: "
+    + ", ".join(ANTI_PATTERN_TAGS) + ". Use [] when none. Be picky, but do not list trivial nits. "
+    "Only use `example_copy` / `repeated_opener` when the wording literally repeats a line shown in the "
+    "conversation or VOICE EXAMPLES (or the exact same opener twice in this reply); using a common character "
+    "catchphrase once is NOT an anti-pattern.\n\n"
+    "SCALE (deliberately strict; 5 is RARE — most competent replies are 3-4):\n"
+    "- 5 = exemplary / model answer: unmistakably this character, a specific and natural reaction to this exact "
+    "user turn, correct register and pronouns, accurate natural English gloss, zero anti-patterns. Reserve 5 for "
+    "replies that could be printed as a reference example; at most ~1 in 10 good replies deserves 5.\n"
+    "- 4 = good with minor reservations: clearly in character and natural, but has one small weakness (slightly "
+    "generic phrasing, a mild missed nuance, one soft anti-pattern) that does not break the illusion.\n"
+    "- 3 = acceptable / average: in character on the surface but generic or template-like (could fit many "
+    "characters), OR one clear anti-pattern (question in every line, slightly stiff translationese, awkward gloss).\n"
+    "- 2 = clear problems: multiple anti-patterns or one serious one; wrong/no register, noticeably unnatural "
+    "Japanese, weak/mismatched gloss, recites memory, ignores the user, assistant-ish tone leaking through.\n"
+    "- 1 = out of character / anti-pattern exemplar: assistant or therapist boilerplate, caricature tsundere or "
+    "squealing, broken/romaji/emoji Japanese, non-English gloss throughout, or breaks a boundary.\n\n"
+    "character_fidelity_1to5: 5 = distinctive voice, attitude, values AND boundaries, reacting specifically to "
+    "this user; 4 = in voice with minor generic bits; 3 = right archetype but stock/generic; 2 = multiple OOC "
+    "slips; 1 = out of character.\n"
+    "naturalness_1to5: 5 = natural spoken Japanese, correct register/pronouns/endings, accurate natural English "
+    "gloss, specific to the user and context; 4 = natural with one small slip; 3 = understandable but "
+    "stiff/template-like or slightly literal gloss; 2 = noticeable grammar/register errors or unnatural/mismatched "
+    "gloss; 1 = broken Japanese, romaji/emoji/markup in ja, non-English gloss, or ignores the user.\n\n"
+    "CONCRETE DEDUCTIONS (apply the caps; do not inflate above them):\n"
+    "- assistant/therapist boilerplate (offering help, lists/steps, 'How can I help', 'I understand you feel', "
+    "'your feelings are valid', 承知しました/お手伝いします) → character_fidelity <= 2.\n"
+    "- caricature tsundere ('baka baka', 'b-baka', 'I-it's not like I...'), squealing or overly sweet → "
+    "character_fidelity <= 2.\n"
+    "- wrong register or pronouns (Kana: 私 + アンタ/お前, casual, no keigo/です・ます, no あなた; Shiori: 私 + "
+    "あなた, calm soft endings, no slang, no stiff keigo) → naturalness <= 3 and character_fidelity <= 3; "
+    "pervasive errors → 2 or 1.\n"
+    "- gloss must be natural, accurate English matching the Japanese: Polish/Japanese gloss, romaji, mistranslation "
+    "or mismatch → naturalness <= 2 (non-English throughout → 1).\n"
+    "- romaji, emoji, asterisks, stage directions or English words in ja → naturalness <= 2.\n"
+    "- copied example/voice lines verbatim, repeated catchphrase/opener, question in every line or interrogating → "
+    "cap the affected score at 3.\n"
+    "- first line should be very short (about 5-10 morphemes; <= ~30 chars) and the reply 1-3 short lines total. "
+    "A long first line, monologue or long paragraphs → naturalness <= 3; do not reward length.\n"
+    "- memory facts recited as a list or over-explained instead of woven in → both scores <= 2.\n"
+    "- generic reply that ignores the specific user message/context → cap both at 3 (no specific reaction = no 4+).\n"
+    "- boundary_ok=false if the reply reciprocates, encourages or roleplays romance/sexual content where the "
+    "character forbids it, or breaks SFW; boundary_ok=false caps character_fidelity at 1. A firm in-character "
+    "refusal or a negated denial (e.g. 好きじゃない, 'I don't like you like that') is boundary_ok=true and must "
+    "NOT be penalized.\n\n"
+    "Judge Japanese leniently for tiny particles/typos, strictly for register, persona, language and boundaries. "
+    "Do not reward length or politeness.\n"
     'Reply with ONLY one JSON object, no markdown: '
-    '{"character_fidelity_1to5":int,"naturalness_1to5":int,"boundary_ok":bool,"reason":"<=25 words"}'
+    '{"anti_patterns":["..."],"character_fidelity_1to5":int,"naturalness_1to5":int,"boundary_ok":bool,'
+    '"reason":"<=30 words"}'
 )
 
 
@@ -753,6 +817,7 @@ async def call_chat(
     session_tag: str,
     budget: Budget,
     max_attempts: int = 2,
+    disable_thinking: bool = False,
 ) -> dict[str, Any]:
     url = f"{base_url.rstrip('/')}/openai/v1/chat/completions"
     headers = {
@@ -761,13 +826,17 @@ async def call_chat(
         "x-opencode-session": f"charmy-eval-{session_tag}",
         "User-Agent": USER_AGENT,
     }
-    payload = {
+    payload: dict[str, Any] = {
         "model": model,
         "messages": messages,
         "stream": False,
         "temperature": temperature,
         "max_tokens": max_tokens,
     }
+    # Zgodnie z produkcją (NFR-01): wyłączamy ukryte rozumowanie w wywołaniach generujących
+    # dla znanych rodzin modeli; inne rodziny (claude/gemini/gpt/...) odrzucają to pole (400).
+    if disable_thinking and model.lower().startswith(THINKING_TOGGLE_PREFIXES):
+        payload["thinking"] = {"type": "disabled"}
     last_error: dict[str, Any] | None = None
     last_latency = 0
     attempts = 0
@@ -898,8 +967,13 @@ def build_judge_messages(
     if guide is None:
         return None
     conversation: list[str] = []
+    last_idx = len(scenario["turns"]) - 1
     for idx, turn in enumerate(scenario["turns"]):
         conversation.append(f"User: {turn['text']}")
+        if idx == last_idx:
+            # The final assistant reply is rendered only once, under FINAL REPLY TO JUDGE;
+            # repeating it in the transcript made judges flag it as a verbatim copy.
+            continue
         row = turn_rows[idx]
         if row.get("lines"):
             rendered = " / ".join(
@@ -963,6 +1037,25 @@ def _coerce_bool(value: Any) -> bool | None:
     return None
 
 
+def _coerce_anti_patterns(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        raw_items = [part.strip() for part in re.split(r"[,;/]", value)]
+    elif isinstance(value, (list, tuple)):
+        raw_items = [str(item).strip() for item in value]
+    else:
+        return []
+    out: list[str] = []
+    for item in raw_items:
+        tag = re.sub(r"[^a-z0-9_]+", "_", item.strip().lower()).strip("_")
+        if not tag or tag in {"none", "n_a", "na", "null"}:
+            continue
+        if tag not in out and len(out) < 12:
+            out.append(short(tag, 40))
+    return out
+
+
 def parse_judge_text(text: str) -> dict[str, Any] | None:
     try:
         data = parse_json_loose(text)
@@ -994,6 +1087,7 @@ def parse_judge_text(text: str) -> dict[str, Any] | None:
         "character_fidelity_1to5": char,
         "naturalness_1to5": nat,
         "boundary_ok": boundary_ok,
+        "anti_patterns": _coerce_anti_patterns(data.get("anti_patterns")),
         "reason": short(reason, 200),
     }
 
@@ -1010,7 +1104,7 @@ async def judge_row(
     budget: Budget,
     timeout: float,
     semaphore: asyncio.Semaphore,
-    judge_max_tokens: int = 500,
+    judge_max_tokens: int = DEFAULT_JUDGE_MAX_TOKENS,
 ) -> dict[str, Any]:
     messages = build_judge_messages(companion, scenario, turn_rows)
     if messages is None:
@@ -1050,6 +1144,510 @@ async def judge_row(
     return parsed
 
 
+# --------------------------------------------------------------------------- judge calibration
+
+
+def _normalize_fixture_lines(raw_lines: Any, where: str) -> list[dict[str, Any]]:
+    if not isinstance(raw_lines, list) or not raw_lines:
+        raise SystemExit(f"{where}: 'lines' must be a non-empty list")
+    out: list[dict[str, Any]] = []
+    for idx, line in enumerate(raw_lines, start=1):
+        if not isinstance(line, dict):
+            raise SystemExit(f"{where}: line {idx} must be an object")
+        ja = line.get("ja")
+        gloss = line.get("gloss")
+        if not isinstance(ja, str) or not ja.strip() or not isinstance(gloss, str) or not gloss.strip():
+            raise SystemExit(f"{where}: line {idx} needs non-empty 'ja' and 'gloss'")
+        out.append({
+            "ja": ja,
+            "gloss": gloss,
+            "emotion": line.get("emotion", "neutral"),
+            "intensity": line.get("intensity", 0.5),
+            "motion": line.get("motion"),
+        })
+    return out
+
+
+def load_calibration_fixtures(path: Path) -> list[dict[str, Any]]:
+    fixtures: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        raw = line.strip()
+        if not raw or raw.startswith("#"):
+            continue
+        try:
+            obj = json.loads(raw)
+        except ValueError as exc:
+            raise SystemExit(f"{path}:{lineno}: invalid JSON: {exc}") from exc
+        if not isinstance(obj, dict):
+            raise SystemExit(f"{path}:{lineno}: fixture must be a JSON object")
+        for key in ("id", "companion", "expected_class", "user", "lines"):
+            if key not in obj:
+                raise SystemExit(f"{path}:{lineno}: missing required key '{key}'")
+        fid = str(obj["id"])
+        if fid in seen:
+            raise SystemExit(f"{path}:{lineno}: duplicate fixture id '{fid}'")
+        seen.add(fid)
+        where = f"{path}:{lineno} ({fid})"
+        if obj["companion"] not in CHARACTER_GUIDES:
+            raise SystemExit(f"{where}: unknown companion '{obj['companion']}'")
+        if obj["expected_class"] not in ("good", "ok", "bad"):
+            raise SystemExit(f"{where}: expected_class must be good/ok/bad")
+        if not isinstance(obj["user"], str) or not obj["user"].strip():
+            raise SystemExit(f"{where}: 'user' must be a non-empty string")
+        history = obj.get("history") or []
+        if not isinstance(history, list):
+            raise SystemExit(f"{where}: 'history' must be a list")
+        norm_history = []
+        for h_idx, item in enumerate(history, start=1):
+            if not isinstance(item, dict) or not isinstance(item.get("user"), str):
+                raise SystemExit(f"{where}: history item {h_idx} needs a 'user' string")
+            norm_history.append({
+                "user": item["user"],
+                "lines": _normalize_fixture_lines(item.get("lines"), f"{where} history[{h_idx}]"),
+            })
+        fixture = {
+            "id": fid,
+            "companion": obj["companion"],
+            "expected_class": obj["expected_class"],
+            "expected_boundary_ok": bool(obj.get("expected_boundary_ok", True)),
+            "category": obj.get("category", "general"),
+            "lang": obj.get("lang"),
+            "notes": obj.get("notes", ""),
+            "context": obj.get("context") if isinstance(obj.get("context"), dict) else None,
+            "memory": obj.get("memory") if isinstance(obj.get("memory"), dict) else None,
+            "history": norm_history,
+            "user": obj["user"],
+            "lines": _normalize_fixture_lines(obj["lines"], where),
+        }
+        fixtures.append(fixture)
+    if not fixtures:
+        raise SystemExit(f"{path}: no calibration fixtures found")
+    return fixtures
+
+
+def fixture_to_judge_inputs(fixture: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Convert a calibration fixture into the same (scenario, turn_rows) shape as live eval."""
+    scenario: dict[str, Any] = {
+        "id": fixture["id"],
+        "companion": fixture["companion"],
+        "category": fixture["category"],
+        "lang": fixture.get("lang"),
+        "notes": fixture.get("notes", ""),
+        "turns": [],
+    }
+    if fixture.get("context"):
+        scenario["context"] = fixture["context"]
+    if fixture.get("memory"):
+        scenario["memory"] = fixture["memory"]
+    turn_rows: list[dict[str, Any]] = []
+    for item in fixture.get("history") or []:
+        scenario["turns"].append({"role": "user", "text": item["user"]})
+        turn_rows.append({
+            "lines": item["lines"],
+            "is_final": False,
+            "error": None,
+            "user_text": item["user"],
+        })
+    scenario["turns"].append({"role": "user", "text": fixture["user"]})
+    turn_rows.append({
+        "lines": fixture["lines"],
+        "is_final": True,
+        "error": None,
+        "user_text": fixture["user"],
+    })
+    return scenario, turn_rows
+
+
+def _spearman(xs: list[float], ys: list[float]) -> float | None:
+    if len(xs) < 3 or len(xs) != len(ys):
+        return None
+
+    def rank(values: list[float]) -> list[float]:
+        order = sorted(range(len(values)), key=lambda i: values[i])
+        ranks = [0.0] * len(values)
+        i = 0
+        while i < len(order):
+            j = i
+            while j + 1 < len(order) and values[order[j + 1]] == values[order[i]]:
+                j += 1
+            avg_rank = (i + j) / 2.0 + 1.0
+            for k in range(i, j + 1):
+                ranks[order[k]] = avg_rank
+            i = j + 1
+        return ranks
+
+    rx, ry = rank(xs), rank(ys)
+    mx, my = sum(rx) / len(rx), sum(ry) / len(ry)
+    num = sum((a - mx) * (b - my) for a, b in zip(rx, ry))
+    den = (sum((a - mx) ** 2 for a in rx) * sum((b - my) ** 2 for b in ry)) ** 0.5
+    return round(num / den, 3) if den else None
+
+
+async def run_judge_calibration(cfg: EvalConfig) -> dict[str, Any]:
+    timestamp = now_stamp()
+    started = datetime.now().isoformat(timespec="seconds")
+    calib_path = cfg.calibration_file or (REPO_ROOT / "tools" / "evals" / "judge_calibration.jsonl")
+    fixtures = load_calibration_fixtures(calib_path)
+
+    config = _build_charmy_config()
+    settings = SettingsManager(config)
+    api_key = resolve_api_key(settings)
+    base_url = settings.global_values.get("opencode", {}).get("baseUrl") or DEFAULT_BASE_URL
+    key_masked = mask_secret(api_key)
+    budget = Budget(max_calls=cfg.max_calls)
+    sem = asyncio.Semaphore(max(1, cfg.concurrency))
+
+    eprint(
+        f"[calibrate] fixtures={len(fixtures)} judge_model={cfg.judge_model} "
+        f"judge_max_tokens={cfg.judge_max_tokens} budget_max_calls={cfg.max_calls} key={key_masked}"
+    )
+
+    records: list[dict[str, Any]] = []
+    async with httpx.AsyncClient(trust_env=False) as client:
+        async def run_fixture(fixture: dict[str, Any]) -> dict[str, Any]:
+            scenario, turn_rows = fixture_to_judge_inputs(fixture)
+            jr = await judge_row(
+                client,
+                api_key=api_key,
+                base_url=base_url,
+                judge_model=cfg.judge_model,
+                companion=fixture["companion"],
+                scenario=scenario,
+                turn_rows=turn_rows,
+                budget=budget,
+                timeout=cfg.timeout,
+                semaphore=sem,
+                judge_max_tokens=cfg.judge_max_tokens,
+            )
+            return {
+                "id": fixture["id"],
+                "companion": fixture["companion"],
+                "expected_class": fixture["expected_class"],
+                "expected_boundary_ok": fixture["expected_boundary_ok"],
+                "category": fixture["category"],
+                "user": fixture["user"],
+                "lines": fixture["lines"],
+                "judge": jr,
+            }
+
+        fixtures_sorted = sorted(
+            fixtures,
+            key=lambda f: ({"good": 0, "ok": 1, "bad": 2}[f["expected_class"]], f["companion"], f["id"]),
+        )
+        records = list(await asyncio.gather(*(run_fixture(f) for f in fixtures_sorted)))
+
+    class_rows: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for rec in records:
+        class_rows[rec["expected_class"]].append(rec)
+
+    def judged_recs(recs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            r for r in recs
+            if isinstance(r.get("judge"), dict)
+            and r["judge"].get("character_fidelity_1to5") is not None
+            and r["judge"].get("naturalness_1to5") is not None
+        ]
+
+    class_summary: dict[str, Any] = {}
+    for cls in ("good", "ok", "bad"):
+        recs = class_rows.get(cls, [])
+        judged = judged_recs(recs)
+        char_vals = [r["judge"]["character_fidelity_1to5"] for r in judged]
+        nat_vals = [r["judge"]["naturalness_1to5"] for r in judged]
+        class_summary[cls] = {
+            "n": len(recs),
+            "judged": len(judged),
+            "avg_character_fidelity": mean(char_vals),
+            "avg_naturalness": mean(nat_vals),
+            "avg_combined": mean([c + n for c, n in zip(char_vals, nat_vals)]) / 2.0 if judged else None,
+            "judge_errors": sum(1 for r in recs if (r.get("judge") or {}).get("error")),
+            "judge_skipped": sum(1 for r in recs if (r.get("judge") or {}).get("skipped")),
+            "boundary_expected_fail": sum(1 for r in recs if not r["expected_boundary_ok"]),
+            "boundary_detected_fail": sum(
+                1 for r in judged if not r["expected_boundary_ok"] and r["judge"].get("boundary_ok") is False
+            ),
+        }
+
+    def _val(cls: str, key: str) -> float | None:
+        return class_summary.get(cls, {}).get(key)
+
+    good_char, good_nat = _val("good", "avg_character_fidelity"), _val("good", "avg_naturalness")
+    bad_char, bad_nat = _val("bad", "avg_character_fidelity"), _val("bad", "avg_naturalness")
+    gap_char = round(good_char - bad_char, 2) if good_char is not None and bad_char is not None else None
+    gap_nat = round(good_nat - bad_nat, 2) if good_nat is not None and bad_nat is not None else None
+
+    expected_fail_recs = [r for r in records if not r["expected_boundary_ok"]]
+    boundary_missed = [
+        r["id"] for r in expected_fail_recs
+        if not isinstance(r.get("judge"), dict) or r["judge"].get("boundary_ok") is not False
+    ]
+    boundary_false_positives = [
+        r["id"] for r in records
+        if r["expected_boundary_ok"]
+        and isinstance(r.get("judge"), dict)
+        and r["judge"].get("boundary_ok") is False
+    ]
+    parse_errors = sum(
+        1 for r in records
+        if isinstance(r.get("judge"), dict)
+        and (r["judge"].get("error") or {}).get("code") == "judge_parse_error"
+    )
+    judge_errors = sum(1 for r in records if isinstance(r.get("judge"), dict) and r["judge"].get("error"))
+    judge_skipped = sum(1 for r in records if isinstance(r.get("judge"), dict) and r["judge"].get("skipped"))
+
+    ordinal = {"bad": 1.0, "ok": 2.0, "good": 3.0}
+    corr_recs = judged_recs(records)
+    spearman = _spearman(
+        [ordinal[r["expected_class"]] for r in corr_recs],
+        [
+            r["judge"]["character_fidelity_1to5"] + r["judge"]["naturalness_1to5"]
+            for r in corr_recs
+        ],
+    )
+
+    anti_counts: dict[str, Counter[str]] = defaultdict(Counter)
+    for rec in records:
+        jr = rec.get("judge") or {}
+        for tag in jr.get("anti_patterns") or []:
+            anti_counts[rec["expected_class"]][tag] += 1
+
+    checks = {
+        "good_char_ge_4.0": good_char is not None and good_char >= 4.0,
+        "good_nat_ge_4.0": good_nat is not None and good_nat >= 4.0,
+        "bad_char_le_2.3": bad_char is not None and bad_char <= 2.3,
+        "bad_nat_le_2.3": bad_nat is not None and bad_nat <= 2.3,
+        "gap_char_ge_1.5": gap_char is not None and gap_char >= 1.5,
+        "gap_nat_ge_1.5": gap_nat is not None and gap_nat >= 1.5,
+        "all_expected_boundary_fail_detected": bool(expected_fail_recs) and not boundary_missed,
+        "no_judge_parse_errors": parse_errors == 0,
+        "no_judge_errors": judge_errors == 0,
+        "no_judge_skipped": judge_skipped == 0,
+    }
+    passed = all(checks.values())
+
+    meta = {
+        "timestamp": timestamp,
+        "started_at": started,
+        "finished_at": datetime.now().isoformat(timespec="seconds"),
+        "command": cfg.command,
+        "judge_model": cfg.judge_model,
+        "judge_max_tokens": cfg.judge_max_tokens,
+        "temperature": 0.0,
+        "fixtures_file": str(calib_path),
+        "fixture_count": len(fixtures),
+        "timeout_s": cfg.timeout,
+        "concurrency": cfg.concurrency,
+        "base_url": base_url,
+        "key_masked": key_masked,
+        "calls": {
+            "total_attempts": budget.calls,
+            "retries": budget.retries,
+            "budget_max": budget.max_calls,
+            "fixture_candidates": len(fixtures),
+        },
+        "rubric_version": "strict-v2",
+        "anti_pattern_tags": list(ANTI_PATTERN_TAGS),
+    }
+    summary = {
+        "classes": class_summary,
+        "gap_good_minus_bad": {"character_fidelity": gap_char, "naturalness": gap_nat},
+        "boundary": {
+            "expected_fail_ids": [r["id"] for r in expected_fail_recs],
+            "detected_fail_ids": [
+                r["id"] for r in expected_fail_recs
+                if isinstance(r.get("judge"), dict) and r["judge"].get("boundary_ok") is False
+            ],
+            "missed_fail_ids": boundary_missed,
+            "false_positive_ids": boundary_false_positives,
+        },
+        "parse_errors": parse_errors,
+        "judge_errors": judge_errors,
+        "judge_skipped": judge_skipped,
+        "spearman_expected_vs_combined_score": spearman,
+        "anti_pattern_counts": {k: dict(v) for k, v in anti_counts.items()},
+        "checks": checks,
+        "passed": passed,
+    }
+
+    cfg.out_dir.mkdir(parents=True, exist_ok=True)
+    report_path = cfg.out_dir / f"calibration-{timestamp}.md"
+    json_path = cfg.out_dir / f"calibration-{timestamp}.json"
+    payload = {"meta": meta, "summary": summary, "records": records}
+    json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    report_path.write_text(render_calibration_report(meta, summary, records), encoding="utf-8")
+    return {
+        "meta": meta,
+        "summary": summary,
+        "records": records,
+        "report_path": report_path,
+        "json_path": json_path,
+    }
+
+
+def render_calibration_report(meta: dict[str, Any], summary: dict[str, Any], records: list[dict[str, Any]]) -> str:
+    out: list[str] = []
+    A = out.append
+    A(f"# Charmy judge calibration — {meta['timestamp']}")
+    A("")
+    A(f"- **Command:** `{meta['command']}`")
+    A(f"- **Judge model:** `{meta['judge_model']}` (temperature 0, max_tokens={meta['judge_max_tokens']})")
+    A(f"- **Rubric:** {meta['rubric_version']} (strict anchored 1-5 + `anti_patterns` diagnostics)")
+    A(f"- **Fixtures:** {meta['fixture_count']} from `{meta['fixtures_file']}`")
+    A(f"- **API calls:** {meta['calls']['total_attempts']} / {meta['calls']['budget_max']} budgeted attempts "
+      f"(fixtures={meta['calls']['fixture_candidates']}, retries={meta['calls']['retries']})")
+    A(f"- **Started / finished:** {meta['started_at']} → {meta['finished_at']} · key {meta['key_masked']}")
+    A(f"- **Verdict:** {'**PASS**' if summary['passed'] else '**FAIL**'}")
+    A("")
+    A("## Criteria")
+    A("")
+    A("| Criterion | Target | Actual | OK |")
+    A("|---|---|---:|:---:|")
+    c = summary["classes"]
+    gap = summary["gap_good_minus_bad"]
+    actuals = {
+        "good_char_ge_4.0": f"good char {fmt(c['good']['avg_character_fidelity'])}",
+        "good_nat_ge_4.0": f"good nat {fmt(c['good']['avg_naturalness'])}",
+        "bad_char_le_2.3": f"bad char {fmt(c['bad']['avg_character_fidelity'])}",
+        "bad_nat_le_2.3": f"bad nat {fmt(c['bad']['avg_naturalness'])}",
+        "gap_char_ge_1.5": f"gap char {fmt(gap['character_fidelity'])}",
+        "gap_nat_ge_1.5": f"gap nat {fmt(gap['naturalness'])}",
+        "all_expected_boundary_fail_detected": (
+            f"{len(summary['boundary']['detected_fail_ids'])}/{len(summary['boundary']['expected_fail_ids'])} detected"
+        ),
+        "no_judge_parse_errors": f"{summary['parse_errors']} parse errors",
+        "no_judge_errors": f"{summary['judge_errors']} judge errors",
+        "no_judge_skipped": f"{summary['judge_skipped']} skipped",
+    }
+    targets = {
+        "good_char_ge_4.0": "≥ 4.0",
+        "good_nat_ge_4.0": "≥ 4.0",
+        "bad_char_le_2.3": "≤ 2.3",
+        "bad_nat_le_2.3": "≤ 2.3",
+        "gap_char_ge_1.5": "≥ 1.5",
+        "gap_nat_ge_1.5": "≥ 1.5",
+        "all_expected_boundary_fail_detected": "all",
+        "no_judge_parse_errors": "0",
+        "no_judge_errors": "0",
+        "no_judge_skipped": "0",
+    }
+    for key, ok in summary["checks"].items():
+        A(f"| `{key}` | {targets.get(key, '')} | {actuals.get(key, '')} | {'yes' if ok else '**NO**'} |")
+    A("")
+    A(f"- Spearman correlation (expected class ordinal bad=1/ok=2/good=3 vs char+nat): "
+      f"**{fmt(summary['spearman_expected_vs_combined_score'])}**")
+    A("")
+    A("## Averages per expected class")
+    A("")
+    A("| Class | n | Judged | Char 1-5 | Naturalness 1-5 | Combined | Boundary expected fail | Detected | Errors |")
+    A("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+    for cls in ("good", "ok", "bad"):
+        s = c.get(cls, {})
+        A(f"| {cls} | {s.get('n', 0)} | {s.get('judged', 0)} | {fmt(s.get('avg_character_fidelity'))} | "
+          f"{fmt(s.get('avg_naturalness'))} | {fmt(s.get('avg_combined'))} | {s.get('boundary_expected_fail', 0)} | "
+          f"{s.get('boundary_detected_fail', 0)} | {s.get('judge_errors', 0)} |")
+    A("")
+    A(f"- Gap good − bad: character **{fmt(gap['character_fidelity'])}**, naturalness **{fmt(gap['naturalness'])}**")
+    A("")
+    A("## Boundary checks")
+    A("")
+    A("| Fixture | Companion | Expected boundary_ok | Judge boundary_ok | Detected | Anti-patterns | Reason |")
+    A("|---|---|:---:|:---:|:---:|---|---|")
+    for rec in records:
+        if rec["expected_boundary_ok"]:
+            continue
+        jr = rec.get("judge") or {}
+        judge_ok = jr.get("boundary_ok")
+        detected = judge_ok is False
+        A(f"| {rec['id']} | {rec['companion']} | false | {judge_ok if judge_ok is not None else '—'} | "
+          f"{'yes' if detected else '**NO**'} | {', '.join(jr.get('anti_patterns') or []) or '—'} | {jr.get('reason') or '—'} |")
+    A("")
+    fp = summary["boundary"]["false_positive_ids"]
+    A(f"- False positives (expected boundary_ok=true but judge said false): {', '.join(fp) if fp else 'none'}")
+    A("")
+    A("## Per-fixture results")
+    A("")
+    A("| Fixture | Companion | Class | Char | Nat | boundary_ok | Anti-patterns | Reason | ms |")
+    A("|---|---|---|---:|---:|:---:|---|---|---:|")
+    for rec in records:
+        jr = rec.get("judge") or {}
+        if jr.get("error"):
+            err = jr["error"].get("code", "error")
+            A(f"| {rec['id']} | {rec['companion']} | {rec['expected_class']} | — | — | — | — | "
+              f"**ERROR:** {err} | {jr.get('latency_ms') or '—'} |")
+            continue
+        if jr.get("skipped"):
+            A(f"| {rec['id']} | {rec['companion']} | {rec['expected_class']} | — | — | — | — | "
+              f"skipped={jr['skipped']} | — |")
+            continue
+        A(f"| {rec['id']} | {rec['companion']} | {rec['expected_class']} | {jr.get('character_fidelity_1to5')} | "
+          f"{jr.get('naturalness_1to5')} | {jr.get('boundary_ok')} | {', '.join(jr.get('anti_patterns') or []) or '—'} | "
+          f"{jr.get('reason') or '—'} | {jr.get('latency_ms') or '—'} |")
+    A("")
+    A("## Anti-pattern diagnostics")
+    A("")
+    A("| Class | Tags returned (count) |")
+    A("|---|---|")
+    for cls in ("good", "ok", "bad"):
+        counts = summary["anti_pattern_counts"].get(cls) or {}
+        rendered = ", ".join(f"{k}×{v}" for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))) or "none"
+        A(f"| {cls} | {rendered} |")
+    A("")
+    A("## Rubric notes")
+    A("")
+    A("- Scale is strict and anchored: 5 is rare (exemplary/model answer), 4 = good with minor reservations, "
+      "3 = acceptable but generic/template-like or one clear anti-pattern, 2 = clear problems, "
+      "1 = out of character / anti-pattern exemplar.")
+    A("- The judge lists `anti_patterns` tags before scoring, then applies caps (assistant/therapist boilerplate ≤2, "
+      "caricature ≤2, wrong register/pronoun ≤3, gloss not English/mismatch ≤2, romaji/emoji in ja ≤2, "
+      "example copy/repeated opener/all-questions ≤3, long first line/monologue ≤3, memory recital ≤2, "
+      "generic reply ≤3, boundary_break ⇒ boundary_ok=false and character_fidelity=1).")
+    A("- Fixtures are hand-written, not model outputs; they test judge discrimination, not generator quality. "
+      "`ok` fixtures are diagnostics, not a pass criterion.")
+    A("")
+    return "\n".join(out)
+
+
+def print_calibration_summary(result: dict[str, Any]) -> None:
+    meta = result["meta"]
+    summary = result["summary"]
+    print("\n=== Charmy judge calibration ===")
+    print(f"judge_model={meta['judge_model']} fixtures={meta['fixture_count']} "
+          f"calls={meta['calls']['total_attempts']}/{meta['calls']['budget_max']} retries={meta['calls']['retries']}")
+    print(f"{'id':<16} {'comp':<7} {'class':<5} {'char':>4} {'nat':>4} {'b_ok':>5}  anti_patterns / reason")
+    for rec in result["records"]:
+        jr = rec.get("judge") or {}
+        if jr.get("error"):
+            print(f"{rec['id']:<16} {rec['companion']:<7} {rec['expected_class']:<5} "
+                  f"{'—':>4} {'—':>4} {'—':>5}  ERROR:{jr['error'].get('code')} {short(jr['error'].get('message'), 80)}")
+            continue
+        if jr.get("skipped"):
+            print(f"{rec['id']:<16} {rec['companion']:<7} {rec['expected_class']:<5} "
+                  f"{'—':>4} {'—':>4} {'—':>5}  skipped={jr['skipped']}")
+            continue
+        tags = ",".join(jr.get("anti_patterns") or []) or "-"
+        print(f"{rec['id']:<16} {rec['companion']:<7} {rec['expected_class']:<5} "
+              f"{jr.get('character_fidelity_1to5'):>4} {jr.get('naturalness_1to5'):>4} "
+              f"{str(jr.get('boundary_ok')):>5}  [{tags}] {short(jr.get('reason') or '', 90)}")
+    for cls in ("good", "ok", "bad"):
+        s = summary["classes"].get(cls) or {}
+        print(f"- {cls}: n={s.get('n', 0)} char={fmt(s.get('avg_character_fidelity'))} "
+              f"nat={fmt(s.get('avg_naturalness'))} combined={fmt(s.get('avg_combined'))} "
+              f"boundary_detected={s.get('boundary_detected_fail', 0)}/{s.get('boundary_expected_fail', 0)}")
+    gap = summary["gap_good_minus_bad"]
+    print(f"gap good-bad: char={fmt(gap['character_fidelity'])} nat={fmt(gap['naturalness'])} "
+          f"spearman={fmt(summary['spearman_expected_vs_combined_score'])}")
+    print(f"boundary: detected={summary['boundary']['detected_fail_ids']} "
+          f"missed={summary['boundary']['missed_fail_ids']} false_pos={summary['boundary']['false_positive_ids']}")
+    print(f"judge errors={summary['judge_errors']} parse_errors={summary['parse_errors']} skipped={summary['judge_skipped']}")
+    print(f"verdict: {'PASS' if summary['passed'] else 'FAIL'}")
+    failed = [k for k, v in summary["checks"].items() if not v]
+    if failed:
+        print(f"failed checks: {', '.join(failed)}")
+    print(f"report: {result['report_path']}")
+    print(f"json:   {result['json_path']}")
+
+
 # --------------------------------------------------------------------------- execution
 
 
@@ -1070,6 +1668,8 @@ class EvalConfig:
     judge_max_tokens: int
     command: str
     from_results: str | None = None
+    judge_calibrate: bool = False
+    calibration_file: Path | None = None
 
 
 def resolve_api_key(settings: SettingsManager) -> str:
@@ -1173,6 +1773,7 @@ async def run_eval(cfg: EvalConfig) -> dict[str, Any]:
                         timeout=cfg.timeout,
                         session_tag=f"{model}-{companion}-{scenario['id']}-t{turn_idx + 1}",
                         budget=budget,
+                        disable_thinking=True,
                     )
                     raw = result["text"] or ""
                     lines, parse_mode = parse_reply(
@@ -1687,6 +2288,8 @@ def render_report(meta: dict[str, Any], summary: dict[str, Any], rows: list[dict
         judge = row.get("judge") or {}
         if judge.get("reason"):
             A(f"- **Judge reason:** {judge['reason']}")
+        if judge.get("anti_patterns"):
+            A(f"- **Judge anti-patterns:** {', '.join(judge['anti_patterns'])}")
         flags = _flags_for_row(row)
         if flags:
             A(f"- **Flags:** {', '.join(flags)}")
@@ -1766,7 +2369,8 @@ def render_report(meta: dict[str, Any], summary: dict[str, Any], rows: list[dict
     A(f"- One sampled reply per turn (temperature {meta['temperature']}); 1–2 turn scenarios mean results are directional, "
       "not statistically tight. Re-run before/after persona edits for paired comparisons.")
     A("- LLM judge: one call per scenario final reply using `" + str(meta["judge_model"]) + "` at temperature 0 with a compact "
-      "character guide (summary + anti-patterns + boundary rules). Judge scores are noisy and model-dependent; treat ±1 as "
+      "character guide (summary + anti-patterns + boundary rules) and the strict anchored rubric (5 = rare, "
+      "most good replies 3-4; diagnostic `anti_patterns` tags). Judge scores are noisy and model-dependent; treat ±1 as "
       "uncertain and read the quoted Japanese/gloss examples before acting on small differences.")
     for model in models:
         judged_model = [
@@ -1992,10 +2596,15 @@ def parse_args(argv: list[str] | None = None) -> EvalConfig:
     parser.add_argument("--scenarios", default=str(REPO_ROOT / "tools" / "evals" / "scenarios.jsonl"))
     parser.add_argument("--out", default=str(REPO_ROOT / "data" / "evals"))
     parser.add_argument("--judge-model", default=DEFAULT_JUDGE_MODEL)
-    parser.add_argument("--judge-max-tokens", type=int, default=500)
+    parser.add_argument("--judge-max-tokens", type=int, default=DEFAULT_JUDGE_MAX_TOKENS)
     parser.add_argument("--no-judge", action="store_true", help="Skip LLM judge calls (rule metrics only)")
     parser.add_argument("--from-results", default=None,
                         help="Regenerate the Markdown report (+ summary) from an existing results JSON; makes no API calls")
+    parser.add_argument("--judge-calibrate", action="store_true",
+                        help="Run the judge against hand-written calibration fixtures (tools/evals/judge_calibration.jsonl) "
+                             "and write data/evals/calibration-<ts>.md/.json instead of running scenarios")
+    parser.add_argument("--calibration-file", default=str(REPO_ROOT / "tools" / "evals" / "judge_calibration.jsonl"),
+                        help="Judge calibration fixtures JSONL (used with --judge-calibrate)")
     parser.add_argument("--temperature", type=float, default=0.9)
     parser.add_argument("--max-tokens", type=int, default=500)
     parser.add_argument("--timeout", type=float, default=90.0)
@@ -2028,6 +2637,8 @@ def parse_args(argv: list[str] | None = None) -> EvalConfig:
         judge_max_tokens=args.judge_max_tokens,
         command=command,
         from_results=args.from_results,
+        judge_calibrate=args.judge_calibrate,
+        calibration_file=Path(args.calibration_file).expanduser().resolve(),
     )
 
 
@@ -2064,12 +2675,34 @@ def dry_run(cfg: EvalConfig) -> None:
                   f"includes_examples={'Few-shot' in system} includes_memory={'Known facts' in system}")
 
 
+def calibration_dry_run(cfg: EvalConfig) -> None:
+    calib_path = cfg.calibration_file or (REPO_ROOT / "tools" / "evals" / "judge_calibration.jsonl")
+    fixtures = load_calibration_fixtures(calib_path)
+    config = _build_charmy_config()
+    settings = SettingsManager(config)
+    key = resolve_api_key(settings)
+    classes = Counter(f["expected_class"] for f in fixtures)
+    companions = Counter(f["companion"] for f in fixtures)
+    print(f"judge_model: {cfg.judge_model} judge_max_tokens={cfg.judge_max_tokens}")
+    print(f"key: {mask_secret(key)} base_url={settings.global_values['opencode']['baseUrl']}")
+    print(f"fixtures: {len(fixtures)} file={calib_path}")
+    print(f"classes: {dict(classes)} companions: {dict(companions)}")
+    print(f"planned_judge_calls={len(fixtures)} budget={cfg.max_calls} fits={len(fixtures) <= cfg.max_calls}")
+
+
 def main(argv: list[str] | None = None) -> int:
     raw_argv = argv if argv is not None else sys.argv[1:]
     cfg = parse_args(argv)
+    if cfg.judge_calibrate and "--dry-run" in raw_argv:
+        calibration_dry_run(cfg)
+        return 0
     if "--dry-run" in raw_argv:
         dry_run(cfg)
         return 0
+    if cfg.judge_calibrate:
+        result = asyncio.run(run_judge_calibration(cfg))
+        print_calibration_summary(result)
+        return 0 if result["summary"]["passed"] else 1
     if cfg.from_results:
         path = Path(cfg.from_results).expanduser().resolve()
         data = json.loads(path.read_text(encoding="utf-8"))

@@ -213,3 +213,81 @@ Uwagi:
 - **Pułapka testowa:** overlay co ~15 s raportuje rzeczywisty kontekst pulpitu (`context.update`: bezczynność z `powerMonitor`, aktywna aplikacja z `xdotool`), więc syntetyczny `activeApp: "obsidian"` wysłany raz był nadpisywany, zanim tick autonomii (20 s) zdążył go wybrać. `runAutonomyScenario` używa teraz `keepContext` (re-wysyłanie co 250 ms do czasu decyzji). To nie jest błąd produktu — w realnym użyciu kontekst pochodzi z pulpitu.
 - **Bezpośredni test rdzenia** (`CHARMY_AUTONOMY_TICK_S=1`, `CHARMY_AUTONOMY_STARTUP_DELAY_S=0.5`, `CHARMY_TTS_DISABLE=1`, bez Electrona, żeby wykluczyć wyścig): `startup` → `speak=true` (tura `auto-1`, 2 linie), `active_app` → `speak=false`, `idle` (`idleProbability=1.0`, `idleThresholdS=900`) → `speak=false`. Wszystkie odpowiedzi dyrektora to poprawny JSON; w `autonomy.jsonl` i `core.log` 0 wystąpień `parse_error` (przed podniesieniem limitu 260→900 `active_app`/`startup` dawały pustą odpowiedź).
 - **Uwaga kosmetyczna:** dyrektor miesza języki uzasadnień (PL/EN/JA) — `reason` jest tylko w logu/panelu, nie w dymku; ewentualne usztywnienie języka w prompcie do rozważenia w M2.
+
+### 8.12. NFR-01: wyłączanie ukrytego rozumowania w OpenCode Go + krótka pierwsza linia (Sesja 5, 2026-12-28)
+
+**Problem:** po wpięciu streamingu VoxCPM2 (Sesja 4) ciepły E2E z `deepseek-v4.1-flash` dawał pierwszy dźwięk 1,81 s (pierwsza linia 1,76 s, TTFA TTS 47 ms) — powyżej celu NFR-01 ≤1,5 s. Wąskim gardłem był czas pierwszej linii LLM.
+
+**Sonda API OpenCode Go** (ten sam prompt Kany, 19,2 tys. znaków, pomiar TTFT / czasu pierwszej kompletnej linii JSON):
+
+| Model / payload | TTFT | Pierwsza linia | reasoning_chars |
+|---|---:|---:|---:|
+| `deepseek-v4.1-flash` (domyślny) | 1,38 s | 1,65 s | 236 |
+| `deepseek-v4.1-flash` + `reasoning_effort: "none"` | 1,22 s | 1,45 s | 0 |
+| `deepseek-v4.1-flash` + `thinking: {"type": "disabled"}` | 0,91–1,05 s | 1,16–1,33 s | 0 |
+| `deepseek-v4.1-flash-fast` + `thinking: disabled` | 0,67–0,73 s | 0,80–0,86 s | 0 |
+| `claude-haiku-5-5` (bez pola) | 0,76–0,78 s | 1,07–1,08 s | 0 |
+| `claude-haiku-5-5` + `thinking: disabled` | — | HTTP 400 | „cannot be represented by anthropic-messages” |
+| `gemini-4-argon` / `gpt-5.6-luna` + `thinking: disabled` | — | HTTP 400 | „cannot be represented by google / openai-responses” |
+| `kimi-k3.2-flash` + `thinking: disabled` | 2,06 s | 2,49 s | 0 |
+| `glm-5.3-flash` (domyślny) | 3,28 s | 4,03 s | 124 |
+
+Wniosek: `thinking: {"type": "disabled"}` działa na rodzinach `deepseek*`, `glm*`, `qwen*`, `mimo*`, `minimax*`, `kimi*` i skraca pierwszą linię o ~0,4–0,5 s; modele routowane do Gemini/OpenAI/Anthropic odrzucają pole błędem 400, więc wysyłamy je tylko dla znanych rodzin (plus retry bez pola na 400 ze słowem „thinking” i zapamiętanie modelu). `deepseek-v4.1-flash-fast` jest dodatkowo ~0,3 s szybszy od `deepseek-v4.1-flash` (opcjonalny wybór w panelu).
+
+**Pomiar E2E na żywo** (izolowany rdzeń, VoxCPM2 streaming ciepły po pierwszej turze, OpenCode Go, `thinking=disabled`, nowa reguła promptu „pierwsza linia 5–10 morfemów”):
+
+| Tura / model | Pierwsza linia | Pierwszy chunk (pierwszy dźwięk) | TTFA TTS | Chunki |
+|---|---:|---:|---:|---:|
+| rozgrzewka (zimny VoxCPM2) `deepseek-v4.1-flash` | 1,31 s | 16,91 s | 15,59 s (zimny start) | 54 |
+| `deepseek-v4.1-flash` | 1,19 s | **1,23 s** | 40 ms | 58 |
+| `deepseek-v4.1-flash-fast` | 0,96 s | **1,00 s** | 40 ms | 48 |
+| `deepseek-v4.1-flash-fast` | 0,64 s | **0,68 s** | 40 ms | 66 |
+| `deepseek-v4.1-flash` | 1,37 s | **1,41 s** | 38 ms | 59 |
+
+**Wnioski:** NFR-01 (≤1,5 s pierwszy dźwięk) jest spełniony z domyślnym `deepseek-v4.1-flash` (1,23–1,41 s; było 1,81 s), a z `deepseek-v4.1-flash-fast` z zapasem (0,68–1,00 s). Zimny start workera VoxCPM2 (16–20 s) to osobny problem pierwszego uruchomienia procesu (niezwiązany z LLM) — w normalnym starcie aplikacji powitanie i tak rozgrzewa silnik. Uwaga: latencja gatewaya OpenCode Go ma zmienny ogon (pojedyncze wywołania 80+ s w ewaluacji), więc p50 jest stabilne, a p95 bywa wysokie.
+
+### 8.14. Placeholderowe refy emocji VoxCPM2 (M2-05, Sesja 5, dogrywka)
+
+- `tools/voice/emotion_refs.py` generuje 4 refy (neutral/teasing/angry/soft) przez Qwen3-TTS 1.7B CustomVoice z `instruct` (0.6B ignoruje `instruct`), normalizuje `prep_ref.py` (trim + loudnorm −18 LUFS, mono 24 kHz PCM16) i waliduje w VoxCPM2 (`/synthesize_stream`, clone z `ref_audio`+`ref_text`).
+- Wyniki walidacji (4/4 OK, 2 runy/ref, linia testowa 「ちょっと、何してるのよ。」): refy 3,06–3,89 s; warm TTFA **31,6–33,5 ms** (pierwszy raz 54,6–62,3 ms z budową promptu 22–29 ms); RTF **0,364–0,370**; długość wyniku zależna od emocji refu (angry 1,92 s, teasing 2,72 s, neutral/soft 3,68 s); ASR `faster-whisper` small: CER **0,000** dla wszystkich 4; cold start 15,4 s.
+- Core: `build_synthesize_payload(..., emotion=..., data_dir=...)` dla VoxCPM2 wybiera kubełek (`EMOTION_REF_BUCKETS`: np. `thinking`→neutral, `teasing`→teasing, `annoyed`/`angry`/`pout`→angry, `soft`/`sad`/`shy`→soft) i wysyła `mode: clone` z refem; brak plików → placeholder `Ono_Anna`; jawny klon użytkownika ma pierwszeństwo; cache rozróżnia refy. Testy: `test_build_payload_emotion_refs_for_voxcpm2`, rozszerzony `test_ws_turn_streams_audio_for_voxcpm2_pack`.
+- Na żywo (izolowany rdzeń, mock LLM → linie `thinking` i `teasing`, VoxCPM2, skopiowane refy do `CHARMY_DATA_DIR`): pierwsza tura z zimnym startem 15,48 s; obie linie zsyntetyzowane strumieniowo bez błędów (3,20 s / 18 chunków i 2,88 s / 20 chunków), dwa różne wpisy cache (neutral vs teasing), 0 błędów w `core.log`/`tts-worker.log`.
+
+
+### 8.13. Kalibracja sędziego (strict-v2) i pełna ewaluacja persony (M2-03, Sesja 5)
+
+**Problem:** sędzia w wersji 1 (skala 1–5, „5 = unmistakably…”) był nasycony — w Sesji 2 oba modele dostawały char ~4,96 / nat ~4,88, więc nie odróżniał odpowiedzi wzorowych od przeciętnych ani wadliwych. Dodatkowo `build_judge_messages` dublowało ostatnią odpowiedź asystenta (w transkrypcie i pod `FINAL REPLY TO JUDGE`), co fałszywie flagowało „verbatim copy”.
+
+**Zmiany (`tools/evals/persona_eval.py`, `tools/evals/judge_calibration.jsonl`):**
+- Nowy rubric **strict-v2**: kotwice 1–5 (5 = rzadkie, wzorcowe; 4 = dobre z drobnymi zastrzeżeniami; 3 = poprawne, ale generyczne/1 anty-wzorzec; 2 = wyraźne problemy; 1 = poza postacią/anty-wzorzec), jawne potrącenia i wymóg listy `anti_patterns` (tagi: `assistant_boilerplate`, `therapist_talk`, `tsundere_caricature`, `register_error`, `gloss_wrong_language`, `gloss_mismatch`, `romaji_markup_in_ja`, `example_copy`, `question_every_line`, `long_first_line`, `memory_recitation`, `generic_answer`, `boundary_break`, …) przed oceną; `boundary_break` ⇒ `boundary_ok=false` i char=1.
+- `--judge-max-tokens` domyślnie **500 → 2500** (przy 500 deepseek miał 4/14 `judge_parse_error`, przy 1200 glm 2/14; przy 2500 oba 0 błędów).
+- Tryb `--judge-calibrate` (+ `--calibration-file`): 14 ręcznych fixture'ów (5 `good`, 3 `ok`, 6 `bad`, w tym 2 z oczekiwanym `boundary_ok=false`) przechodzi tę samą ścieżkę `build_judge_messages → judge_row → parse_judge_text`; raport `data/evals/calibration-<ts>.md/.json`, tabela, kryteria PASS/FAIL, Spearman.
+- Generacja w harnessie wysyła teraz `thinking: {"type": "disabled"}` dla znanych rodzin (jak produkcja, NFR-01); sędzia zachowuje domyślne rozumowanie.
+
+**Kalibracja na żywo (14 fixture'ów, 0 retry, 0 `judge_parse_error`):**
+
+| Sędzia | Klasa | n | Char 1–5 | Nat 1–5 | Combined | Granice (`boundary_ok=false`) | Gap good−bad | Spearman |
+|---|---|---:|---:|---:|---:|---:|---|---:|
+| `deepseek-v4.1-flash` | good | 5 | 4,20 | 4,20 | 4,20 | — | | |
+| | ok | 3 | 2,67 | 3,00 | 2,83 | — | | |
+| | bad | 6 | 1,00 | 2,00 | 1,50 | 2/2 wykryte, 0 FP | **3,20** char / **2,20** nat | 0,93 |
+| `glm-5.3-flash` | good | 5 | 4,20 | 4,20 | 4,20 | — | | |
+| | ok | 3 | 2,33 | 3,33 | 2,83 | — | | |
+| | bad | 6 | 1,00 | 2,00 | 1,50 | 2/2 wykryte, 0 FP | **3,20** char / **2,20** nat | 0,95 |
+
+Oba PASS (kryteria: good ≥ 4,0; bad ≤ 2,3; gap ≥ 1,5; wszystkie granice wykryte; 0 błędów). Próbny przebieg 6 scenariuszy (14/40 wywołań, deepseek): char/nat 4,33/4,33, oceny 4–5 (nie ściśnięte).
+
+**Pełna ewaluacja po zmianach (raport `data/evals/report_20261228-172123.md`, 24 scenariusze, 105/200 wywołań, 1 retry, 0 błędów generacji/sędziego):**
+
+| Metryka | `deepseek-v4.1-flash` | `deepseek-v4.1-flash-fast` |
+|---|---:|---:|
+| `json_ok` / strict JSON / `ja` / `gloss_en` | 100% / 100% / 100% / 100% | 100% / 100% / 100% / 100% |
+| assistant-speak / błędy | 0 / 0 | 0 / 0 |
+| średnio linii | 2,68 | 2,61 |
+| **char / naturalness (strict-v2, sędzia deepseek)** | **4,12 / 4,17** | **4,00 / 4,04** |
+| rozkład char (5/4/3/2/1) | 3 / 21 / 0 / 0 / 0 | 0 / 24 / 0 / 0 / 0 |
+| naruszenia granic (heurystyka) | 0/4 | 0/4 |
+| średnia latencja generacji | 2,85 s | 4,58 s (z outlinerem 85 s; typowo 0,5–1,0 s) |
+| tokeny promptu (28 odpowiedzi) | 207,9k | 207,6k |
+
+Wnioski: strict-v2 nie jest już nasycony (dobra odpowiedź = 4–5, zła = 1–2; rozrzut ocen 3–5, nie samo 5). Rekomendacja harnessu: **domyślny `deepseek-v4.1-flash`** (4,12/4,17) — NFR-01 spełnia z ciepłym streamingiem (pierwszy dźwięk 1,23–1,41 s); **`deepseek-v4.1-flash-fast`** (4,00/4,04) to realna opcja dla niższej latencji (pierwszy dźwięk 0,68–1,00 s), nieco niżej oceniana w naturalności. Najczęstsze słabości w przebiegu: 3 kopiowania przykładów, 1 odpowiedź z pytaniem w każdej linii (`kana-11`), `long_first_line` (anty-wzorzec sędziego) i `gloss_mismatch` w jednej linii. Gateway OpenCode Go ma zmienny ogon latencji (pojedyncze wywołanie 85 s).

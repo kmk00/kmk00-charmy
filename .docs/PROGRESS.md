@@ -24,6 +24,35 @@ Chronologiczny zapis pracy nad projektem. Każdy wpis: data, zrobione, decyzje, 
 
 ---
 
+## 2026-12-28 — Sesja 5: NFR-01 (wyłączone myślenie + krótka pierwsza linia), kalibracja sędziego (strict-v2) i refy emocji VoxCPM2 (M2-05)
+
+**Zrobione:**
+- **NFR-01 — wyłączanie ukrytego rozumowania w OpenCode Go (ADR-028):** sonda API pokazała, że `thinking: {"type": "disabled"}` skraca pierwszą linię `deepseek-v4.1-flash` o ~0,4–0,5 s (TTFT 1,38 → 0,91–1,05 s; first-line 1,65 → 1,16–1,33 s) i jest honorowane przez rodziny `deepseek*/glm*/qwen*/mimo*/minimax*/kimi*`, a odrzucane błędem 400 przez modele routowane do Gemini/OpenAI/Anthropic („cannot be represented by …”). `OpenCodeGoProvider` (`llm.py`) dodaje pole tylko dla znanych rodzin, przy 400 ze słowem „thinking” ponawia bez pola i zapamiętuje model; `CHARMY_THINKING_DISABLED=0` wyłącza. Prompt (`prompts.py`) wymaga teraz bardzo krótkiej pierwszej linii (5–10 morfemów) wypowiadanej od razu. Panel: `deepseek-v4.1-flash-fast` dopisany do listy przykładowych modeli.
+- **NFR-01 — pomiar E2E na żywo** (izolowany rdzeń, VoxCPM2 streaming ciepły, OpenCode Go, `thinking=disabled`): `deepseek-v4.1-flash`: pierwsza linia 1,19–1,37 s → **pierwszy dźwięk 1,23–1,41 s** (TTFA TTS 38–40 ms; 58–59 chunków; było 1,81 s w Sesji 4 i ~4,2 s przed streamingiem) → **cel ≤1,5 s spełniony**; `deepseek-v4.1-flash-fast`: pierwsza linia 0,64–0,96 s → **pierwszy dźwięk 0,68–1,00 s** (48–66 chunków). Tura rozgrzewki z zimnym VoxCPM2: pierwsza linia 1,31 s, pierwszy dźwięk 16,91 s (zimny start workera 15,6 s). Testy: `test_opencode_disables_thinking_for_supported_models`, `test_opencode_retries_without_thinking_when_gateway_rejects`, asercja reguły pierwszej linii w `test_prompts.py`.
+- **Kalibracja sędziego (M2-03, ADR-030, subagent):** `tools/evals/persona_eval.py` — rubric `strict-v2` (kotwice 1–5: 5 rzadkie/wzorcowe, 3 generyczne/1 anty-wzorzec; diagnostyczne `anti_patterns` przed oceną; `boundary_break` ⇒ `boundary_ok=false`, char=1), `--judge-max-tokens` 500 → 2500 (przy 500 deepseek miał 4/14 `judge_parse_error`), naprawiony bug dublowania ostatniej odpowiedzi asystenta w `build_judge_messages`, nowy tryb `--judge-calibrate` + `tools/evals/judge_calibration.jsonl` (14 fixture'ów: 5 good / 3 ok / 6 bad, 2 z oczekiwanym `boundary_ok=false`). Kalibracja na żywo: `deepseek-v4.1-flash` good 4,20/4,20, ok 2,67/3,00, bad 1,00/2,00, gap 3,20 char / 2,20 nat, granice 2/2, 0 FP, Spearman 0,93; `glm-5.3-flash` identycznie (Spearman 0,95) — oba **PASS**, 0 błędów sędziego.
+- **Pełna ewaluacja po zmianach (raport `data/evals/report_20261228-172123.md`, 24 scenariusze, 2 modele, 105/200 wywołań, 1 retry, 0 błędów):** `deepseek-v4.1-flash` — json_ok/strict/ja/gloss 100%, avg 2,68 linii, **char 4,12 / nat 4,17**, 0 assistant-speak, 0/4 granic, rozkład char 5×3/4×21; `deepseek-v4.1-flash-fast` — 100%, avg 2,61, **char 4,00 / nat 4,04**, rozkład char 4×24. Harness rekomenduje `deepseek-v4.1-flash` jako domyślny (NFR-01 i tak spełniony), fast jako opcję dla niższej latencji. Generacja w harnessie wysyła teraz `thinking: disabled` (jak produkcja). Słabości w przebiegu: 3 kopiowania przykładów, 1 odpowiedź z pytaniem w każdej linii, `long_first_line`, 1 `gloss_mismatch`; pojedynczy outlier gatewaya 85 s.
+- **Refy emocji VoxCPM2 (M2-05, ADR-029):** subagent dodał `tools/voice/emotion_refs.py` — generuje 4 placeholderowe refy (neutral/teasing/angry/soft) przez Qwen3-TTS **1.7B** CustomVoice z `instruct` (0.6B ignoruje `instruct`), normalizuje `prep_ref.py` (trim + loudnorm −18 LUFS, mono 24 kHz) i waliduje w VoxCPM2 (`/synthesize_stream`, clone): 4/4 OK, refy 3,06–3,89 s, warm TTFA **31,6–33,5 ms**, RTF **0,364–0,370**, ASR `faster-whisper` small CER **0,000**, długość wyniku zależna od emocji refu (angry 1,92 s vs neutral/soft 3,68 s), cold start 15,4 s; raport `data/voices/placeholder/emotions/bench_report.md`.
+- **Wpięcie refów emocji w Core:** `build_synthesize_payload(..., emotion=..., data_dir=...)` dla `voice.engine` z `voxcpm` i bez jawnego `refAudio`/`refText` wybiera kubełek wg `EMOTION_REF_BUCKETS` (thinking→neutral, teasing→teasing, annoyed/angry/pout→angry, soft/sad/shy→soft, …; fallback neutral) i wysyła `mode: clone` z `ref_audio`+`ref_text`; brak plików → placeholder `Ono_Anna`; jawny klon użytkownika pierwszy; cache rozróżnia refy. `TTSManager.synthesize/stream` i orkiestrator przekazują `emotion` linii. Testy: `test_build_payload_emotion_refs_for_voxcpm2` + rozszerzony `test_ws_turn_streams_audio_for_voxcpm2_pack`. Na żywo (mock→linie thinking/teasing, VoxCPM2, skopiowane refy): obie linie zsyntetyzowane bez błędów (3,20 s i 2,88 s), 2 różne wpisy cache, 0 ostrzeżeń.
+- **Dokumentacja:** `CONTRACT.md` v0.4 (NFR-01 + §5.4 refy emocji), ADR-028/029/030, `RESEARCH.md` §8.12–8.14, PLAN (M2 🟡), CHECKLIST (TTS-14, M2-03, M2-05, QA-05, M2-11), README. `tools/evals/README.md` opisuje strict-v2, kalibrację i poprawione limity promptu.
+
+**Testy:** `./scripts/check.sh` → `116 passed, 1 skipped` (core), `tsc --noEmit` OK, build main + Vite OK.
+
+**Wnioski / problemy:**
+- NFR-01 spełniony z domyślnym modelem (1,23–1,41 s) i z zapasem na `deepseek-v4.1-flash-fast` (0,68–1,00 s); wąskim gardłem pozostaje zmienny ogon gatewaya OpenCode Go (pojedyncze wywołania 80+ s) i zimny start VoxCPM2 (15–20 s przy pierwszym uruchomieniu procesu TTS — w normalnym starcie powitanie rozgrzewa silnik).
+- Sędzia strict-v2 różnicuje jakość (good 4,20 vs bad 1,00–2,00; pełny eval 4,0–4,2 zamiast nasyconych 4,9–5,0); `deepseek-v4.1-flash-fast` wypada nieco niżej w naturalności (4,04 vs 4,17) — domyślnym zostaje `deepseek-v4.1-flash`.
+- Refy emocji działają dla placeholderów (Qwen 1.7B `instruct` → VoxCPM2); `instruct` nie działa na Qwen 0.6B (skrypt domyślnie wymaga 1.7B). Brak odsłuchu — do decyzji użytkownika.
+
+**Screenshoty (subagent `docs-screenshots`):**
+- `M2-02-judge-calibration.png` — raport kalibracji sędziego (kryteria PASS, średnie per klasa, gap good−bad, granice).
+- `M2-03-persona-eval-strict-v2.png` — raport pełnej ewaluacji 24 scenariuszy na strict-v2 (dwa modele, rozkład ocen, rekomendacja).
+- `M2-04-emotion-refs-voxcpm.png` — raport walidacji refów emocji na VoxCPM2 (TTFA/RTF/ASR CER).
+
+**Następny krok:**
+- Testy ręczne użytkownika (fizyczny mikrofon PTT, tray/DND), klip referencyjny głosu + odsłuch (Qwen3-TTS vs VoxCPM2 i refy emocji).
+- M2: character bible + 20+ przykładów (M2-01/02), stany postaci w tonie (M2-04), bank aizuchi (M2-06), pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika), 50 scenariuszy eval.
+
+---
+
 ## 2026-12-28 — Sesja 4: streaming VoxCPM2 end-to-end (Core → WS → Desktop WebAudio) i pomiary latencji
 
 **Zrobione:**
