@@ -52,6 +52,7 @@ def test_chat_prompt_contains_all_sections(tmp_path: Path, packs_dir: Path) -> N
     assert "1 to 3 lines" in system
     assert "Jesteś kana" in system  # persona.md
     assert "Few-shot examples" in system
+    assert "FIRST line is spoken immediately" in system
     assert system.count("Example ") <= 6
     assert "affinity=0.70" in system
     assert "Łukasz" in system and "herbata" in system

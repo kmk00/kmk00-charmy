@@ -26,6 +26,14 @@ logger = logging.getLogger("charmy.llm")
 USER_AGENT = "charmy-companion/0.1.0"
 _MAX_ERROR_BODY = 300
 
+#: Rodziny modeli OpenCode Go, które przyjmują ``thinking: {"type": "disabled"}``.
+#: Wyłączenie ukrytego rozumowania skraca czas do pierwszego tokenu i pierwszej linii
+#: (deepseek-v4.1-flash: TTFT ~1,3 s → ~0,9 s, pierwsza linia ~1,6 s → ~1,2 s).
+#: Modele routowane do Gemini/OpenAI/Anthropic odrzucają to pole błędem 400
+#: („cannot be represented by …”), więc wysyłamy je tylko dla znanych rodzin;
+#: nieznane modele dostają automatyczny retry bez tego pola, gdy odpowiedzą takim błędem.
+_THINKING_TOGGLE_PREFIXES = ("deepseek", "glm", "qwen", "mimo", "minimax", "kimi")
+
 
 @dataclass
 class ChatOptions:
@@ -427,6 +435,17 @@ class OpenCodeGoProvider(LLMProvider):
         self._api_key_getter = api_key_getter
         self._transport = transport
         self._client: httpx.AsyncClient | None = None
+        #: Modele, które odrzuciły ``thinking`` (400) — nie wysyłamy im tego pola ponownie.
+        self._no_thinking_models: set[str] = set()
+
+    def _should_disable_thinking(self, model: str) -> bool:
+        """Czy wysłać ``thinking: {"type": "disabled"}`` dla tego modelu (env może wyłączyć)."""
+        if os.environ.get("CHARMY_THINKING_DISABLED", "1").strip().lower() in {"0", "false", "no", "off"}:
+            return False
+        low = model.lower()
+        if low in self._no_thinking_models:
+            return False
+        return any(low.startswith(prefix) for prefix in _THINKING_TOGGLE_PREFIXES)
 
     def _get_client(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -456,23 +475,43 @@ class OpenCodeGoProvider(LLMProvider):
                 "Dodaj klucz w panelu: Ustawienia → Konta i API (albo przełącz postać na Ollama).",
             )
         url = f"{self.base_url()}/openai/v1/chat/completions"
-        payload: dict[str, Any] = {
-            "model": model,
-            "messages": messages,
-            "stream": True,
-            "temperature": options.temperature,
-            "max_tokens": options.max_tokens,
-        }
         headers = self._headers(api_key, options)
         timeout = httpx.Timeout(connect=10.0, read=options.timeout, write=20.0, pool=10.0)
         client = self._get_client()
+        disable_thinking = self._should_disable_thinking(model)
         try:
-            async with client.stream("POST", url, headers=headers, json=payload, timeout=timeout) as resp:
-                if resp.status_code != 200:
-                    body = await resp.aread()
-                    raise map_opencode_status(resp.status_code, body.decode("utf-8", "replace"))
-                async for chunk in _iter_sse_content(resp):
-                    yield chunk
+            for attempt in range(2):
+                payload: dict[str, Any] = {
+                    "model": model,
+                    "messages": messages,
+                    "stream": True,
+                    "temperature": options.temperature,
+                    "max_tokens": options.max_tokens,
+                }
+                if disable_thinking:
+                    payload["thinking"] = {"type": "disabled"}
+                async with client.stream("POST", url, headers=headers, json=payload, timeout=timeout) as resp:
+                    if (
+                        resp.status_code == 400
+                        and disable_thinking
+                        and attempt == 0
+                    ):
+                        body = await resp.aread()
+                        detail = body.decode("utf-8", "replace")
+                        if "thinking" in detail.lower():
+                            # Gateway nie umie przedstawić tego pola dla tego modelu — zapamiętaj
+                            # i ponów bez niego (pierwsze wywołanie traci tylko jeden RTT).
+                            disable_thinking = False
+                            self._no_thinking_models.add(model)
+                            logger.info("Model %s odrzucił thinking=disabled – ponawiam bez pola", model)
+                            continue
+                        raise map_opencode_status(400, detail)
+                    if resp.status_code != 200:
+                        body = await resp.aread()
+                        raise map_opencode_status(resp.status_code, body.decode("utf-8", "replace"))
+                    async for chunk in _iter_sse_content(resp):
+                        yield chunk
+                    return
         except LLMError:
             raise
         except httpx.TimeoutException as exc:

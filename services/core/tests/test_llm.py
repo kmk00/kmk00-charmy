@@ -159,6 +159,90 @@ async def test_opencode_headers_url_and_stream() -> None:
 
 
 @pytest.mark.asyncio
+async def test_opencode_disables_thinking_for_supported_models(monkeypatch) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=_sse(["OK"]))
+
+    provider = OpenCodeGoProvider(
+        base_url_getter=lambda: "https://opencode.test/inference/go",
+        api_key_getter=lambda: "sk-secret-key-abcdef123456",
+        transport=httpx.MockTransport(handler),
+    )
+    monkeypatch.delenv("CHARMY_THINKING_DISABLED", raising=False)
+    for model in ("deepseek-v4.1-flash", "qwen3.8-flash", "glm-5.3-flash", "kimi-k3.2-flash"):
+        assert await provider.complete([{"role": "user", "content": "hi"}], model, ChatOptions()) == "OK"
+    for req in seen:
+        assert json.loads(req.content)["thinking"] == {"type": "disabled"}
+    # modele z innych rodzin (Gemini/OpenAI/Anthropic przez gateway) nie dostają tego pola
+    seen.clear()
+    for model in ("claude-haiku-5-5", "gemini-4-argon", "gpt-5.6-luna", "grok-4.7"):
+        assert await provider.complete([{"role": "user", "content": "hi"}], model, ChatOptions()) == "OK"
+    for req in seen:
+        assert "thinking" not in json.loads(req.content)
+    # env wyłącza cały mechanizm
+    seen.clear()
+    monkeypatch.setenv("CHARMY_THINKING_DISABLED", "0")
+    assert await provider.complete([{"role": "user", "content": "hi"}], "deepseek-v4.1-flash", ChatOptions()) == "OK"
+    assert "thinking" not in json.loads(seen[0].content)
+    await provider.aclose()
+
+
+@pytest.mark.asyncio
+async def test_opencode_retries_without_thinking_when_gateway_rejects(monkeypatch) -> None:
+    seen: list[dict] = []
+    reject = {"done": False}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen.append(body)
+        if "thinking" in body and not reject["done"]:
+            return httpx.Response(
+                400,
+                json={
+                    "type": "error",
+                    "error": {
+                        "type": "invalid_request_error",
+                        "message": "thinking: cannot be represented by google; use scoped provider_options when the destination has an equivalent option",
+                    },
+                },
+            )
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=_sse(["Fallback ", "OK"]))
+
+    provider = OpenCodeGoProvider(
+        base_url_getter=lambda: "https://opencode.test/inference/go",
+        api_key_getter=lambda: "sk-secret-key-abcdef123456",
+        transport=httpx.MockTransport(handler),
+    )
+    monkeypatch.delenv("CHARMY_THINKING_DISABLED", raising=False)
+    text = await provider.complete([{"role": "user", "content": "hi"}], "qwen-special-via-google", ChatOptions())
+    assert text == "Fallback OK"
+    assert len(seen) == 2
+    assert seen[0]["thinking"] == {"type": "disabled"} and "thinking" not in seen[1]
+    # model został zapamiętany: kolejne wywołanie nie wysyła już thinking (1 request)
+    seen.clear()
+    reject["done"] = True
+    assert await provider.complete([{"role": "user", "content": "hi"}], "qwen-special-via-google", ChatOptions()) == "Fallback OK"
+    assert len(seen) == 1 and "thinking" not in seen[0]
+    # błąd 400 bez wzmianki o thinking nadal mapuje się na llm_error
+    def bad_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": {"message": "bad temperature"}})
+
+    bad = OpenCodeGoProvider(
+        base_url_getter=lambda: "https://opencode.test/inference/go",
+        api_key_getter=lambda: "sk-secret-key-abcdef123456",
+        transport=httpx.MockTransport(bad_handler),
+    )
+    with pytest.raises(LLMError) as exc:
+        await bad.complete([{"role": "user", "content": "hi"}], "deepseek-v4.1-flash", ChatOptions())
+    assert exc.value.code == "llm_error" and exc.value.status == 400
+    await provider.aclose()
+    await bad.aclose()
+
+
+@pytest.mark.asyncio
 async def test_opencode_missing_key_and_api_key_override_no_save() -> None:
     seen: list[httpx.Request] = []
 

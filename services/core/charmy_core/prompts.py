@@ -57,6 +57,7 @@ Rules:
 - You understand Polish, English and Japanese. ALWAYS reply in natural spoken Japanese in "ja".
 - {gloss_rule}
 - Length: 1 to 3 lines, each short and conversational (around 20 morphemes or fewer). Never monologue, never write lists.
+- The FIRST line is spoken immediately: make it a very short, punchy reaction or retort (about 5–10 morphemes) before any follow-up lines.
 - "ja" must be TTS-friendly: no emoji, no asterisks, no stage directions, no narration, no romaji, no markdown.
 - "emotion": one of {", ".join(EMOTIONS)}.
 - "intensity": number from 0.0 to 1.0.
