@@ -25,6 +25,7 @@ from .diagnostics import collect_diagnostics, export_logs, export_memory_backup,
 from .hub import Client, Hub
 from .llm import PROVIDER_DISPLAY, ChatOptions, LLMError, LLMProvider, LLMService, TestResult
 from .memory import MemoryExtraction, MemoryManager
+from .pack_creator import create_pack
 from .pack_transfer import PackTransferError, export_pack, install_pack_zip, inspect_pack_zip, pack_summary
 from .persona_editor import (
     DEFAULT_TEST_TEXT,
@@ -879,6 +880,7 @@ class Orchestrator:
             "pack.export": self.handle_pack_export,
             "pack.inspect": self.handle_pack_inspect,
             "pack.import": self.handle_pack_import,
+            "pack.create": self.handle_pack_create,
             "persona.get": self.handle_persona_get,
             "persona.preview": self.handle_persona_preview,
             "persona.test": self.handle_persona_test,
@@ -1671,6 +1673,46 @@ class Orchestrator:
         self.logger.info("Zaimportowano paczkę: %s (%s)", result["id"], result["name"])
         await self.hub.broadcast("snapshot", self.build_snapshot())
         await self.hub.send_to(client, "pack.import.result", result)
+
+    async def handle_pack_create(self, client: Client, payload: dict[str, Any]) -> None:
+        """Kreator postaci: generuje nową paczkę z pól formularza (M3-10)."""
+        overwrite = bool(payload.get("overwrite"))
+        try:
+            result = create_pack(
+                self.config,
+                payload,
+                overwrite=overwrite,
+                existing_ids=self._pack_existing_ids(),
+            )
+        except PackTransferError as exc:
+            await self.hub.send_to(
+                client,
+                "pack.create.result",
+                {
+                    "ok": False,
+                    "kind": "pack_create",
+                    "detail": str(exc),
+                    "code": exc.code,
+                    "needsOverwrite": exc.needs_overwrite,
+                    "problems": exc.problems,
+                },
+            )
+            return
+        except Exception as exc:  # pragma: no cover - defensywnie
+            self.logger.warning("Kreator postaci: nieudany zapis (%s)", exc.__class__.__name__)
+            await self.hub.send_to(
+                client,
+                "pack.create.result",
+                {"ok": False, "kind": "pack_create", "detail": "Nie udało się utworzyć postaci."},
+            )
+            return
+        self.packs, self.pack_problems = load_packs(self.config.packs_dir)
+        if self.active_companion_id not in self.packs:
+            self.active_companion_id = sorted(self.packs)[0] if self.packs else None
+            self.settings.set_active_companion_id(self.active_companion_id)
+        self.logger.info("Utworzono postać: %s (%s)", result["id"], result["name"])
+        await self.hub.broadcast("snapshot", self.build_snapshot())
+        await self.hub.send_to(client, "pack.create.result", result)
 
     # ------------------------------------------------- persona editor (M3-02)
     def _require_pack_payload(self, payload: dict[str, Any]) -> tuple[Pack | None, dict[str, Any] | None]:

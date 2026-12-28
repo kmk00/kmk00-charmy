@@ -26,6 +26,7 @@ import type {
 } from '../shared/protocol';
 import { EMOTIONS, bubbleLanguageLabel, providerLabel } from '../shared/protocol';
 import { AvatarInspector } from './AvatarInspector';
+import { CharacterCreatorModal, type CreatorStatus } from './CharacterCreator';
 import { VoiceWizard } from './VoiceWizard';
 
 // ---------------------------------------------------------------------------
@@ -247,6 +248,9 @@ export function App() {
   const [voicePrep, setVoicePrep] = useState<VoicePrepareResult | null>(null);
   const [voiceSample, setVoiceSample] = useState<VoiceTestResult | null>(null);
   const [voiceSaveResult, setVoiceSaveResult] = useState<VoiceSaveResult | null>(null);
+  const [creatorOpen, setCreatorOpen] = useState(false);
+  const [creatorStatus, setCreatorStatus] = useState<CreatorStatus | null>(null);
+  const creatorActivateRef = useRef(false);
   const resetVoiceWizard = useCallback(() => {
     setVoicePrep(null);
     setVoiceSample(null);
@@ -608,6 +612,40 @@ export function App() {
           client.send('packs.list', {});
           break;
         }
+        case 'pack.create.result': {
+          if (payload?.ok) {
+            const detail =
+              `Utworzono postać ${payload.name} (${payload.id})` +
+              (payload?.overwritten ? ' — nadpisano istniejącą paczkę' : '') +
+              ` · persona ${payload.personaChars ?? '?'} znaków, ${payload.examplesCount ?? '?'} przykładów.`;
+            setCreatorStatus({
+              pending: false,
+              ok: true,
+              detail,
+              createdId: String(payload.id ?? ''),
+              createdName: String(payload.name ?? ''),
+              warnings: Array.isArray(payload?.warnings) ? payload.warnings.map(String) : [],
+            });
+            pushToast(`Nowa postać gotowa: ${payload.name}`, 'ok');
+            client.send('packs.list', {});
+            setCreatorOpen(false);
+            if (creatorActivateRef.current && payload.id) {
+              client.send('companion.activate', { companionId: String(payload.id) });
+            }
+          } else {
+            const detail = String(payload?.detail ?? 'Nie udało się utworzyć postaci.');
+            setCreatorStatus({
+              pending: false,
+              ok: false,
+              detail,
+              code: payload?.code ? String(payload.code) : undefined,
+              problems: Array.isArray(payload?.problems) ? payload.problems.map(String) : [],
+              needsOverwrite: Boolean(payload?.needsOverwrite),
+            });
+            pushToast(`Kreator postaci: ${detail}`, 'error');
+          }
+          break;
+        }
         case 'diagnostics.result': {
           setDiagnostics(payload as DiagnosticsInfo);
           break;
@@ -709,6 +747,18 @@ export function App() {
   }, [snapshot]);
 
   const openGlobal = (tab: GlobalTab = 'general') => setModal({ kind: 'global', tab });
+  const openCreator = () => {
+    setCreatorStatus(null);
+    creatorActivateRef.current = true;
+    setCreatorOpen(true);
+  };
+  const submitCreator = (payload: Record<string, unknown>, activate: boolean) => {
+    creatorActivateRef.current = activate;
+    setCreatorStatus({ pending: true });
+    if (!send('pack.create', payload)) {
+      setCreatorStatus({ pending: false, ok: false, detail: 'Brak połączenia z rdzeniem.' });
+    }
+  };
   const openCompanion = (companionId: string, tab: CompanionTab = 'persona') => {
     setMemory(null);
     setLlmTest(null);
@@ -735,17 +785,41 @@ export function App() {
   const showKeyHint = settings && !settings.opencode?.hasKey && activeCompanion?.llm.provider === 'opencode-go';
 
   return (
-    <div className="app">
+    <div className="app ww-app">
+      <div className="ww-bg" aria-hidden="true">
+        <span className="ww-orbit ww-orbit-1" />
+        <span className="ww-orbit ww-orbit-2" />
+        <span className="ww-starfield" />
+        <span className="ww-scanline" />
+      </div>
       <header className="topbar">
         <div className="brand">
           <div className="logo" aria-hidden="true">
-            C
+            <span className="logo-glyph">C</span>
           </div>
           <div className="brand-text">
             <h1>Charmy</h1>
-            <p>desktop companion</p>
+            <p>Resonance terminal</p>
           </div>
         </div>
+        <nav className="ww-nav" aria-label="Główna nawigacja">
+          <button
+            type="button"
+            className="ww-nav-item active"
+            onClick={() => document.querySelector('.main')?.scrollTo({ top: 0, behavior: 'smooth' })}
+          >
+            Terminal
+          </button>
+          <button type="button" className="ww-nav-item" onClick={() => openGlobal('packs')}>
+            Postacie
+          </button>
+          <button type="button" className="ww-nav-item" onClick={() => openGlobal('diagnostics')}>
+            Diagnostyka
+          </button>
+          <button type="button" className="ww-nav-item" onClick={() => openGlobal('general')}>
+            Ustawienia
+          </button>
+        </nav>
         <div className="top-actions">
           {activeCompanion && (
             <div className="active-chip" title="Aktywna postać na pulpicie">
@@ -757,8 +831,8 @@ export function App() {
             <span className="dot" />
             {conn === 'online' ? 'Core online' : conn === 'connecting' ? 'Łączenie…' : 'Core offline'}
           </span>
-          <button className="btn" onClick={() => openGlobal('general')}>
-            <span aria-hidden="true">⚙</span> Ustawienia globalne
+          <button className="btn ww-admin-btn" onClick={() => openGlobal('general')}>
+            <span aria-hidden="true">⚙</span> Panel admina
           </button>
           <button className="btn ghost" onClick={() => window.charmy.hidePanel()} title="Ukryj panel (zostaje w tray)">
             Ukryj
@@ -795,19 +869,75 @@ export function App() {
             <span className="banner-icon">!</span>
             <div>
               <strong>Nie znaleziono żadnych paczek postaci.</strong>
-              <div className="muted">Sprawdź katalog packs/companions w repozytorium.</div>
+              <div className="muted">Użyj kreatora „Nowa postać” albo zaimportuj paczkę ZIP w panelu administracyjnym.</div>
             </div>
+            <button className="btn small primary" onClick={openCreator}>
+              + Nowa postać
+            </button>
           </div>
         )}
 
-        <section>
+        <section className="ww-hero">
+          <div className="ww-hero-copy">
+            <div className="ww-kicker">
+              <span className="ww-kicker-mark">◆</span> TERMINAL // PUNKTY REZONANSU
+            </div>
+            <h2>Obudź nowy rezonans</h2>
+            <p>
+              Każda postać to osobny rdzeń: awatar, osobowość, głos, pamięć i mózg. Wybierz aktywną towarzyszkę albo stwórz nową
+              i dodaj ją do terminala.
+            </p>
+            <div className="ww-hero-actions">
+              <button type="button" className="btn primary ww-primary" onClick={openCreator} data-open-creator="hero">
+                ✦ Nowa postać
+              </button>
+              <button type="button" className="btn ghost" onClick={() => openGlobal('packs')}>
+                Centrum paczek
+              </button>
+              <button type="button" className="btn ghost" onClick={() => openGlobal('diagnostics')}>
+                Diagnostyka
+              </button>
+            </div>
+          </div>
+          <div className="ww-hero-metrics">
+            <div className="ww-metric">
+              <span className="ww-metric-label">AKTYWNY REZONANS</span>
+              <strong>{activeCompanion?.name ?? '—'}</strong>
+              <small>{activeCompanion ? `${providerLabel(activeCompanion.llm.provider)} · ${activeCompanion.voice.engine}` : 'brak aktywnej postaci'}</small>
+            </div>
+            <div className="ww-metric">
+              <span className="ww-metric-label">REZONATORY</span>
+              <strong>{snapshot?.companions.length ?? '—'}</strong>
+              <small>paczki w terminalu</small>
+            </div>
+            <div className="ww-metric">
+              <span className="ww-metric-label">MÓZG</span>
+              <strong>{health?.llm?.ok ? 'GOTOWY' : health?.llm ? 'OFFLINE' : '…'}</strong>
+              <small>{health?.llm?.model || 'sprawdzanie silnika'}</small>
+            </div>
+            <div className="ww-metric">
+              <span className="ww-metric-label">GŁOS / SŁUCH</span>
+              <strong>{health?.tts?.ok && health?.asr?.ok ? 'GOTOWE' : health?.tts?.ok || health?.asr?.ok ? 'CZĘŚCIOWO' : '…'}</strong>
+              <small>Qwen3-TTS · VoxCPM2 · whisper</small>
+            </div>
+          </div>
+        </section>
+
+        <section className="ww-section">
           <div className="section-head">
             <div>
+              <div className="ww-section-kicker">01 // REZONATORY</div>
               <h2>Postacie</h2>
               <span>Wybierz, kto ma być teraz na pulpicie. Każda ma własną osobowość, głos, pamięć i mózg.</span>
             </div>
+            <div className="ww-section-tools">
+              <span className="ww-count">{snapshot?.companions.length ?? 0} na pokładzie</span>
+              <button type="button" className="btn small primary ww-primary" onClick={openCreator} data-open-creator="section">
+                + Nowa postać
+              </button>
+            </div>
           </div>
-          <div className="cards">
+          <div className="cards ww-cards">
             {snapshot?.companions.map((c) => (
               <CharacterCard
                 key={c.id}
@@ -816,13 +946,38 @@ export function App() {
                 onSettings={() => openCompanion(c.id, 'persona')}
               />
             ))}
+            <button type="button" className="char-card ww-resonator ww-add-card" onClick={openCreator} data-open-creator="card" title="Utwórz nową postać">
+              <div className="ww-add-art">
+                <span className="ww-add-plus">+</span>
+                <span className="type-badge">NOWY SLOT</span>
+              </div>
+              <div className="char-body">
+                <div className="ww-card-id">CONVENE // KREATOR</div>
+                <h3>Nowa postać</h3>
+                <p className="tagline">
+                  Zdefiniuj imię, awatar, archetyp, głos i mózg. Charmy wygeneruje paczkę, personę, przykłady i reakcje na dotyk.
+                </p>
+                <div className="ww-add-points">
+                  <span>01 Tożsamość</span>
+                  <span>02 Awatar</span>
+                  <span>03 Osobowość</span>
+                  <span>04 Głos i mózg</span>
+                </div>
+                <div className="char-actions">
+                  <span className="btn small primary ww-primary">✦ Otwórz kreator</span>
+                </div>
+              </div>
+            </button>
           </div>
         </section>
 
         <section className="lower">
-          <div className="panel-card">
+          <div className="panel-card ww-panel">
             <div className="card-head">
-              <h3>Silniki</h3>
+              <div>
+                <div className="ww-section-kicker">02 // DIAGNOSTYKA SILNIKÓW</div>
+                <h3>Silniki rezonansu</h3>
+              </div>
               <button className="btn small ghost" onClick={() => openGlobal('engines')}>
                 Szczegóły
               </button>
@@ -842,9 +997,12 @@ export function App() {
             </div>
           </div>
 
-          <div className="panel-card" data-autonomy="card">
+          <div className="panel-card ww-panel" data-autonomy="card">
             <div className="card-head">
-              <h3>Autonomia</h3>
+              <div>
+                <div className="ww-section-kicker">03 // AUTONOMIA</div>
+                <h3>Rytm obecności</h3>
+              </div>
               <div className="btn-row">
                 {autonomy?.focusMode && autonomy.focusMode !== 'off' && (
                   <span className="mini-badge warn" data-autonomy="focus-badge">
@@ -918,6 +1076,10 @@ export function App() {
           onPackFileSelected={requestPackInspect}
           onPackImport={requestPackImport}
           onPackCancelPreview={cancelPackPreview}
+          onOpenCreator={() => {
+            setModal(null);
+            openCreator();
+          }}
         />
       )}
 
@@ -960,6 +1122,19 @@ export function App() {
         />
       )}
 
+      {creatorOpen && (
+        <CharacterCreatorModal
+          existingIds={(snapshot?.companions ?? []).map((c) => c.id)}
+          status={creatorStatus}
+          onClose={() => {
+            if (creatorStatus?.pending) return;
+            setCreatorOpen(false);
+            setCreatorStatus(null);
+          }}
+          onSubmit={submitCreator}
+        />
+      )}
+
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={`toast ${t.level}`}>
@@ -979,38 +1154,53 @@ export function App() {
 function CharacterCard({ companion, onActivate, onSettings }: { companion: Companion; onActivate: () => void; onSettings: () => void }) {
   const initial = companion.name.trim().charAt(0).toUpperCase() || '?';
   const typeLabel = companion.avatar.type === 'vrm' ? 'VRM 3D' : 'Live2D';
+  const engineShort = companion.voice.engine === 'voxcpm2' ? 'VoxCPM2' : 'Qwen3-TTS';
   return (
-    <article className={`char-card ${companion.active ? 'active' : ''}`}>
+    <article className={`char-card ww-resonator ${companion.active ? 'active' : ''}`}>
       <div className={`char-art type-${companion.avatar.type}`}>
         <span className="art-halo" aria-hidden="true" />
+        <span className="ww-card-stars" aria-hidden="true">
+          ✦ ✦ ✦ ✦ ✦
+        </span>
         <span className="monogram" aria-hidden="true">
           {initial}
         </span>
         <span className="type-badge">{typeLabel}</span>
         {companion.active && <span className="active-ribbon">na pulpicie</span>}
+        <span className="ww-art-wave" aria-hidden="true" />
       </div>
       <div className="char-body">
+        <div className="ww-card-id">
+          RESONATOR // {companion.id.toUpperCase()}
+          {companion.active && <span className="ww-card-live">● LIVE</span>}
+        </div>
         <div className="char-title">
           <h3>{companion.name}</h3>
           {!companion.adult && <span className="tag-soft">canon</span>}
         </div>
         <p className="tagline">{companion.tagline}</p>
+        <div className="ww-card-stats">
+          <div title="Mózg">
+            <span className="ww-stat-k">MÓZG</span>
+            <span className="ww-stat-v">✦ {providerLabel(companion.llm.provider)}</span>
+            <small>{companion.llm.model}</small>
+          </div>
+          <div title="Głos">
+            <span className="ww-stat-k">GŁOS</span>
+            <span className="ww-stat-v">♪ {engineShort}</span>
+            <small>{companion.voice.mode === 'clone' ? 'klon zero-shot' : 'placeholder'}</small>
+          </div>
+        </div>
         <div className="chips">
           <span className="chip" title="Język dymka">
             💬 {bubbleLanguageLabel(companion.bubble.language)}
-          </span>
-          <span className="chip" title="Mózg">
-            ✦ {providerLabel(companion.llm.provider)} · {companion.llm.model}
-          </span>
-          <span className="chip" title="Głos">
-            ♪ {companion.voice.engine}
           </span>
           <span className="chip" title="Relacja">
             ♡ {RELATION_LABELS[companion.relationship.mode] ?? companion.relationship.mode}
           </span>
         </div>
         <div className="char-actions">
-          <button className={`btn ${companion.active ? 'active' : 'primary'}`} onClick={onActivate} disabled={companion.active}>
+          <button className={`btn ${companion.active ? 'active' : 'primary ww-primary'}`} onClick={onActivate} disabled={companion.active}>
             {companion.active ? '● Aktywna' : 'Uruchom'}
           </button>
           <button className="btn ghost" onClick={onSettings}>
@@ -1065,9 +1255,14 @@ function ModalShell({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal" role="dialog" aria-modal="true">
+      <div className="modal ww-modal" role="dialog" aria-modal="true">
+        <div className="ww-modal-topline" aria-hidden="true">
+          <span>CHARMYS // SYSTEM TERMINAL</span>
+          <span>RESONANCE INTERFACE</span>
+        </div>
         <div className="modal-header">
           <div>
+            <div className="ww-modal-kicker">TERMINAL // KONFIGURACJA</div>
             <h2>{title}</h2>
             {subtitle && <div className="modal-sub">{subtitle}</div>}
           </div>
@@ -1075,9 +1270,10 @@ function ModalShell({
             ✕
           </button>
         </div>
-        <div className="tabs">
-          {tabs.map((t) => (
+        <div className="tabs ww-tabs">
+          {tabs.map((t, i) => (
             <button key={t.id} className={`tab ${activeTab === t.id ? 'active' : ''}`} onClick={() => onTab(t.id)}>
+              <span className="ww-tab-num">{String(i + 1).padStart(2, '0')}</span>
               {t.label}
             </button>
           ))}
@@ -1122,6 +1318,7 @@ function GlobalSettingsModal({
   onPackFileSelected,
   onPackImport,
   onPackCancelPreview,
+  onOpenCreator,
 }: {
   snapshot: Snapshot;
   settings: Settings;
@@ -1146,6 +1343,7 @@ function GlobalSettingsModal({
   onPackFileSelected: (fileName: string, dataBase64: string) => void;
   onPackImport: (overwrite: boolean) => void;
   onPackCancelPreview: () => void;
+  onOpenCreator: () => void;
 }) {
   const [apiKey, setApiKey] = useState('');
   const [confirming, setConfirming] = useState(false);
@@ -1245,7 +1443,7 @@ function GlobalSettingsModal({
   const dndActive = snapshot.autonomy?.dndUntil && new Date(snapshot.autonomy.dndUntil).getTime() > Date.now();
 
   return (
-    <ModalShell title="Ustawienia globalne" subtitle="Wspólne dla całej aplikacji. Nadpisania per postać są w ustawieniach postaci." tabs={tabs} activeTab={tab} onTab={(t) => onTab(t as GlobalTab)} onClose={onClose}>
+    <ModalShell title="Panel administracyjny" subtitle="Centrum sterowania Charmy — ustawienia globalne, silniki, autonomia, paczki i diagnostyka." tabs={tabs} activeTab={tab} onTab={(t) => onTab(t as GlobalTab)} onClose={onClose}>
       {tab === 'general' && (
         <>
           <div className="field-row">
@@ -1753,8 +1951,11 @@ function GlobalSettingsModal({
             <button className="btn small" onClick={onPacksRefresh}>
               Odśwież
             </button>
+            <button className="btn small primary" onClick={onOpenCreator} data-open-creator="packs">
+              + Nowa postać
+            </button>
             <span className="field-hint">
-              Eksport zapisuje ZIP w <span className="mono">data/exports/packs/</span> (tylko pliki tekstowe; prywatne refy głosu są usuwane). Import przyjmuje ZIP z manifestem Charmy.
+              Kreator postaci tworzy nową paczkę od zera; eksport zapisuje ZIP w <span className="mono">data/exports/packs/</span>, import przyjmuje ZIP z manifestem Charmy.
             </span>
           </div>
           {packAction?.message && (

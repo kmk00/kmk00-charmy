@@ -24,6 +24,28 @@ Chronologiczny zapis pracy nad projektem. Każdy wpis: data, zrobione, decyzje, 
 
 ---
 
+## 2026-12-28 — Resonance Terminal: przebudowa UI (Wuthering Waves) + kreator nowej postaci (M3-10, M3-11)
+
+**Zrobione:**
+- **Kreator postaci — Core (`M3-10`):** `services/core/charmy_core/pack_creator.py` + WS `pack.create` → `pack.create.result` (CONTRACT §5.13, v0.14). Waliduje id/imię/tagline/relację (romans tylko `adult=true` + `canon=original`), awatar (`live2d/haru` lub `vrm/vrm-sample`), silnik głosu (`qwen3-tts`/`voxcpm2`), provider LLM (`opencode-go`/`ollama`), język dymka, archetyp (`spokojna`/`energiczna`/`tsundere`/`mentorka`/`tajemnicza`/`zartobliwa`) i powitanie; generuje `pack.yaml`, `persona.md` (auto z archetypu/tła albo własna ≤ 20 000 znaków), `examples.jsonl` (4 startowe przykłady lub własne), `events.yaml` (6 reakcji × 3 warianty); walidacja `load_pack()`, zapis atomowy (staging + backup + rollback), kolizja id → `pack_exists` + `needsOverwrite` (wymaga `overwrite: true`); po sukcesie reload paczek + broadcast `snapshot`.
+- **Kreator postaci — UI:** `apps/desktop/src/panel/CharacterCreator.tsx` — modal `CONVENE // KREATOR POSTACI` z 5 sekcjami (01 Tożsamość rezonansu, 02 Forma awatara, 03 Osobowość i głos postaci, 04 Głos/mózg/dymek, 05 Powitanie), podglądem karty na żywo (monogram, chipy, meta), auto-id z imienia, walidacją romansu, potwierdzeniem nadpisania istniejącego id i opcją „Ustaw nową postać jako aktywną”; otwierany z hero, kafelka „Nowa postać”, sekcji Postacie i zakładki Paczki w panelu administracyjnym. Zdarzenie `pack.create.result` w `App.tsx`: toast, odświeżenie listy paczek, zamknięcie modala, opcjonalna aktywacja nowej postaci.
+- **Przebudowa UI (`M3-11`, inspiracja Wuthering Waves):** nowy motyw „Resonance Terminal” w `panel.css` + nowa struktura w `App.tsx`: obsydian + akwamaryn + złoto, ścięte narożniki, orbity/pole gwiazd/siatka, topbar z nawigacją `Terminal / Postacie / Diagnostyka / Ustawienia` i przyciskiem `Panel admina`; hero „Obudź nowy rezonans” z 4 metrykami (aktywny rezonans, liczba rezonatorów, mózg, głos/słuch); pionowe karty „Rezonatorów” (portret z rangami ★, badge Live2D/VRM, statystyki MÓZG/GŁOS, akcje) + kafelek „Nowa postać”; `Panel administracyjny` z numerowanymi zakładkami 01–07; restyling formularzy, przycisków, toggle, kart, paczek, pamięci, diagnostyki, toastów. Zachowane wszystkie klasy/`data-*` używane przez automatyzację Electrona; nowe elementy kreatora mają `data-creator-*`.
+- **Testy:** `services/core/tests/test_pack_creator.py` (4 testy: generator + `load_pack`, archetypy/powitanie/własna persona, walidacja + overwrite, przepływ WS `pack.create` z `snapshot` i `pack_exists`/`overwrite`).
+- **Dokumentacja:** `CONTRACT.md` v0.14 (§5.13 + komunikaty), `DECISIONS.md` ADR-044, `CHECKLIST.md` M3-10/M3-11, `FAQ.md`, `SETUP.md`, `CHANGELOG.md`, `PLAN.md`, `README.md`, `.docs/README.md`, `.docs/PROGRESS.md`.
+
+**Weryfikacja:** `uv run --project services/core pytest -q` → **`206 passed, 1 skipped`**; `cd apps/desktop && npx tsc --noEmit -p tsconfig.json` OK; `npx vite build` OK. Na żywo (Electron z izolowanym `CHARMY_DATA_DIR=/tmp/charmy-ww-data` i `CHARMY_PACKS_DIR=/tmp/charmy-ww-packs`, prawdy rdzeń + kopia `secrets.json`): wypełniono kreator (`Yuki Amamiya`, `yuki-amamiya`, tagline, tło, Live2D/Spokojna, dymek PL, OpenCode Go `deepseek-v4.1-flash`, Qwen3-TTS), podgląd karty aktualny, „Utwórz postać” → nowa postać utworzona, panel pokazał 3 rezonatory, `Yuki Amamiya` aktywna, paczka w izolowanym katalogu zawiera `pack.yaml`, `persona.md`, `examples.jsonl`, `events.yaml`.
+
+**Screenshoty (subagent `docs-screenshots`):**
+- `M3-25-panel-terminal-ww.png` — nowy główny Terminal (hero, karty Kana/Shiori, kafelek „Nowa postać”).
+- `M3-26-panel-admin-settings-ww.png` — Panel administracyjny → Ogólne.
+- `M3-27-panel-admin-packs-ww.png` — Panel administracyjny → Paczki (lista + `+ Nowa postać` + import ZIP).
+- `M3-28-creator-postaci-ww.png` — wypełniony Kreator postaci z podglądem karty.
+- `M3-29-panel-nowa-postac-ww.png` — Terminal po utworzeniu `Yuki Amamiya` (3 rezonatory, nowa postać aktywna).
+
+**Następny krok:** testy ręczne kreatora (np. utworzenie postaci z relacją romance/mentor, nadpisanie istniejącej paczki, aktywacja/odświeżenie overlayu nowej postaci), ew. kreator w wersji EN, edycja `examples.jsonl` nowej postaci w edytorze persony.
+
+---
+
 ## 2026-12-28 — Uruchamianie dwuklikiem: skrót „Charmy” na pulpicie + instrukcje (M3-06)
 
 **Zrobione:**

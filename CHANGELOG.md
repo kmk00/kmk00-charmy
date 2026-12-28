@@ -16,7 +16,7 @@ M0 zamknięte, M2 i M3 w toku. Szczegóły, pomiary i otwarte testy ręczne:
 | M0 — fundamenty i spike | ✅ | Dokumentacja, kontrakt integracyjny, działający pionowy wycinek, wybór Qwen3-TTS; bake-off z klipem użytkownika nadal otwarty |
 | M1 — pionowy wycinek | 🟡 (testy ręczne) | Panel + overlay, Live2D/VRM, oba silniki TTS, pamięć, PTT/ASR, interakcje, autonomia, OpenCode Go, NFR-01 |
 | M2 — naturalność | 🟡 | 50 scenariuszy eval, sędzia strict-v2, 20 przykładów few-shot + reguła otwarć + iteracja anty-kopiowania, character bible Kany z przeglądem otwarć i pełnym evalem, stany postaci (7 nastrojów), pamięć v2 (wagi, sprzeczności, konsolidacja, wątki w autonomii), autonomia v2 (dyrektor z historią decyzji, tryby skupienia, inteligentniejsze triggery), refy emocji, aizuchi, NFR-01; brakuje opcjonalnego podglądu ekranu i docelowego awatara (wymagają decyzji użytkownika) |
-| M3 — paczki i wygoda | ✅ | Import/eksport paczek ZIP, edytor persony, inspektor mapowań awatara z podglądem na żywo, kreator głosu w panelu, drugi silnik TTS, diagnostyka + logi z redakcją + backupy pamięci, integracja z pulpitem + autostart + paczki AppImage/deb + skrypty środowisk, dokumentacja użytkownika |
+| M3 — paczki i wygoda | ✅ | Import/eksport paczek ZIP, edytor persony, inspektor mapowań awatara z podglądem na żywo, kreator głosu w panelu, drugi silnik TTS, diagnostyka + logi z redakcją + backupy pamięci, integracja z pulpitem + autostart + paczki AppImage/deb + skrypty środowisk, kreator nowej postaci (`pack.create`), przebudowa UI Resonance Terminal w stylu Wuthering Waves (Panel administracyjny, karty rezonatorów), dokumentacja użytkownika |
 
 ### Dodane
 
@@ -27,6 +27,14 @@ M0 zamknięte, M2 i M3 w toku. Szczegóły, pomiary i otwarte testy ręczne:
 - **Aplikacja desktop** — Electron 45 + TypeScript + React 19 + Vite 8: panel z kartami postaci, ustawieniami globalnymi
   i per postać (Persona, Dymek, Głos, Mózg, Autonomia, Pamięć) oraz przezroczysty overlay always-on-top z dymkiem,
   paskiem postępu i stanami „Słucham… / Zapisuję… / Myśli”. Electron sam startuje rdzeń, panel chowa się do tray.
+- **Resonance Terminal — przebudowa UI i kreator postaci (M3-10, M3-11)** — panel w stylu Wuthering Waves (obsydian,
+  akwamaryn, złoto, ścięte narożniki, siatka/orbity): topbar z nawigacją `Terminal / Postacie / Diagnostyka / Ustawienia`
+  + `Panel admina`, hero „Obudź nowy rezonans” z metrykami, pionowe karty „Rezonatorów” z rangami i statystykami
+  MÓZG/GŁOS, kafelek „Nowa postać” oraz **Panel administracyjny** z 7 numerowanymi zakładkami (Ogólne, Mózg i API,
+  Autonomia, Silniki, Prywatność, Diagnostyka, Paczki). **Kreator postaci** (`pack.create` → `pack.create.result`,
+  `CharacterCreator.tsx`, `pack_creator.py`) tworzy od zera pełną paczkę postaci (5 sekcji formularza, podgląd karty
+  na żywo, 6 archetypów, auto-persona lub własna ≤ 20 000 znaków, 4 przykłady, 6 reakcji × 3 warianty, wybór
+  Live2D/VRM, Qwen3-TTS/VoxCPM2, OpenCode Go/Ollama, powitanie, nadpisanie id, automatyczna aktywacja).
 - **Postacie jako paczki** — `packs/companions/kana` (Arima Kana, Live2D, prywatna, przyjacielska, granice no-romance)
   i `packs/companions/shiori` (oryginalna dorosła Kurose Shiori, VRM 3D); `pack.yaml`, `persona.md`, `examples.jsonl`,
   `events.yaml`. Przełączanie postaci bez restartu zmienia awatar, personę, głos, pamięć i mózg.

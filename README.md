@@ -216,11 +216,27 @@ Skrót na pulpicie (M3-06): `scripts/install-desktop.sh` instaluje ikonę i wpis
 
 Autonomia v2 (M2-08): prawdziwe zrzuty panelu (`capturePage()`, scenariusz `autonomyv2`, mock LLM, autonomiczne odzywki wyłączone env, izolowane `data/` i `packs/`, `data/logs/autonomy.jsonl` z 4 decyzjami sprzed 130/80/35/8 minut). W Ustawieniach globalnych → Autonomia: przełączniki „Autonomia włączona” (on) / „Wycisz mowę autonomiczną” (off) / „Nie przeszkadzać (DND)” (`15 min`, `30 min`, `60 min`), blok „Tryb skupienia” z przyciskami `wyłączony`, **`praca`** (aktywny, różowy), `nauka`, `relaks` — kliknięcie przełączyło `["off"] → "work"`, pola `Budżet odzywek na godzinę` = 3, `na dzień` = 12, `Minimalny odstęp między odzywkami (s)` = 900, `Próg bezczynności (s)` = 900 i info-box o historii decyzji (`data/logs/autonomy.jsonl`) oraz 7 minutach ciszy po wiadomości. W panelu karta „Autonomia” pokazuje badge `tryb: praca` i `czuwa` oraz historię: `milczy late_night mock: staying quiet 19:24`, `odezwała się open_loop due loop: exam follow-up 18:57`, `milczy idle mock: staying quiet 18:12`, `odezwała się startup mock: feels like a good moment 17:22` (`snapshotFocusMode: "work"`, `snapshotHistoryLen: 4`); silniki: `Mózg (LLM) Mock · mock-1 — Mock provider gotowy`, `Głos (TTS) wyłączone (CHARMY_TTS_DISABLE=1)`, `Słuch (ASR) faster-whisper dostępny (model: small)`.
 
+| Resonance Terminal (M3-10, M3-11) — hero „Obudź nowy rezonans”, metryki, karty Kana/Shiori i kafel „Nowa postać” | Panel administracyjny (7 zakładek 01–07) → 01 Ogólne |
+|---|---|
+| ![Resonance Terminal — główny ekran](.docs/screenshots/M3-25-panel-terminal-ww.png) | ![Panel administracyjny — Ogólne](.docs/screenshots/M3-26-panel-admin-settings-ww.png) |
+
+| Panel administracyjny → 07 Paczki: „Twoje paczki (2)”, „+ Nowa postać”, import ZIP | Kreator postaci — Yuki Amamiya, formularz + podgląd karty |
+|---|---|
+| ![Panel administracyjny — Paczki](.docs/screenshots/M3-27-panel-admin-packs-ww.png) | ![Kreator postaci — Yuki Amamiya](.docs/screenshots/M3-28-creator-postaci-ww.png) |
+
+| Terminal po utworzeniu postaci (`pack.create`): 3 rezonatory — Yuki Amamiya aktywna (`NA PULPICIE`), topbar `Yuki Amamiya`, metryki `REZONATORY 3` |
+|---|
+| ![Terminal — nowa postać Yuki Amamiya](.docs/screenshots/M3-29-panel-nowa-postac-ww.png) |
+
+Przebudowa UI (M3-10, M3-11): styl Wuthering Waves „Resonance Terminal” (obsydian + akwamaryn + złoto, ścięte narożniki), hero z metrykami, karty Rezonatorów i kafel „Nowa postać”, Panel administracyjny z 7 zakładkami (`01 Ogólne` … `07 Paczki`) oraz Kreator nowej postaci (`CharacterCreatorModal`) z podglądem karty; po zapisie (`pack.create`) nowa postać `Yuki Amamiya` pojawia się w terminalu jako aktywny rezonator.
+
 Więcej (w tym indeks i sposób powstawania zrzutów): [`.docs/screenshots/README.md`](.docs/screenshots/README.md).
 
 ## Co działa teraz
 
 - **Panel** (Electron + React): karty postaci z badge'ami (język dymka, LLM, głos, relacja), ustawienia globalne (język dymka, ASR, klawisz PTT, autonomia, klucz OpenCode, silniki, prywatność) i per postać (persona, dymek, głos: silnik Qwen3-TTS/VoxCPM2 + placeholder/klon z klipu, mózg: OpenCode Go (domyślnie) / Ollama + model z listy live lub ręczny, autonomia: poziom/triggery, pamięć: fakty/epizody/wątki/stan relacji z edycją i usuwaniem).
+- **Resonance Terminal — UI w stylu Wuthering Waves** — topbar z nawigacją `Terminal / Postacie / Diagnostyka / Ustawienia` + `Panel admina`, hero „Obudź nowy rezonans” z metrykami (aktywny rezonans, liczba rezonatorów, mózg, głos/słuch), pionowe karty „Rezonatorów” (portret z rangami, badge Live2D/VRM, statystyki MÓZG/GŁOS, akcje) i kafelek „Nowa postać”; **Panel administracyjny** z 7 numerowanymi zakładkami: `01 Ogólne`, `02 Mózg i API`, `03 Autonomia`, `04 Silniki`, `05 Prywatność`, `06 Diagnostyka`, `07 Paczki` (lista, eksport/import ZIP, `+ Nowa postać`).
+- **Kreator nowej postaci (`pack.create`)** — modal „CONVENE // KREATOR POSTACI” z 5 sekcjami: tożsamość (imię, id, tagline, relacja/kanon/dorosłość), awatar (`Live2D · Haru` lub `VRM 3D · VRoid`), osobowość (6 archetypów + tło/styl mowy/własna persona ≤ 20 000 znaków), głos/mózg/dymek (Qwen3-TTS/VoxCPM2, OpenCode Go/Ollama, język dymka) i powitanie; podgląd karty na żywo, walidacja romansu (`adult=true` + `canon=original`), potwierdzenie nadpisania id i opcja automatycznej aktywacji. Rdzeń generuje kompletną paczkę `packs/companions/<id>/` (`pack.yaml`, `persona.md`, `examples.jsonl`, 6 reakcji × 3 warianty w `events.yaml`), waliduje `load_pack()` i broadcastuje `snapshot`; nowa postać od razu dostaje własną pamięć, głos i miejsce w Terminalu.
 - **Przełączanie postaci bez restartu** — zmienia się awatar, persona, głos, pamięć i profil LLM.
 - **Overlay** — przezroczyste okno always-on-top z awatarem i dymkiem; typewriter i pasek postępu zsynchronizowane z linią; stany „Słucham…/Myśli…”.
 - **Live2D** (sample Haru, `pixi-live2d-display` + Cubism Core): idle, mruganie, oddech, 11 emocji (nadpisywanie parametrów), proceduralne ruchy, lipsync (amplituda + samogłoski z japońskiego tekstu), look-at za kursorem, strefy dotyku (poke/pat/drag zweryfikowane prawdziwym kursorem X11; `pat` wygrywa z trwającym `poke`).
@@ -280,12 +296,12 @@ Cała dokumentacja żyje w [`.docs/`](.docs/README.md):
 | [`.docs/CHECKLIST.md`](.docs/CHECKLIST.md) | Szczegółowa, żywa checklista implementacji (156 zadań z ID i statusami) |
 | [`.docs/PROGRESS.md`](.docs/PROGRESS.md) | Dziennik postępu: co zrobione, pomiary, problemy, następne kroki |
 | [`.docs/RESEARCH.md`](.docs/RESEARCH.md) | Research i wyniki weryfikacji: modele TTS/LLM/ASR, awatary, źródła, licencje |
-| [`.docs/DECISIONS.md`](.docs/DECISIONS.md) | Log decyzji architektonicznych (ADR-001…ADR-043) |
-| [`.docs/CONTRACT.md`](.docs/CONTRACT.md) | Kontrakt integracyjny Core ↔ Desktop ↔ TTS worker ↔ paczki (v0.13) |
+| [`.docs/DECISIONS.md`](.docs/DECISIONS.md) | Log decyzji architektonicznych (ADR-001…ADR-044) |
+| [`.docs/CONTRACT.md`](.docs/CONTRACT.md) | Kontrakt integracyjny Core ↔ Desktop ↔ TTS worker ↔ paczki (v0.14, `pack.create` + UI M3-11) |
 | [`.docs/SETUP.md`](.docs/SETUP.md) | Co przygotować, jak uruchomić, testować i rozwiązywać problemy |
 | [`.docs/FAQ.md`](.docs/FAQ.md) | FAQ użytkownika: uruchomienie, klucze, głos, PTT, pamięć/backupy, autonomia, diagnostyka, prywatność |
 | [`CHANGELOG.md`](CHANGELOG.md) | Historia zmian (wersja 0.1.0, kamienie M0–M3, Dodane/Zmienione/Naprawione/Bezpieczeństwo) |
-| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (61 plików, osadzone obrazy) |
+| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (66 plików, osadzone obrazy) |
 | [`tools/evals/`](tools/evals/README.md) | Harness ewaluacji persony, scenariusze, metryki, wyniki i rekomendacje |
 
 ## Stack

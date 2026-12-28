@@ -481,6 +481,26 @@ export interface PackAction {
   message?: string;
 }
 
+export interface PackCreateResult {
+  ok: boolean;
+  kind?: 'pack_create';
+  id?: string;
+  name?: string;
+  tagline?: string;
+  overwritten?: boolean;
+  files?: string[];
+  warnings?: string[];
+  personaChars?: number;
+  examplesCount?: number;
+  avatar?: { type: string; model: string };
+  voice?: { engine: string; profile: string; placeholderVoice: string };
+  llm?: { provider: string; model: string };
+  detail?: string;
+  code?: string;
+  needsOverwrite?: boolean;
+  problems?: string[];
+}
+
 export interface DiagnosticsInfo {
   ok: boolean;
   at: string;
