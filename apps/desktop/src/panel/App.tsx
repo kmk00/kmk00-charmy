@@ -6,6 +6,9 @@ import type {
   DiagnosticsInfo,
   Health,
   MemorySnapshot,
+  PackAction,
+  PackInspectPreview,
+  PackSummary,
   ServerEvent,
   Settings,
   Snapshot,
@@ -106,7 +109,7 @@ interface Toast {
   message: string;
 }
 
-type GlobalTab = 'general' | 'api' | 'autonomy' | 'engines' | 'privacy' | 'diagnostics';
+type GlobalTab = 'general' | 'api' | 'autonomy' | 'engines' | 'privacy' | 'diagnostics' | 'packs';
 type CompanionTab = 'persona' | 'bubble' | 'voice' | 'llm' | 'autonomy' | 'memory';
 
 type ModalState =
@@ -174,6 +177,15 @@ function formatBytes(bytes: number | undefined | null): string {
   return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
 function formatUptime(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined) return '—';
   const total = Math.max(0, Math.floor(seconds));
@@ -202,6 +214,10 @@ export function App() {
   const [ttsTest, setTtsTest] = useState<TestResult | null>(null);
   const [diagnostics, setDiagnostics] = useState<DiagnosticsInfo | null>(null);
   const [diagAction, setDiagAction] = useState<DiagAction | null>(null);
+  const [packList, setPackList] = useState<PackSummary[] | null>(null);
+  const [packAction, setPackAction] = useState<PackAction | null>(null);
+  const [packPreview, setPackPreview] = useState<PackInspectPreview | null>(null);
+  const packFileRef = useRef<{ fileName: string; dataBase64: string } | null>(null);
 
   const clientRef = useRef<CoreClient | null>(null);
   const toastSeq = useRef(1);
@@ -250,6 +266,54 @@ export function App() {
     [send],
   );
 
+  const requestPacksList = useCallback(() => {
+    send('packs.list');
+  }, [send]);
+
+  const requestPackExport = useCallback(
+    (companionId: string) => {
+      setPackAction({ pending: true, kind: 'export', message: `Eksportuję paczkę ${companionId}…` });
+      if (!send('pack.export', { companionId })) {
+        setPackAction({ pending: false, kind: 'export', ok: false, message: 'Brak połączenia z rdzeniem.' });
+      }
+    },
+    [send],
+  );
+
+  const requestPackInspect = useCallback(
+    (fileName: string, dataBase64: string) => {
+      packFileRef.current = { fileName, dataBase64 };
+      setPackPreview(null);
+      setPackAction({ pending: true, kind: 'inspect', message: `Sprawdzam paczkę ${fileName}…` });
+      if (!send('pack.inspect', { fileName, dataBase64 })) {
+        packFileRef.current = null;
+        setPackAction({ pending: false, kind: 'inspect', ok: false, message: 'Brak połączenia z rdzeniem.' });
+      }
+    },
+    [send],
+  );
+
+  const requestPackImport = useCallback(
+    (overwrite: boolean) => {
+      const file = packFileRef.current;
+      if (!file) {
+        setPackAction({ pending: false, kind: 'import', ok: false, message: 'Najpierw wybierz plik paczki (ZIP).' });
+        return;
+      }
+      setPackAction({ pending: true, kind: 'import', message: `Instaluję paczkę ${file.fileName}…` });
+      if (!send('pack.import', { fileName: file.fileName, dataBase64: file.dataBase64, overwrite })) {
+        setPackAction({ pending: false, kind: 'import', ok: false, message: 'Brak połączenia z rdzeniem.' });
+      }
+    },
+    [send],
+  );
+
+  const cancelPackPreview = useCallback(() => {
+    packFileRef.current = null;
+    setPackPreview(null);
+    setPackAction(null);
+  }, []);
+
   useEffect(() => {
     const client = new CoreClient();
     clientRef.current = client;
@@ -293,6 +357,61 @@ export function App() {
         case 'tts.test.result': {
           setTtsTest({ pending: false, ok: !!payload.ok, detail: String(payload.detail ?? ''), latencyMs: payload.latencyMs });
           pushToast(payload.ok ? 'Test głosu zlecony — posłuchaj na pulpicie.' : `Błąd głosu: ${payload.detail ?? 'nieznany'}`, payload.ok ? 'ok' : 'error');
+          break;
+        }
+        case 'packs.list.result': {
+          setPackList(Array.isArray(payload?.packs) ? (payload.packs as PackSummary[]) : []);
+          break;
+        }
+        case 'pack.export.result': {
+          if (payload?.ok) {
+            const message =
+              `Zapisano data/${payload.file} (${formatBytes(Number(payload?.sizeBytes) || 0)})` +
+              (payload?.privateVoiceStripped ? ' — usunięto prywatne refy głosu (placeholder)' : '');
+            setPackAction({ pending: false, kind: 'export', ok: true, message });
+            pushToast(`Paczka wyeksportowana: data/${payload.file}`, 'ok');
+          } else {
+            const detail = String(payload?.detail ?? 'Nie udało się wyeksportować paczki.');
+            setPackAction({ pending: false, kind: 'export', ok: false, message: detail });
+            pushToast(`Eksport paczki: ${detail}`, 'error');
+          }
+          break;
+        }
+        case 'pack.inspect.result': {
+          if (payload?.ok) {
+            setPackPreview(payload as PackInspectPreview);
+            setPackAction({
+              pending: false,
+              kind: 'inspect',
+              ok: true,
+              message: `Podgląd gotowy: ${payload.name} (${payload.id})${payload.existing ? ' — paczka o tym id już istnieje' : ''}.`,
+            });
+          } else {
+            packFileRef.current = null;
+            setPackPreview(null);
+            const detail = String(payload?.detail ?? 'Paczka nie przeszła walidacji.');
+            setPackAction({ pending: false, kind: 'inspect', ok: false, message: detail });
+            pushToast(`Import paczki: ${detail}`, 'error');
+          }
+          client.send('packs.list', {});
+          break;
+        }
+        case 'pack.import.result': {
+          if (payload?.ok) {
+            const message =
+              `Zainstalowano paczkę ${payload.id} (${payload.name})` +
+              (payload?.overwritten ? ' — nadpisano pliki paczki' : '') +
+              (payload?.privateVoiceStripped ? '; głos: placeholder (usunięte refy prywatne)' : '');
+            setPackAction({ pending: false, kind: 'import', ok: true, message });
+            pushToast(`Paczka zainstalowana: ${payload.name}`, 'ok');
+            packFileRef.current = null;
+            setPackPreview(null);
+          } else {
+            const detail = String(payload?.detail ?? 'Nie udało się zaimportować paczki.');
+            setPackAction({ pending: false, kind: 'import', ok: false, message: detail });
+            pushToast(`Import paczki: ${detail}`, 'error');
+          }
+          client.send('packs.list', {});
           break;
         }
         case 'diagnostics.result': {
@@ -591,6 +710,14 @@ export function App() {
           onExportLogs={requestExportLogs}
           onMemoryBackup={requestMemoryBackup}
           onMemoryImport={requestMemoryImport}
+          packList={packList}
+          packAction={packAction}
+          packPreview={packPreview}
+          onPacksRefresh={requestPacksList}
+          onPackExport={requestPackExport}
+          onPackFileSelected={requestPackInspect}
+          onPackImport={requestPackImport}
+          onPackCancelPreview={cancelPackPreview}
         />
       )}
 
@@ -771,6 +898,14 @@ function GlobalSettingsModal({
   onExportLogs,
   onMemoryBackup,
   onMemoryImport,
+  packList,
+  packAction,
+  packPreview,
+  onPacksRefresh,
+  onPackExport,
+  onPackFileSelected,
+  onPackImport,
+  onPackCancelPreview,
 }: {
   snapshot: Snapshot;
   settings: Settings;
@@ -787,19 +922,55 @@ function GlobalSettingsModal({
   onExportLogs: () => void;
   onMemoryBackup: () => void;
   onMemoryImport: (file: string) => void;
+  packList: PackSummary[] | null;
+  packAction: PackAction | null;
+  packPreview: PackInspectPreview | null;
+  onPacksRefresh: () => void;
+  onPackExport: (companionId: string) => void;
+  onPackFileSelected: (fileName: string, dataBase64: string) => void;
+  onPackImport: (overwrite: boolean) => void;
+  onPackCancelPreview: () => void;
 }) {
   const [apiKey, setApiKey] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [hourly, setHourly] = useState(String(settings.autonomy?.hourlyBudget ?? 3));
   const [daily, setDaily] = useState(String(settings.autonomy?.dailyBudget ?? 12));
   const [pendingImport, setPendingImport] = useState<string | null>(null);
+  const [overwriteOk, setOverwriteOk] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
   useEffect(() => {
     setHourly(String(settings.autonomy?.hourlyBudget ?? 3));
     setDaily(String(settings.autonomy?.dailyBudget ?? 12));
   }, [settings.autonomy?.hourlyBudget, settings.autonomy?.dailyBudget]);
   useEffect(() => {
     if (tab === 'diagnostics') onDiagnosticsRefresh();
-  }, [tab, onDiagnosticsRefresh]);
+    if (tab === 'packs') onPacksRefresh();
+  }, [tab, onDiagnosticsRefresh, onPacksRefresh]);
+  useEffect(() => {
+    setOverwriteOk(false);
+    setFileError(null);
+  }, [packPreview?.id, packPreview?.source, packPreview?.name]);
+
+  const onPickPackFile = async (input: HTMLInputElement): Promise<void> => {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.zip')) {
+      setFileError('Wybierz plik ZIP z paczką companiona (.zip).');
+      return;
+    }
+    if (file.size > 2_000_000) {
+      setFileError(`Plik paczki jest za duży (${formatBytes(file.size)}; limit 2 MB).`);
+      return;
+    }
+    setFileError(null);
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      onPackFileSelected(file.name, bytesToBase64(buf));
+    } catch (err) {
+      setFileError(`Nie udało się odczytać pliku: ${String(err)}`);
+    }
+  };
 
   const tabs: { id: GlobalTab; label: string }[] = [
     { id: 'general', label: 'Ogólne' },
@@ -808,6 +979,7 @@ function GlobalSettingsModal({
     { id: 'engines', label: 'Silniki' },
     { id: 'privacy', label: 'Prywatność' },
     { id: 'diagnostics', label: 'Diagnostyka' },
+    { id: 'packs', label: 'Paczki' },
   ];
   const diagBusy = !!diagAction?.pending;
 
@@ -1240,6 +1412,140 @@ function GlobalSettingsModal({
               </div>
             </>
           )}
+        </>
+      )}
+
+      {tab === 'packs' && (
+        <>
+          <div className="diag-toolbar">
+            <button className="btn small" onClick={onPacksRefresh}>
+              Odśwież
+            </button>
+            <span className="field-hint">
+              Eksport zapisuje ZIP w <span className="mono">data/exports/packs/</span> (tylko pliki tekstowe; prywatne refy głosu są usuwane). Import przyjmuje ZIP z manifestem Charmy.
+            </span>
+          </div>
+          {packAction?.message && (
+            <div className={`info-box ${packAction.ok === false ? 'warn' : packAction.ok ? 'ok' : ''}`}>
+              {packAction.pending ? '⏳ ' : packAction.ok === false ? '⚠ ' : '✓ '}
+              {packAction.message}
+            </div>
+          )}
+          <div>
+            <h4 className="diag-h">Twoje paczki ({packList?.length ?? 0})</h4>
+            {!packList ? (
+              <div className="info-box">Wczytywanie listy paczek…</div>
+            ) : (
+              <div className="packs-grid">
+                {packList.map((p) => (
+                  <div key={p.id} className="pack-card">
+                    <div className="pack-head">
+                      <div>
+                        <strong>{p.name}</strong> <span className="mono diag-muted">{p.id}</span>
+                      </div>
+                      <button className="btn small" disabled={diagBusy} onClick={() => onPackExport(p.id)}>
+                        Eksportuj (ZIP)
+                      </button>
+                    </div>
+                    <div className="field-hint">{p.tagline}</div>
+                    <div className="pack-meta">
+                      <span className="pack-chip">
+                        {p.avatar.type === 'live2d' ? 'Live2D' : 'VRM 3D'} · {p.avatar.model}
+                      </span>
+                      <span className="pack-chip">
+                        {p.voice.engine}
+                        {p.voice.privateVoice ? ' · prywatny głos' : ''}
+                      </span>
+                      <span className="pack-chip">{RELATION_LABELS[p.relationship.mode] ?? p.relationship.mode}</span>
+                      <span className="pack-chip">{bubbleLanguageLabel(p.bubbleLanguage)}</span>
+                      <span className="pack-chip">persona {p.personaChars} znaków</span>
+                      <span className="pack-chip">{p.examplesCount} przykładów</span>
+                      {p.adult && <span className="pack-chip">18+</span>}
+                    </div>
+                    {p.voice.privateVoice && (
+                      <div className="field-hint pack-private">
+                        ⚠ Prywatny głos (klon z klipu) — eksport usunie <span className="mono">ref_audio</span>/<span className="mono">ref_text</span> z pack.yaml; klipy głosu nie są dołączane.
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <div>
+            <h4 className="diag-h">Import paczki (ZIP + manifest)</h4>
+            <div className="pack-import-row">
+              <label className="btn small primary pack-file-label">
+                Wybierz paczkę (ZIP)…
+                <input type="file" accept=".zip,application/zip" onChange={(e) => void onPickPackFile(e.currentTarget)} />
+              </label>
+              <span className="field-hint">Limit 2 MB · dozwolone tylko pliki tekstowe paczki (pack.yaml, persona, examples, events) + manifest.json.</span>
+            </div>
+            {fileError && <div className="info-box warn">⚠ {fileError}</div>}
+            {packPreview && packPreview.ok && (
+              <div className="pack-preview">
+                <div className="pack-preview-head">
+                  <div>
+                    <strong>{packPreview.name}</strong> <span className="mono diag-muted">{packPreview.id}</span>
+                    {packPreview.source ? <span className="mono diag-muted"> · {packPreview.source}</span> : null}
+                  </div>
+                  <button className="btn small ghost" disabled={diagBusy} onClick={onPackCancelPreview}>
+                    Anuluj
+                  </button>
+                </div>
+                <div className="field-hint">{packPreview.tagline}</div>
+                <div className="pack-meta">
+                  <span className="pack-chip">
+                    {packPreview.avatar.type === 'live2d' ? 'Live2D' : 'VRM 3D'} · {packPreview.avatar.model}
+                  </span>
+                  <span className="pack-chip">
+                    {packPreview.voice.engine} · {packPreview.voice.placeholderVoice}
+                  </span>
+                  <span className="pack-chip">
+                    {RELATION_LABELS[packPreview.relationship.mode] ?? packPreview.relationship.mode} · {packPreview.relationship.canon}
+                  </span>
+                  <span className="pack-chip">{bubbleLanguageLabel(packPreview.bubble.language)}</span>
+                  <span className="pack-chip">autonomia: {packPreview.autonomy.level}</span>
+                  <span className="pack-chip">persona {packPreview.personaChars} znaków</span>
+                  <span className="pack-chip">{packPreview.examplesCount} przykładów</span>
+                  <span className="pack-chip">{packPreview.reactionsCount} reakcji</span>
+                  <span className="pack-chip">{packPreview.hasGreeting ? 'z powitaniem' : 'bez powitania'}</span>
+                  <span className="pack-chip">{packPreview.adult ? '18+' : 'bez 18+'}</span>
+                </div>
+                <div className="field-hint">
+                  Mózg: {providerLabel(packPreview.llm.provider)} · <span className="mono">{packPreview.llm.model}</span> · pliki:{' '}
+                  {packPreview.files.map((f) => `${f.name} (${formatBytes(f.sizeBytes)})`).join(', ')}
+                </div>
+                {packPreview.warnings.length > 0 && (
+                  <div className="info-box warn">
+                    {packPreview.warnings.map((w, i) => (
+                      <div key={i}>⚠ {w}</div>
+                    ))}
+                  </div>
+                )}
+                {packPreview.needsOverwrite && (
+                  <label className="pack-overwrite">
+                    <input type="checkbox" checked={overwriteOk} onChange={(e) => setOverwriteOk(e.target.checked)} />
+                    <span>
+                      Nadpisz istniejącą paczkę <span className="mono">{packPreview.id}</span> (pliki paczki zostaną zastąpione; ustawienia postaci i pamięć zostaną zachowane)
+                    </span>
+                  </label>
+                )}
+                <div className="btn-row">
+                  <button
+                    className="btn small primary"
+                    disabled={diagBusy || (packPreview.needsOverwrite && !overwriteOk)}
+                    onClick={() => onPackImport(packPreview.needsOverwrite && overwriteOk)}
+                  >
+                    Zainstaluj paczkę
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="info-box">
+            <strong>Bezpieczeństwo:</strong> eksport pomija klipy głosu i dane z <span className="mono">data/</span>; jeśli postać ma prywatny głos (klon), <span className="mono">voice.ref_audio</span>/<span className="mono">ref_text</span> są usuwane z <span className="mono">pack.yaml</span> i oznaczane w manifeście. Import odrzuca paczki z plikami audio lub niepustymi refami głosu, sprawdza sumy SHA-256 plików, waliduje paczkę jak przy starcie rdzenia i wymaga potwierdzenia nadpisania istniejącego id. Ustawienia per postać i pamięć nie są częścią paczki.
+          </div>
         </>
       )}
     </ModalShell>

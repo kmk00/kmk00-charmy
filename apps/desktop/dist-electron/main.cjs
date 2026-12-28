@@ -3725,6 +3725,7 @@ function startStaticServer() {
 }
 var ROOT = process.env.CHARMY_ROOT || import_node_path.default.resolve(__dirname, "../../..");
 var DATA_DIR = process.env.CHARMY_DATA_DIR || import_node_path.default.join(ROOT, "data");
+var PACKS_DIR = process.env.CHARMY_PACKS_DIR || import_node_path.default.join(ROOT, "packs", "companions");
 var RUNTIME_FILE = import_node_path.default.join(DATA_DIR, "runtime.json");
 var POSITION_FILE = import_node_path.default.join(DATA_DIR, "overlay-position.json");
 var LOGS_DIR = import_node_path.default.join(DATA_DIR, "logs");
@@ -4820,6 +4821,166 @@ async function runDiagnosticsScenario(client, dir) {
   panelWin.webContents.send("charmy:automation", { action: "ui.close" });
   await sleep(300);
 }
+async function setFileInputFiles(win, selector, files) {
+  let attached = false;
+  try {
+    win.webContents.debugger.attach("1.3");
+    attached = true;
+  } catch {
+  }
+  try {
+    await win.webContents.debugger.sendCommand("DOM.enable");
+    const doc = await win.webContents.debugger.sendCommand("DOM.getDocument", { depth: -1 });
+    const node = await win.webContents.debugger.sendCommand("DOM.querySelector", { nodeId: doc.root.nodeId, selector });
+    if (!node?.nodeId) return false;
+    await win.webContents.debugger.sendCommand("DOM.setFileInputFiles", { nodeId: node.nodeId, files });
+    return true;
+  } catch (err) {
+    log("[auto] setFileInputFiles failed", String(err));
+    return false;
+  } finally {
+    if (attached) {
+      try {
+        win.webContents.debugger.detach();
+      } catch {
+      }
+    }
+  }
+}
+async function runPacksScenario(client, dir) {
+  log("[auto] scenario: packs");
+  if (!panelWin) return;
+  panelWin.webContents.send("charmy:automation", { action: "ui.global", tab: "packs" });
+  await sleep(1300);
+  await captureWindow(panelWin, dir, "packs-1-list.png");
+  const modalText = async () => String(
+    await panelWin.webContents.executeJavaScript(
+      `(() => { const m = document.querySelector('.modal-body'); return m ? m.innerText : ''; })()`,
+      true
+    )
+  );
+  const clickButton = async (label, exact = false, withinSelector = "") => {
+    const clicked = await panelWin.webContents.executeJavaScript(
+      `(() => {
+        const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
+        const root = ${withinSelector ? `document.querySelector(${JSON.stringify(withinSelector)}) || document` : "document"};
+        const b = Array.from(root.querySelectorAll('button')).find((x) =>
+          ${exact ? `norm(x.textContent) === ${JSON.stringify(label)}` : `norm(x.textContent).includes(${JSON.stringify(label)})`} && !x.disabled);
+        if (b) { b.click(); return true; }
+        return false;
+      })()`,
+      true
+    );
+    log(`[auto] packs click ${label}: ${clicked}`);
+    return Boolean(clicked);
+  };
+  const text0 = await modalText();
+  const exported = await clickButton("Eksportuj (ZIP)", false, ".pack-card");
+  await sleep(1300);
+  await captureWindow(panelWin, dir, "packs-2-after-export.png");
+  const textAfterExport = await modalText();
+  const exportDir = import_node_path.default.join(DATA_DIR, "exports", "packs");
+  const zips = import_node_fs.default.existsSync(exportDir) ? import_node_fs.default.readdirSync(exportDir).filter((f) => f.endsWith(".zip")).sort() : [];
+  const zipName = zips[zips.length - 1] || "";
+  const zipPath = zipName ? import_node_path.default.join(exportDir, zipName) : "";
+  let zipFiles = [];
+  let zipYaml = "";
+  if (zipPath && import_node_fs.default.existsSync(zipPath)) {
+    try {
+      const out = (0, import_node_child_process.execFileSync)(
+        "python3",
+        [
+          "-c",
+          'import sys,zipfile,json; z=zipfile.ZipFile(sys.argv[1]); print(json.dumps({"files": z.namelist(), "yaml": z.read("pack.yaml").decode("utf-8")}))',
+          zipPath
+        ],
+        { encoding: "utf-8" }
+      );
+      const parsed = JSON.parse(out);
+      zipFiles = Array.isArray(parsed.files) ? parsed.files : [];
+      zipYaml = String(parsed.yaml || "");
+    } catch (err) {
+      log("[auto] zip inspect failed", String(err));
+    }
+  }
+  const refValue = (yamlText, key) => {
+    const m = yamlText.match(new RegExp(`^\\s*${key}:\\s*(.*)$`, "m"));
+    if (!m) return null;
+    const rawVal = m[1].trim().replace(/^["']|["']$/g, "");
+    return rawVal === "" || rawVal === "null" || rawVal === "~" ? null : rawVal;
+  };
+  const fileSet = zipPath ? await setFileInputFiles(panelWin, "input[type=file]", [zipPath]) : false;
+  await sleep(900);
+  let text1 = await modalText();
+  if (!text1.includes("Zainstaluj paczk\u0119")) {
+    await panelWin.webContents.executeJavaScript(
+      `(() => { const i = document.querySelector('input[type=file]'); if (i) i.dispatchEvent(new Event('change', { bubbles: true })); })()`,
+      true
+    );
+    await sleep(1100);
+    text1 = await modalText();
+  }
+  await panelWin.webContents.executeJavaScript(
+    `(() => { const p = document.querySelector('.pack-preview'); if (p) p.scrollIntoView({ block: 'center' }); })()`,
+    true
+  );
+  await sleep(500);
+  await captureWindow(panelWin, dir, "packs-3-preview.png");
+  const previewShown = text1.includes("Zainstaluj paczk\u0119") && text1.includes("Podgl\u0105d gotowy");
+  const checkboxClicked = await panelWin.webContents.executeJavaScript(
+    `(() => { const c = document.querySelector('.pack-overwrite input[type=checkbox]'); if (c) { c.click(); return true; } return false; })()`,
+    true
+  );
+  await sleep(250);
+  const installed = await clickButton("Zainstaluj paczk\u0119");
+  await sleep(1500);
+  await panelWin.webContents.executeJavaScript(
+    `(() => { const m = document.querySelector('.modal-body'); if (m) m.scrollTop = 0; })()`,
+    true
+  );
+  await sleep(400);
+  await captureWindow(panelWin, dir, "packs-4-after-import.png");
+  const text2 = await modalText();
+  let packYamlAfter = "";
+  try {
+    packYamlAfter = import_node_fs.default.readFileSync(import_node_path.default.join(PACKS_DIR, "kana", "pack.yaml"), "utf-8");
+  } catch (err) {
+    log("[auto] read installed pack.yaml failed", String(err));
+  }
+  const afterRefAudio = refValue(packYamlAfter, "ref_audio");
+  const afterRefText = refValue(packYamlAfter, "ref_text");
+  const summary = {
+    initialCards: (text0.match(/Eksportuj \(ZIP\)/g) || []).length,
+    initialHasPrivateVoiceWarning: text0.includes("prywatny g\u0142os") && text0.includes("Prywatny g\u0142os (klon z klipu)"),
+    exported,
+    zipName,
+    exportStatusShown: textAfterExport.includes("Zapisano data/exports/packs/") && textAfterExport.includes("usuni\u0119to prywatne refy g\u0142osu"),
+    zipFiles,
+    zipVoiceRefAudio: refValue(zipYaml, "ref_audio"),
+    zipVoiceRefText: refValue(zipYaml, "ref_text"),
+    fileSet,
+    previewShown,
+    previewHasOverwrite: text1.includes("Nadpisz istniej\u0105c\u0105 paczk\u0119"),
+    previewHasStrippedWarning: text1.includes("Eksport usun\u0105\u0142 prywatne refy g\u0142osu"),
+    previewHasExistingWarning: text1.includes("ju\u017C istnieje"),
+    checkboxClicked,
+    installed,
+    importStatusShown: text2.includes("Zainstalowano paczk\u0119 kana") && text2.includes("nadpisano pliki paczki"),
+    afterImportCards: (text2.match(/Eksportuj \(ZIP\)/g) || []).length,
+    installedYamlRefAudio: afterRefAudio,
+    installedYamlRefText: afterRefText,
+    installedYamlHasPrivateRefs: Boolean(afterRefAudio || afterRefText),
+    modalText: text2
+  };
+  log("[auto] packs summary:", JSON.stringify({ ...summary, modalText: void 0 }));
+  import_node_fs.default.writeFileSync(import_node_path.default.join(dir, "packs_summary.json"), JSON.stringify(summary, null, 2));
+  import_node_fs.default.writeFileSync(
+    import_node_path.default.join(dir, "events.json"),
+    JSON.stringify(client.events.map((ev) => ({ type: ev.type, payload: ev.payload })), null, 2)
+  );
+  panelWin.webContents.send("charmy:automation", { action: "ui.close" });
+  await sleep(300);
+}
 async function runAutomation() {
   const dir = process.env.CHARMY_SHOT_DIR;
   if (!dir) return;
@@ -4861,6 +5022,10 @@ async function runAutomation() {
     }
     if (scenario === "diagnostics") {
       await runDiagnosticsScenario(client, dir);
+      return;
+    }
+    if (scenario === "packs") {
+      await runPacksScenario(client, dir);
       return;
     }
     const companions = client.snapshot?.companions || [];

@@ -196,6 +196,67 @@ export interface DiagnosticsBackup {
   error?: string;
 }
 
+export interface PackSummary {
+  id: string;
+  name: string;
+  tagline: string;
+  adult: boolean;
+  relationship: { mode: string; canon: string };
+  avatar: { type: string; model: string };
+  voice: {
+    profile: string;
+    engine: string;
+    mode: string;
+    placeholderVoice: string;
+    privateVoice: boolean;
+  };
+  llm: { provider: string; model: string };
+  bubbleLanguage: string;
+  personaChars: number;
+  examplesCount: number;
+  files: string[];
+}
+
+export interface PackInspectPreview {
+  ok: boolean;
+  kind?: string;
+  detail?: string;
+  code?: string;
+  source?: string;
+  id: string;
+  name: string;
+  tagline: string;
+  adult: boolean;
+  relationship: { mode: string; canon: string; boundaries?: string[] };
+  avatar: { type: string; model: string; scale: number };
+  voice: {
+    profile: string;
+    engine: string;
+    mode: string;
+    placeholderVoice: string;
+    privateVoice: boolean;
+  };
+  llm: { provider: string; model: string };
+  bubble: { language: string };
+  autonomy: { level: string; triggers: string[] };
+  hasGreeting: boolean;
+  personaChars: number;
+  examplesCount: number;
+  reactionsCount: number;
+  files: { name: string; sizeBytes: number }[];
+  privateVoiceStripped: boolean;
+  existing: boolean;
+  warnings: string[];
+  needsOverwrite: boolean;
+}
+
+export interface PackAction {
+  pending: boolean;
+  kind?: 'export' | 'inspect' | 'import';
+  ok?: boolean;
+  message?: string;
+}
+
 export interface DiagnosticsInfo {
   ok: boolean;
   at: string;

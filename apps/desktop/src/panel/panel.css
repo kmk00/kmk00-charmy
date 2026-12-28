@@ -1674,3 +1674,84 @@ textarea {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+
+/* Packs import/export tab (M3-01) */
+.packs-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pack-card,
+.pack-preview {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-2);
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.pack-head,
+.pack-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pack-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pack-chip {
+  font-size: 11.5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  color: #cdc8e8;
+  white-space: nowrap;
+}
+
+.pack-private {
+  color: #ffcf9e;
+}
+
+.pack-import-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.pack-file-label {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.pack-file-label input[type='file'] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.pack-overwrite {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #ffcf9e;
+  cursor: pointer;
+}
+
+.pack-overwrite input {
+  margin-top: 2px;
+}

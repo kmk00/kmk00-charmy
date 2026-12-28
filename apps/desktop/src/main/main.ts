@@ -13,7 +13,7 @@ import {
 import path from 'node:path';
 import fs from 'node:fs';
 import http from 'node:http';
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { WebSocket } from 'ws';
 
 // ---------------------------------------------------------------------------
@@ -101,6 +101,7 @@ function startStaticServer(): Promise<number> {
 
 const ROOT = process.env.CHARMY_ROOT || path.resolve(__dirname, '../../..');
 const DATA_DIR = process.env.CHARMY_DATA_DIR || path.join(ROOT, 'data');
+const PACKS_DIR = process.env.CHARMY_PACKS_DIR || path.join(ROOT, 'packs', 'companions');
 const RUNTIME_FILE = path.join(DATA_DIR, 'runtime.json');
 const POSITION_FILE = path.join(DATA_DIR, 'overlay-position.json');
 const LOGS_DIR = path.join(DATA_DIR, 'logs');
@@ -1408,6 +1409,180 @@ async function runDiagnosticsScenario(client: AutoCoreClient, dir: string): Prom
   await sleep(300);
 }
 
+async function setFileInputFiles(win: BrowserWindow, selector: string, files: string[]): Promise<boolean> {
+  let attached = false;
+  try {
+    win.webContents.debugger.attach('1.3');
+    attached = true;
+  } catch {
+    /* already attached */
+  }
+  try {
+    await win.webContents.debugger.sendCommand('DOM.enable');
+    const doc: any = await win.webContents.debugger.sendCommand('DOM.getDocument', { depth: -1 });
+    const node: any = await win.webContents.debugger.sendCommand('DOM.querySelector', { nodeId: doc.root.nodeId, selector });
+    if (!node?.nodeId) return false;
+    await win.webContents.debugger.sendCommand('DOM.setFileInputFiles', { nodeId: node.nodeId, files });
+    return true;
+  } catch (err) {
+    log('[auto] setFileInputFiles failed', String(err));
+    return false;
+  } finally {
+    if (attached) {
+      try {
+        win.webContents.debugger.detach();
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
+async function runPacksScenario(client: AutoCoreClient, dir: string): Promise<void> {
+  log('[auto] scenario: packs');
+  if (!panelWin) return;
+  panelWin.webContents.send('charmy:automation', { action: 'ui.global', tab: 'packs' });
+  await sleep(1300);
+  await captureWindow(panelWin, dir, 'packs-1-list.png');
+
+  const modalText = async (): Promise<string> =>
+    String(
+      await panelWin!.webContents.executeJavaScript(
+        `(() => { const m = document.querySelector('.modal-body'); return m ? m.innerText : ''; })()`,
+        true,
+      ),
+    );
+  const clickButton = async (label: string, exact = false, withinSelector = ''): Promise<boolean> => {
+    const clicked = await panelWin!.webContents.executeJavaScript(
+      `(() => {
+        const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
+        const root = ${withinSelector ? `document.querySelector(${JSON.stringify(withinSelector)}) || document` : 'document'};
+        const b = Array.from(root.querySelectorAll('button')).find((x) =>
+          ${exact ? `norm(x.textContent) === ${JSON.stringify(label)}` : `norm(x.textContent).includes(${JSON.stringify(label)})`} && !x.disabled);
+        if (b) { b.click(); return true; }
+        return false;
+      })()`,
+      true,
+    );
+    log(`[auto] packs click ${label}: ${clicked}`);
+    return Boolean(clicked);
+  };
+
+  const text0 = await modalText();
+  // 1) Eksport paczki kana (w teście ma prywatny głos -> refy zostaną usunięte)
+  const exported = await clickButton('Eksportuj (ZIP)', false, '.pack-card');
+  await sleep(1300);
+  await captureWindow(panelWin, dir, 'packs-2-after-export.png');
+  const textAfterExport = await modalText();
+  const exportDir = path.join(DATA_DIR, 'exports', 'packs');
+  const zips = fs.existsSync(exportDir) ? fs.readdirSync(exportDir).filter((f) => f.endsWith('.zip')).sort() : [];
+  const zipName = zips[zips.length - 1] || '';
+  const zipPath = zipName ? path.join(exportDir, zipName) : '';
+  let zipFiles: string[] = [];
+  let zipYaml = '';
+  if (zipPath && fs.existsSync(zipPath)) {
+    try {
+      const out = execFileSync(
+        'python3',
+        [
+          '-c',
+          'import sys,zipfile,json; z=zipfile.ZipFile(sys.argv[1]); print(json.dumps({"files": z.namelist(), "yaml": z.read("pack.yaml").decode("utf-8")}))',
+          zipPath,
+        ],
+        { encoding: 'utf-8' },
+      );
+      const parsed = JSON.parse(out);
+      zipFiles = Array.isArray(parsed.files) ? parsed.files : [];
+      zipYaml = String(parsed.yaml || '');
+    } catch (err) {
+      log('[auto] zip inspect failed', String(err));
+    }
+  }
+  const refValue = (yamlText: string, key: string): string | null => {
+    const m = yamlText.match(new RegExp(`^\\s*${key}:\\s*(.*)$`, 'm'));
+    if (!m) return null;
+    const rawVal = m[1].trim().replace(/^["']|["']$/g, '');
+    return rawVal === '' || rawVal === 'null' || rawVal === '~' ? null : rawVal;
+  };
+
+  // 2) Import tego samego ZIP-a przez prawdziwy <input type=file> (CDP DOM.setFileInputFiles)
+  const fileSet = zipPath ? await setFileInputFiles(panelWin, 'input[type=file]', [zipPath]) : false;
+  await sleep(900);
+  let text1 = await modalText();
+  if (!text1.includes('Zainstaluj paczkę')) {
+    // some Electron versions do not synthesize "change" for DOM.setFileInputFiles
+    await panelWin.webContents.executeJavaScript(
+      `(() => { const i = document.querySelector('input[type=file]'); if (i) i.dispatchEvent(new Event('change', { bubbles: true })); })()`,
+      true,
+    );
+    await sleep(1100);
+    text1 = await modalText();
+  }
+  await panelWin.webContents.executeJavaScript(
+    `(() => { const p = document.querySelector('.pack-preview'); if (p) p.scrollIntoView({ block: 'center' }); })()`,
+    true,
+  );
+  await sleep(500);
+  await captureWindow(panelWin, dir, 'packs-3-preview.png');
+  const previewShown = text1.includes('Zainstaluj paczkę') && text1.includes('Podgląd gotowy');
+
+  // 3) Zaznacz "Nadpisz" i zainstaluj
+  const checkboxClicked = await panelWin.webContents.executeJavaScript(
+    `(() => { const c = document.querySelector('.pack-overwrite input[type=checkbox]'); if (c) { c.click(); return true; } return false; })()`,
+    true,
+  );
+  await sleep(250);
+  const installed = await clickButton('Zainstaluj paczkę');
+  await sleep(1500);
+  await panelWin.webContents.executeJavaScript(
+    `(() => { const m = document.querySelector('.modal-body'); if (m) m.scrollTop = 0; })()`,
+    true,
+  );
+  await sleep(400);
+  await captureWindow(panelWin, dir, 'packs-4-after-import.png');
+  const text2 = await modalText();
+
+  let packYamlAfter = '';
+  try {
+    packYamlAfter = fs.readFileSync(path.join(PACKS_DIR, 'kana', 'pack.yaml'), 'utf-8');
+  } catch (err) {
+    log('[auto] read installed pack.yaml failed', String(err));
+  }
+  const afterRefAudio = refValue(packYamlAfter, 'ref_audio');
+  const afterRefText = refValue(packYamlAfter, 'ref_text');
+  const summary = {
+    initialCards: (text0.match(/Eksportuj \(ZIP\)/g) || []).length,
+    initialHasPrivateVoiceWarning: text0.includes('prywatny głos') && text0.includes('Prywatny głos (klon z klipu)'),
+    exported,
+    zipName,
+    exportStatusShown: textAfterExport.includes('Zapisano data/exports/packs/') && textAfterExport.includes('usunięto prywatne refy głosu'),
+    zipFiles,
+    zipVoiceRefAudio: refValue(zipYaml, 'ref_audio'),
+    zipVoiceRefText: refValue(zipYaml, 'ref_text'),
+    fileSet,
+    previewShown,
+    previewHasOverwrite: text1.includes('Nadpisz istniejącą paczkę'),
+    previewHasStrippedWarning: text1.includes('Eksport usunął prywatne refy głosu'),
+    previewHasExistingWarning: text1.includes('już istnieje'),
+    checkboxClicked,
+    installed,
+    importStatusShown: text2.includes('Zainstalowano paczkę kana') && text2.includes('nadpisano pliki paczki'),
+    afterImportCards: (text2.match(/Eksportuj \(ZIP\)/g) || []).length,
+    installedYamlRefAudio: afterRefAudio,
+    installedYamlRefText: afterRefText,
+    installedYamlHasPrivateRefs: Boolean(afterRefAudio || afterRefText),
+    modalText: text2,
+  };
+  log('[auto] packs summary:', JSON.stringify({ ...summary, modalText: undefined }));
+  fs.writeFileSync(path.join(dir, 'packs_summary.json'), JSON.stringify(summary, null, 2));
+  fs.writeFileSync(
+    path.join(dir, 'events.json'),
+    JSON.stringify(client.events.map((ev) => ({ type: ev.type, payload: ev.payload })), null, 2),
+  );
+  panelWin.webContents.send('charmy:automation', { action: 'ui.close' });
+  await sleep(300);
+}
+
 async function runAutomation(): Promise<void> {
   const dir = process.env.CHARMY_SHOT_DIR;
   if (!dir) return;
@@ -1457,6 +1632,10 @@ async function runAutomation(): Promise<void> {
     }
     if (scenario === 'diagnostics') {
       await runDiagnosticsScenario(client, dir);
+      return;
+    }
+    if (scenario === 'packs') {
+      await runPacksScenario(client, dir);
       return;
     }
 

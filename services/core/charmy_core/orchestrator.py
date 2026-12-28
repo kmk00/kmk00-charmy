@@ -22,6 +22,7 @@ from .diagnostics import collect_diagnostics, export_logs, export_memory_backup,
 from .hub import Client, Hub
 from .llm import PROVIDER_DISPLAY, ChatOptions, LLMError, LLMProvider, LLMService, TestResult
 from .memory import MemoryExtraction, MemoryManager
+from .pack_transfer import PackTransferError, export_pack, install_pack_zip, inspect_pack_zip, pack_summary
 from .packs import Pack, load_packs
 from .parser import Line, LineStreamParser, normalize_line_dict, parse_json_loose
 from .prompts import build_chat_messages, build_extraction_messages, current_time_context
@@ -846,6 +847,10 @@ class Orchestrator:
             "diagnostics.exportLogs": self.handle_diagnostics_export_logs,
             "memory.backup": self.handle_memory_backup,
             "memory.import": self.handle_memory_import,
+            "packs.list": self.handle_packs_list,
+            "pack.export": self.handle_pack_export,
+            "pack.inspect": self.handle_pack_inspect,
+            "pack.import": self.handle_pack_import,
             "context.update": self.handle_context_update,
             "autonomy.dnd": self.handle_autonomy_dnd,
             "autonomy.mute": self.handle_autonomy_mute,
@@ -1445,6 +1450,125 @@ class Orchestrator:
         for cid in result["imported"]:
             await self.hub.broadcast("memory.snapshot", self.memory.store(cid).get_snapshot())
         await self.hub.send_to(client, "backup.import.result", result)
+
+    # ------------------------------------------------- packs import/export (M3-01)
+    def _existing_pack_ids(self) -> set[str]:
+        packs_dir = self.config.packs_dir
+        if not packs_dir.is_dir():
+            return set()
+        return {
+            entry.name
+            for entry in packs_dir.iterdir()
+            if entry.is_dir() and not entry.name.startswith(".") and (entry / "pack.yaml").is_file()
+        }
+
+    async def handle_packs_list(self, client: Client, payload: dict[str, Any]) -> None:
+        await self.hub.send_to(
+            client,
+            "packs.list.result",
+            {"ok": True, "packs": pack_summary(self.config, self.packs), "exportsDir": "exports/packs"},
+        )
+
+    async def handle_pack_export(self, client: Client, payload: dict[str, Any]) -> None:
+        cid = payload.get("companionId")
+        if not isinstance(cid, str) or not cid.strip():
+            cid = self.active_companion_id or ""
+        try:
+            result = export_pack(self.config, self.packs, cid)
+        except PackTransferError as exc:
+            await self.hub.send_to(
+                client, "pack.export.result", {"ok": False, "companionId": cid, "detail": str(exc), "code": exc.code}
+            )
+            return
+        except Exception as exc:  # pragma: no cover - defensywnie
+            self.logger.warning("Eksport paczki nieudany: %s", exc.__class__.__name__)
+            await self.hub.send_to(
+                client, "pack.export.result", {"ok": False, "companionId": cid, "detail": "Nie udało się wyeksportować paczki."}
+            )
+            return
+        self.logger.info(
+            "Wyeksportowano paczkę %s: %s (%d B, prywatny głos usunięty: %s)",
+            cid,
+            result["file"],
+            result["sizeBytes"],
+            result["privateVoiceStripped"],
+        )
+        await self.hub.send_to(client, "pack.export.result", result)
+
+    @staticmethod
+    def _decode_pack_payload(payload: dict[str, Any]) -> tuple[bytes, str]:
+        raw_b64 = payload.get("dataBase64")
+        if not isinstance(raw_b64, str) or not raw_b64.strip():
+            raise PackTransferError("Brak pliku paczki (pole 'dataBase64').", code="pack_empty")
+        try:
+            data = base64.b64decode(raw_b64, validate=True)
+        except Exception as exc:
+            raise PackTransferError("Plik paczki nie jest poprawnym base64.", code="pack_invalid") from exc
+        name = payload.get("fileName")
+        return data, (name.strip() if isinstance(name, str) else "")
+
+    def _pack_existing_ids(self) -> set[str]:
+        return self._existing_pack_ids() | set(self.packs)
+
+    async def handle_pack_inspect(self, client: Client, payload: dict[str, Any]) -> None:
+        try:
+            data, filename = self._decode_pack_payload(payload)
+            preview = inspect_pack_zip(
+                self.config, data, filename=filename, existing_ids=self._pack_existing_ids()
+            )
+        except PackTransferError as exc:
+            await self.hub.send_to(
+                client,
+                "pack.inspect.result",
+                {"ok": False, "kind": "pack_inspect", "detail": str(exc), "code": exc.code, "problems": exc.problems},
+            )
+            return
+        except Exception as exc:  # pragma: no cover - defensywnie
+            self.logger.warning("Podgląd paczki nieudany: %s", exc.__class__.__name__)
+            await self.hub.send_to(
+                client, "pack.inspect.result", {"ok": False, "kind": "pack_inspect", "detail": "Nie udało się odczytać paczki."}
+            )
+            return
+        await self.hub.send_to(client, "pack.inspect.result", preview)
+
+    async def handle_pack_import(self, client: Client, payload: dict[str, Any]) -> None:
+        overwrite = bool(payload.get("overwrite"))
+        try:
+            data, filename = self._decode_pack_payload(payload)
+            result = install_pack_zip(
+                self.config,
+                data,
+                filename=filename,
+                overwrite=overwrite,
+                existing_ids=self._pack_existing_ids(),
+            )
+        except PackTransferError as exc:
+            await self.hub.send_to(
+                client,
+                "pack.import.result",
+                {
+                    "ok": False,
+                    "kind": "pack_import",
+                    "detail": str(exc),
+                    "code": exc.code,
+                    "needsOverwrite": exc.needs_overwrite,
+                    "problems": exc.problems,
+                },
+            )
+            return
+        except Exception as exc:  # pragma: no cover - defensywnie
+            self.logger.warning("Import paczki nieudany: %s", exc.__class__.__name__)
+            await self.hub.send_to(
+                client, "pack.import.result", {"ok": False, "kind": "pack_import", "detail": "Nie udało się zaimportować paczki."}
+            )
+            return
+        self.packs, self.pack_problems = load_packs(self.config.packs_dir)
+        if self.active_companion_id not in self.packs:
+            self.active_companion_id = sorted(self.packs)[0] if self.packs else None
+            self.settings.set_active_companion_id(self.active_companion_id)
+        self.logger.info("Zaimportowano paczkę: %s (%s)", result["id"], result["name"])
+        await self.hub.broadcast("snapshot", self.build_snapshot())
+        await self.hub.send_to(client, "pack.import.result", result)
 
     # ----------------------------------------------------- context / autonomy
     async def handle_context_update(self, client: Client, payload: dict[str, Any]) -> None:
