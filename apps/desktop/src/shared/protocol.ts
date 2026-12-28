@@ -196,6 +196,91 @@ export interface DiagnosticsBackup {
   error?: string;
 }
 
+export interface PersonaExampleLine {
+  ja: string;
+  gloss: string;
+  emotion: string;
+  intensity: number;
+  motion: string | null;
+}
+
+export interface PersonaExample {
+  user: string;
+  lines: PersonaExampleLine[];
+}
+
+export interface PersonaLimits {
+  maxPersonaChars: number;
+  maxExamples: number;
+  maxLines: number;
+  maxNameChars?: number;
+  maxTaglineChars?: number;
+  emotions?: string[];
+  motions?: string[];
+}
+
+export interface PersonaDraft {
+  name: string;
+  tagline: string;
+  personaText: string;
+  examples: PersonaExample[];
+}
+
+export interface PersonaData extends PersonaDraft {
+  ok: boolean;
+  kind?: string;
+  companionId: string;
+  limits: PersonaLimits;
+}
+
+export interface PersonaPreview {
+  ok: boolean;
+  kind?: string;
+  detail?: string;
+  problems?: string[];
+  systemPrompt?: string;
+  systemChars?: number;
+  approxTokens?: number;
+  personaChars?: number;
+  personaIncludedChars?: number;
+  personaTruncated?: boolean;
+  examplesCount?: number;
+  examplesIncluded?: number;
+  examplesTruncated?: boolean;
+  testText?: string;
+}
+
+export interface PersonaTestLine {
+  ja: string;
+  gloss: string;
+  emotion: string;
+  intensity: number;
+  motion: string | null;
+}
+
+export interface PersonaTestResult {
+  ok: boolean;
+  kind?: string;
+  detail?: string;
+  problems?: string[];
+  provider?: string;
+  model?: string;
+  userText?: string;
+  lines?: PersonaTestLine[];
+  jsonOk?: boolean;
+  raw?: string;
+  latencyMs?: number;
+  systemChars?: number;
+}
+
+export interface PersonaAction {
+  pending?: boolean;
+  kind?: 'load' | 'preview' | 'test' | 'save';
+  ok?: boolean;
+  message?: string;
+  problems?: string[];
+}
+
 export interface PackSummary {
   id: string;
   name: string;

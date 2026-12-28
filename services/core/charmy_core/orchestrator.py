@@ -23,6 +23,16 @@ from .hub import Client, Hub
 from .llm import PROVIDER_DISPLAY, ChatOptions, LLMError, LLMProvider, LLMService, TestResult
 from .memory import MemoryExtraction, MemoryManager
 from .pack_transfer import PackTransferError, export_pack, install_pack_zip, inspect_pack_zip, pack_summary
+from .persona_editor import (
+    DEFAULT_TEST_TEXT,
+    PersonaEditorError,
+    is_strict_json_lines,
+    normalize_draft,
+    pack_with_draft,
+    preview_prompt,
+    read_persona_draft,
+    save_persona,
+)
 from .packs import Pack, load_packs
 from .parser import Line, LineStreamParser, normalize_line_dict, parse_json_loose
 from .prompts import build_chat_messages, build_extraction_messages, current_time_context
@@ -851,6 +861,10 @@ class Orchestrator:
             "pack.export": self.handle_pack_export,
             "pack.inspect": self.handle_pack_inspect,
             "pack.import": self.handle_pack_import,
+            "persona.get": self.handle_persona_get,
+            "persona.preview": self.handle_persona_preview,
+            "persona.test": self.handle_persona_test,
+            "persona.save": self.handle_persona_save,
             "context.update": self.handle_context_update,
             "autonomy.dnd": self.handle_autonomy_dnd,
             "autonomy.mute": self.handle_autonomy_mute,
@@ -1569,6 +1583,163 @@ class Orchestrator:
         self.logger.info("Zaimportowano paczkę: %s (%s)", result["id"], result["name"])
         await self.hub.broadcast("snapshot", self.build_snapshot())
         await self.hub.send_to(client, "pack.import.result", result)
+
+    # ------------------------------------------------- persona editor (M3-02)
+    def _require_pack_payload(self, payload: dict[str, Any]) -> tuple[Pack | None, dict[str, Any] | None]:
+        cid = payload.get("companionId") or self.active_companion_id
+        if not isinstance(cid, str) or cid not in self.packs:
+            return None, {"ok": False, "detail": f"Nieznana postać: {cid!r}.", "code": "persona_not_found"}
+        return self.packs[cid], None
+
+    async def handle_persona_get(self, client: Client, payload: dict[str, Any]) -> None:
+        pack, err = self._require_pack_payload(payload)
+        if pack is None:
+            await self.hub.send_to(client, "persona.result", err)
+            return
+        await self.hub.send_to(client, "persona.result", read_persona_draft(pack))
+
+    async def handle_persona_preview(self, client: Client, payload: dict[str, Any]) -> None:
+        pack, err = self._require_pack_payload(payload)
+        if pack is None:
+            await self.hub.send_to(client, "persona.preview.result", err)
+            return
+        draft, problems = normalize_draft(payload, pack, strict_persona=False)
+        if problems:
+            await self.hub.send_to(
+                client,
+                "persona.preview.result",
+                {"ok": False, "kind": "persona_preview", "detail": "Popraw błędy: " + problems[0], "problems": problems},
+            )
+            return
+        eff = self.settings.effective(pack)
+        test_raw = payload.get("testText")
+        test_text = test_raw if isinstance(test_raw, str) and test_raw.strip() else DEFAULT_TEST_TEXT
+        try:
+            state = self.memory.store(pack.id).get_state()
+            result = preview_prompt(pack, eff, draft, test_text=test_text.strip()[:500], state=state)
+        except Exception as exc:  # pragma: no cover - defensywnie
+            self.logger.warning("Podgląd promptu nieudany: %s", exc.__class__.__name__)
+            await self.hub.send_to(
+                client, "persona.preview.result", {"ok": False, "kind": "persona_preview", "detail": "Nie udało się zbudować promptu."}
+            )
+            return
+        await self.hub.send_to(client, "persona.preview.result", result)
+
+    async def handle_persona_test(self, client: Client, payload: dict[str, Any]) -> None:
+        pack, err = self._require_pack_payload(payload)
+        if pack is None:
+            await self.hub.send_to(client, "persona.test.result", err)
+            return
+        draft, problems = normalize_draft(payload, pack, strict_persona=False)
+        if problems:
+            await self.hub.send_to(
+                client,
+                "persona.test.result",
+                {"ok": False, "kind": "persona_test", "detail": "Popraw błędy: " + problems[0], "problems": problems},
+            )
+            return
+        test_raw = payload.get("testText")
+        test_text = (test_raw if isinstance(test_raw, str) and test_raw.strip() else DEFAULT_TEST_TEXT).strip()[:500]
+        eff = self.settings.effective(pack)
+        try:
+            state = self.memory.store(pack.id).get_state()
+        except Exception:
+            state = {"affinity": 0.5, "trust": 0.5, "annoyance": 0.1, "energy": 0.7, "valence": 0.1}
+        temp_pack = pack_with_draft(pack, draft)
+        messages = build_chat_messages(
+            temp_pack,
+            eff,
+            state,
+            {"facts": [], "episodes": [], "loops": []},
+            [],
+            test_text,
+            {"time": current_time_context(), "active_app": None},
+        )
+        parser = LineStreamParser(gloss_language=eff.bubble_language, max_lines=eff.llm_max_lines)
+        provider = self.llm.get(eff.llm_provider)
+        timeout_s = max(5.0, min(eff.llm_timeout_s, 45.0))
+        opts = ChatOptions(
+            temperature=eff.llm_temperature,
+            max_tokens=_CHAT_MAX_TOKENS,
+            timeout=timeout_s,
+            companion_id=pack.id,
+            session_id="persona-test",
+        )
+        t0 = time.perf_counter()
+        raw = ""
+        error_result: dict[str, Any] | None = None
+        try:
+            async def _consume() -> None:
+                nonlocal raw
+                async for chunk in provider.stream(messages, eff.llm_model, opts):
+                    raw += chunk
+
+            await asyncio.wait_for(_consume(), timeout=timeout_s)
+        except asyncio.TimeoutError:
+            error_result = {"ok": False, "kind": "persona_test", "detail": f"Test promptu przekroczył limit czasu ({timeout_s:.0f} s)."}
+        except LLMError as exc:
+            error_result = {"ok": False, "kind": "persona_test", "detail": exc.display, "code": exc.code}
+        except Exception as exc:  # pragma: no cover - defensywnie
+            self.logger.warning("persona.test nieudany: %s", exc.__class__.__name__)
+            error_result = {"ok": False, "kind": "persona_test", "detail": "Nie udało się przetestować promptu."}
+        if error_result is not None:
+            await self.hub.send_to(client, "persona.test.result", error_result)
+            return
+        lines_out: list[Line] = []
+        for line in parser.feed(raw):
+            lines_out.append(line)
+        for line in parser.finish():
+            lines_out.append(line)
+        latency = int((time.perf_counter() - t0) * 1000)
+        await self.hub.send_to(
+            client,
+            "persona.test.result",
+            {
+                "ok": True,
+                "kind": "persona_test",
+                "companionId": pack.id,
+                "provider": eff.llm_provider,
+                "model": eff.llm_model,
+                "userText": test_text,
+                "lines": [line.to_payload() for line in lines_out],
+                "jsonOk": is_strict_json_lines(raw),
+                "raw": raw[:4000],
+                "latencyMs": latency,
+                "systemChars": len(messages[0]["content"]) if messages else 0,
+            },
+        )
+
+    async def handle_persona_save(self, client: Client, payload: dict[str, Any]) -> None:
+        pack, err = self._require_pack_payload(payload)
+        if pack is None:
+            await self.hub.send_to(client, "persona.save.result", err)
+            return
+        cid = pack.id
+        try:
+            result = save_persona(self.config, self.packs, cid, payload)
+        except PersonaEditorError as exc:
+            await self.hub.send_to(
+                client,
+                "persona.save.result",
+                {"ok": False, "kind": "persona_save", "detail": str(exc), "code": exc.code, "problems": exc.problems},
+            )
+            return
+        except Exception as exc:  # pragma: no cover - defensywnie
+            self.logger.warning("Zapis persony nieudany: %s", exc.__class__.__name__)
+            await self.hub.send_to(
+                client, "persona.save.result", {"ok": False, "kind": "persona_save", "detail": "Nie udało się zapisać persony."}
+            )
+            return
+        self.packs, self.pack_problems = load_packs(self.config.packs_dir)
+        self.logger.info(
+            "Zapisano personę %s: %d znaków, %d przykładów (backup: %s)",
+            cid,
+            result["personaChars"],
+            result["examplesCount"],
+            result["backup"],
+        )
+        await self.hub.broadcast("snapshot", self.build_snapshot())
+        await self.hub.send_to(client, "persona.save.result", result)
 
     # ----------------------------------------------------- context / autonomy
     async def handle_context_update(self, client: Client, payload: dict[str, Any]) -> None:

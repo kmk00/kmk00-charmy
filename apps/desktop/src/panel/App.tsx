@@ -9,11 +9,17 @@ import type {
   PackAction,
   PackInspectPreview,
   PackSummary,
+  PersonaAction,
+  PersonaData,
+  PersonaDraft,
+  PersonaExampleLine,
+  PersonaPreview,
+  PersonaTestResult,
   ServerEvent,
   Settings,
   Snapshot,
 } from '../shared/protocol';
-import { bubbleLanguageLabel, providerLabel } from '../shared/protocol';
+import { EMOTIONS, bubbleLanguageLabel, providerLabel } from '../shared/protocol';
 
 // ---------------------------------------------------------------------------
 // Small UI primitives
@@ -143,6 +149,7 @@ const ALL_TRIGGERS: { id: string; label: string }[] = [
   { id: 'music', label: 'Muzyka (MPRIS)' },
   { id: 'open_loop', label: 'Zaległe wątki z pamięci' },
 ];
+const FALLBACK_MOTIONS = ['greet', 'nod', 'shake', 'laugh', 'tease', 'turn_away', 'pout', 'think'];
 const RELATION_LABELS: Record<string, string> = {
   friend: 'przyjaźń / kompania',
   mentor: 'mentor / uczeń',
@@ -218,6 +225,14 @@ export function App() {
   const [packAction, setPackAction] = useState<PackAction | null>(null);
   const [packPreview, setPackPreview] = useState<PackInspectPreview | null>(null);
   const packFileRef = useRef<{ fileName: string; dataBase64: string } | null>(null);
+  const [personaData, setPersonaData] = useState<PersonaData | null>(null);
+  const [personaDraft, setPersonaDraft] = useState<PersonaDraft | null>(null);
+  const [personaPreview, setPersonaPreview] = useState<PersonaPreview | null>(null);
+  const [personaTest, setPersonaTest] = useState<PersonaTestResult | null>(null);
+  const [personaAction, setPersonaAction] = useState<PersonaAction | null>(null);
+  const personaCompanionRef = useRef<string>('');
+  const personaDraftRef = useRef<PersonaDraft | null>(null);
+  personaDraftRef.current = personaDraft;
 
   const clientRef = useRef<CoreClient | null>(null);
   const toastSeq = useRef(1);
@@ -314,6 +329,57 @@ export function App() {
     setPackAction(null);
   }, []);
 
+  const loadPersona = useCallback(
+    (companionId: string) => {
+      personaCompanionRef.current = companionId;
+      setPersonaPreview(null);
+      setPersonaTest(null);
+      setPersonaAction({ pending: true, kind: 'load', message: 'Wczytuję personę z paczki…' });
+      if (!send('persona.get', { companionId })) {
+        setPersonaAction({ pending: false, kind: 'load', ok: false, message: 'Brak połączenia z rdzeniem.' });
+      }
+    },
+    [send],
+  );
+
+  const patchPersonaDraft = useCallback((patch: Partial<PersonaDraft>) => {
+    setPersonaDraft((prev) => (prev ? { ...prev, ...patch } : prev));
+  }, []);
+
+  const sendPersona = useCallback(
+    (type: string, extra: Record<string, unknown>, kind: PersonaAction['kind'], pendingMessage: string): void => {
+      const draft = personaDraftRef.current;
+      const cid = personaCompanionRef.current;
+      if (!draft || !cid) {
+        setPersonaAction({ pending: false, kind, ok: false, message: 'Najpierw wczytaj personę z paczki.' });
+        return;
+      }
+      setPersonaAction({ pending: true, kind, message: pendingMessage });
+      if (!send(type, { companionId: cid, ...draft, ...extra })) {
+        setPersonaAction({ pending: false, kind, ok: false, message: 'Brak połączenia z rdzeniem.' });
+      }
+    },
+    [send],
+  );
+
+  const requestPersonaPreview = useCallback(
+    (testText: string) => {
+      setPersonaPreview(null);
+      sendPersona('persona.preview', { testText }, 'preview', 'Buduję podgląd promptu…');
+    },
+    [sendPersona],
+  );
+  const requestPersonaTest = useCallback(
+    (testText: string) => {
+      setPersonaTest(null);
+      sendPersona('persona.test', { testText }, 'test', 'Testuję prompt na skonfigurowanym mózgu…');
+    },
+    [sendPersona],
+  );
+  const requestPersonaSave = useCallback(() => {
+    sendPersona('persona.save', {}, 'save', 'Zapisuję personę do paczki…');
+  }, [sendPersona]);
+
   useEffect(() => {
     const client = new CoreClient();
     clientRef.current = client;
@@ -357,6 +423,58 @@ export function App() {
         case 'tts.test.result': {
           setTtsTest({ pending: false, ok: !!payload.ok, detail: String(payload.detail ?? ''), latencyMs: payload.latencyMs });
           pushToast(payload.ok ? 'Test głosu zlecony — posłuchaj na pulpicie.' : `Błąd głosu: ${payload.detail ?? 'nieznany'}`, payload.ok ? 'ok' : 'error');
+          break;
+        }
+        case 'persona.result': {
+          if (payload?.ok) {
+            const data = payload as PersonaData;
+            setPersonaData(data);
+            setPersonaDraft({
+              name: data.name,
+              tagline: data.tagline,
+              personaText: data.personaText,
+              examples: Array.isArray(data.examples) ? data.examples : [],
+            });
+            setPersonaAction({ pending: false, kind: 'load', ok: true, message: `Wczytano personę z paczki: ${data.personaText.length} znaków, ${(data.examples || []).length} przykładów.` });
+          } else {
+            const detail = String(payload?.detail ?? 'Nie udało się wczytać persony.');
+            setPersonaAction({ pending: false, kind: 'load', ok: false, message: detail });
+            pushToast(`Persona: ${detail}`, 'error');
+          }
+          break;
+        }
+        case 'persona.preview.result': {
+          if (payload?.ok) {
+            const pv = payload as PersonaPreview;
+            setPersonaPreview(pv);
+            const extra = `${pv.personaTruncated ? ' — persona ucięta do limitu' : ''}${pv.examplesTruncated ? ' — nadmiarowe przykłady pominięte' : ''}`;
+            setPersonaAction({ pending: false, kind: 'preview', ok: true, message: `Podgląd promptu: ${pv.systemChars} znaków (~${pv.approxTokens} tok.)${extra}.` });
+          } else {
+            setPersonaPreview(null);
+            setPersonaAction({ pending: false, kind: 'preview', ok: false, message: String(payload?.detail ?? 'Nie udało się zbudować promptu.'), problems: payload?.problems });
+          }
+          break;
+        }
+        case 'persona.test.result': {
+          if (payload?.ok) {
+            const tr = payload as PersonaTestResult;
+            setPersonaTest(tr);
+            setPersonaAction({ pending: false, kind: 'test', ok: true, message: `Test promptu: ${(tr.lines || []).length} linii, JSON ${tr.jsonOk ? 'OK' : 'fallback'}, ${tr.latencyMs} ms (${tr.provider} · ${tr.model}).` });
+          } else {
+            setPersonaTest(null);
+            setPersonaAction({ pending: false, kind: 'test', ok: false, message: String(payload?.detail ?? 'Test promptu nieudany.'), problems: payload?.problems });
+          }
+          break;
+        }
+        case 'persona.save.result': {
+          if (payload?.ok) {
+            setPersonaData((prev) => (prev ? { ...prev, name: payload.name, tagline: payload.tagline } : prev));
+            setPersonaAction({ pending: false, kind: 'save', ok: true, message: `Zapisano personę: ${payload.personaChars} znaków, ${payload.examplesCount} przykładów; kopia zapasowa: data/${payload.backup}` });
+            pushToast(`Persona zapisana: ${payload.name}`, 'ok');
+          } else {
+            setPersonaAction({ pending: false, kind: 'save', ok: false, message: String(payload?.detail ?? 'Nie udało się zapisać persony.'), problems: payload?.problems });
+            pushToast(`Zapis persony: ${payload?.detail ?? 'błąd'}`, 'error');
+          }
           break;
         }
         case 'packs.list.result': {
@@ -741,6 +859,16 @@ export function App() {
           setLlmTest={setLlmTest}
           setLlmModels={setLlmModels}
           setTtsTest={setTtsTest}
+          personaData={personaData}
+          personaDraft={personaDraft}
+          personaPreview={personaPreview}
+          personaTest={personaTest}
+          personaAction={personaAction}
+          onPersonaLoad={loadPersona}
+          onPersonaDraftChange={patchPersonaDraft}
+          onPersonaPreview={requestPersonaPreview}
+          onPersonaTest={requestPersonaTest}
+          onPersonaSave={requestPersonaSave}
         />
       )}
 
@@ -1572,6 +1700,16 @@ function CompanionSettingsModal({
   setLlmTest,
   setLlmModels,
   setTtsTest,
+  personaData,
+  personaDraft,
+  personaPreview,
+  personaTest,
+  personaAction,
+  onPersonaLoad,
+  onPersonaDraftChange,
+  onPersonaPreview,
+  onPersonaTest,
+  onPersonaSave,
 }: {
   companion: Companion;
   settings: Settings;
@@ -1588,8 +1726,69 @@ function CompanionSettingsModal({
   setLlmTest: (t: TestResult | null) => void;
   setLlmModels: (next: ModelListState | null | ((prev: ModelListState | null) => ModelListState | null)) => void;
   setTtsTest: (t: TestResult | null) => void;
+  personaData: PersonaData | null;
+  personaDraft: PersonaDraft | null;
+  personaPreview: PersonaPreview | null;
+  personaTest: PersonaTestResult | null;
+  personaAction: PersonaAction | null;
+  onPersonaLoad: (companionId: string) => void;
+  onPersonaDraftChange: (patch: Partial<PersonaDraft>) => void;
+  onPersonaPreview: (testText: string) => void;
+  onPersonaTest: (testText: string) => void;
+  onPersonaSave: () => void;
 }) {
   const [confirm, setConfirm] = useState<string | null>(null);
+  const [personaTestText, setPersonaTestText] = useState('Hej, co tam? Opowiedz mi coś krótko.');
+  useEffect(() => {
+    if (tab === 'persona' && companion.id !== personaData?.companionId) onPersonaLoad(companion.id);
+  }, [tab, companion.id, personaData?.companionId, onPersonaLoad]);
+
+  const personaBusy = !!personaAction?.pending;
+  const maxExamples = personaData?.limits?.maxExamples ?? 20;
+  const maxLines = personaData?.limits?.maxLines ?? 3;
+  const maxPersonaChars = personaData?.limits?.maxPersonaChars ?? 20000;
+  const emotionOptions = personaData?.limits?.emotions ?? EMOTIONS;
+  const motionOptions = personaData?.limits?.motions ?? FALLBACK_MOTIONS;
+  const updateExample = (exIdx: number, patch: Partial<PersonaExampleLine> | { user: string }) => {
+    if (!personaDraft) return;
+    onPersonaDraftChange({
+      examples: personaDraft.examples.map((ex, i) => (i === exIdx ? { ...ex, ...patch } : ex)),
+    });
+  };
+  const updateLine = (exIdx: number, liIdx: number, patch: Partial<PersonaExampleLine>) => {
+    if (!personaDraft) return;
+    onPersonaDraftChange({
+      examples: personaDraft.examples.map((ex, i) =>
+        i === exIdx ? { ...ex, lines: ex.lines.map((ln, j) => (j === liIdx ? { ...ln, ...patch } : ln)) } : ex,
+      ),
+    });
+  };
+  const addExample = () => {
+    if (!personaDraft || personaDraft.examples.length >= maxExamples) return;
+    onPersonaDraftChange({
+      examples: [
+        ...personaDraft.examples,
+        { user: '', lines: [{ ja: '', gloss: '', emotion: 'neutral', intensity: 0.5, motion: null }] },
+      ],
+    });
+  };
+  const removeExample = (exIdx: number) => {
+    if (!personaDraft) return;
+    onPersonaDraftChange({ examples: personaDraft.examples.filter((_ex, i) => i !== exIdx) });
+  };
+  const addLine = (exIdx: number) => {
+    if (!personaDraft) return;
+    const ex = personaDraft.examples[exIdx];
+    if (!ex || ex.lines.length >= maxLines) return;
+    updateExample(exIdx, { lines: [...ex.lines, { ja: '', gloss: '', emotion: 'neutral', intensity: 0.5, motion: null }] } as never);
+  };
+  const removeLine = (exIdx: number, liIdx: number) => {
+    if (!personaDraft) return;
+    const ex = personaDraft.examples[exIdx];
+    if (!ex || ex.lines.length <= 1) return;
+    updateExample(exIdx, { lines: ex.lines.filter((_ln, j) => j !== liIdx) } as never);
+  };
+
   const [editing, setEditing] = useState<{ kind: 'fact' | 'episode' | 'loop'; id: number; value: string } | null>(null);
   const tabs: { id: CompanionTab; label: string }[] = [
     { id: 'persona', label: 'Persona' },
@@ -1693,13 +1892,220 @@ function CompanionSettingsModal({
               </div>
             </div>
           </div>
-          <div className="field-row">
-            <Field label="Charakter i zasady" hint="Pełna character bible i przykłady dialogów żyją w paczce: packs/companions/<id>/persona.md oraz examples.jsonl. Edytor wizualny pojawi się w M3.">
-              <div className="static-value mono">packs/companions/{companion.id}/persona.md</div>
-            </Field>
-            <Field label="Paczka" hint="Persona, przykłady, reakcje na dotyk (events.yaml) i binding awatara/głosu.">
-              <div className="static-value mono">packs/companions/{companion.id}/</div>
-            </Field>
+          {personaAction?.message && (
+            <div className={`info-box ${personaAction.ok === false ? 'warn' : personaAction.ok ? 'ok' : ''}`}>
+              {personaAction.pending ? '⏳ ' : personaAction.ok === false ? '⚠ ' : '✓ '}
+              {personaAction.message}
+              {personaAction.problems && personaAction.problems.length > 0 && (
+                <ul className="persona-problems">
+                  {personaAction.problems.slice(0, 8).map((p, i) => (
+                    <li key={i}>{p}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+          {!personaDraft ? (
+            <div className="info-box">
+              Wczytywanie persony z paczki…{' '}
+              <button className="btn small" onClick={() => onPersonaLoad(companion.id)}>
+                Wczytaj
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="persona-editor-toolbar">
+                <button className="btn small" disabled={personaBusy} onClick={() => onPersonaLoad(companion.id)}>
+                  Przywróć z paczki
+                </button>
+                <button className="btn small" disabled={personaBusy} onClick={() => onPersonaPreview(personaTestText)}>
+                  Podgląd promptu
+                </button>
+                <button className="btn small" disabled={personaBusy} onClick={() => onPersonaTest(personaTestText)}>
+                  Testuj prompt (LLM)
+                </button>
+                <button className="btn small primary" disabled={personaBusy} onClick={onPersonaSave}>
+                  Zapisz personę
+                </button>
+              </div>
+              <div className="field-row">
+                <Field label="Nazwa postaci" hint="Panel i powitanie (pack.yaml: name).">
+                  <input
+                    data-persona="name"
+                    value={personaDraft.name}
+                    maxLength={personaData?.limits?.maxNameChars ?? 80}
+                    onChange={(e) => onPersonaDraftChange({ name: e.target.value })}
+                  />
+                </Field>
+                <Field label="Tagline" hint="Krótki opis na karcie postaci (pack.yaml: tagline).">
+                  <input
+                    data-persona="tagline"
+                    value={personaDraft.tagline}
+                    maxLength={personaData?.limits?.maxTaglineChars ?? 300}
+                    onChange={(e) => onPersonaDraftChange({ tagline: e.target.value })}
+                  />
+                </Field>
+              </div>
+              <Field
+                label={`Persona (character bible) — ${personaDraft.personaText.length} / ${maxPersonaChars} znaków`}
+                hint="Pełny tekst trafia do promptu systemowego (persona.md). Limit wynika z budżetu promptu."
+              >
+                <textarea
+                  data-persona="personaText"
+                  className="persona-textarea"
+                  rows={11}
+                  spellCheck={false}
+                  value={personaDraft.personaText}
+                  onChange={(e) => onPersonaDraftChange({ personaText: e.target.value })}
+                />
+              </Field>
+              <div>
+                <h4 className="diag-h">
+                  Przykłady few-shot ({personaDraft.examples.length} / {maxExamples})
+                </h4>
+                <div className="persona-examples">
+                  {personaDraft.examples.map((ex, exIdx) => (
+                    <div key={exIdx} className="persona-example" data-persona="example">
+                      <div className="persona-example-head">
+                        <span className="persona-example-no">Przykład {exIdx + 1}</span>
+                        <button className="btn small ghost" disabled={personaBusy || personaDraft.examples.length <= 1} onClick={() => removeExample(exIdx)}>
+                          Usuń przykład
+                        </button>
+                      </div>
+                      <label className="persona-example-user">
+                        <span className="field-hint">Wiadomość użytkownika</span>
+                        <input
+                          data-persona="user"
+                          value={ex.user}
+                          maxLength={500}
+                          onChange={(e) => updateExample(exIdx, { user: e.target.value })}
+                        />
+                      </label>
+                      {ex.lines.map((line, liIdx) => (
+                        <div key={liIdx} className="persona-line-row">
+                          <input
+                            data-persona="ja"
+                            placeholder="ja (japoński)"
+                            value={line.ja}
+                            onChange={(e) => updateLine(exIdx, liIdx, { ja: e.target.value })}
+                          />
+                          <input
+                            data-persona="gloss"
+                            placeholder="gloss (dymek)"
+                            value={line.gloss}
+                            onChange={(e) => updateLine(exIdx, liIdx, { gloss: e.target.value })}
+                          />
+                          <select
+                            data-persona="emotion"
+                            value={line.emotion}
+                            onChange={(e) => updateLine(exIdx, liIdx, { emotion: e.target.value })}
+                          >
+                            {emotionOptions.map((em) => (
+                              <option key={em} value={em}>
+                                {em}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            data-persona="intensity"
+                            className="persona-intensity"
+                            type="number"
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            value={line.intensity}
+                            onChange={(e) => updateLine(exIdx, liIdx, { intensity: Number(e.target.value) })}
+                          />
+                          <select
+                            data-persona="motion"
+                            value={line.motion ?? ''}
+                            onChange={(e) => updateLine(exIdx, liIdx, { motion: e.target.value || null })}
+                          >
+                            <option value="">— ruch —</option>
+                            {motionOptions.map((m) => (
+                              <option key={m} value={m}>
+                                {m}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            className="btn small ghost"
+                            title="Usuń linię"
+                            disabled={personaBusy || ex.lines.length <= 1}
+                            onClick={() => removeLine(exIdx, liIdx)}
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                      <button
+                        className="btn small ghost"
+                        disabled={personaBusy || ex.lines.length >= maxLines}
+                        onClick={() => addLine(exIdx)}
+                      >
+                        + Dodaj linię
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <button className="btn small" data-persona="add-example" disabled={personaBusy || personaDraft.examples.length >= maxExamples} onClick={addExample}>
+                  + Dodaj przykład ({personaDraft.examples.length}/{maxExamples})
+                </button>
+              </div>
+              <Field label="Wiadomość testowa (podgląd / test promptu)" hint="Używana przyciskami „Podgląd promptu” i „Testuj prompt (LLM)”. Test nic nie zapisuje w pamięci ani historii.">
+                <input
+                  data-persona="testText"
+                  value={personaTestText}
+                  maxLength={500}
+                  onChange={(e) => setPersonaTestText(e.target.value)}
+                />
+              </Field>
+              {personaPreview && personaPreview.ok && (
+                <div className="persona-preview">
+                  <div className="persona-preview-head">
+                    <strong>Podgląd promptu (system)</strong>
+                    <span className="field-hint">
+                      {personaPreview.systemChars} znaków · ~{personaPreview.approxTokens} tok. · persona {personaPreview.personaIncludedChars}/{personaPreview.personaChars}
+                      {personaPreview.personaTruncated ? ' (ucięta)' : ''} · przykłady {personaPreview.examplesIncluded}/{personaPreview.examplesCount}
+                      {personaPreview.examplesTruncated ? ' (nadmiar pominięty)' : ''}
+                    </span>
+                  </div>
+                  <pre className="persona-prompt-pre" data-persona="prompt">
+                    {personaPreview.systemPrompt}
+                  </pre>
+                </div>
+              )}
+              {personaTest && personaTest.ok && (
+                <div className="persona-test-card">
+                  <div className="persona-preview-head">
+                    <strong>Test promptu</strong>
+                    <span className="field-hint">
+                      {providerLabel(personaTest.provider ?? '')} · {personaTest.model} · {personaTest.latencyMs} ms · JSON {personaTest.jsonOk ? 'OK' : 'fallback'} · system {personaTest.systemChars} znaków
+                    </span>
+                  </div>
+                  <div className="field-hint">Użytkownik: „{personaTest.userText}”</div>
+                  <ul className="persona-test-lines">
+                    {(personaTest.lines ?? []).map((line, i) => (
+                      <li key={i}>
+                        <span className="persona-test-ja">{line.ja}</span> <span className="persona-test-gloss">— {line.gloss}</span>{' '}
+                        <span className="pack-chip">
+                          {line.emotion} · {line.intensity}
+                          {line.motion ? ` · ${line.motion}` : ''}
+                        </span>
+                      </li>
+                    ))}
+                    {(personaTest.lines ?? []).length === 0 && (
+                      <li className="field-hint">
+                        Model nie zwrócił linii — surowa odpowiedź: <span className="mono">{personaTest.raw}</span>
+                      </li>
+                    )}
+                  </ul>
+                </div>
+              )}
+            </>
+          )}
+          <div className="info-box">
+            <strong>Zapis</strong> modyfikuje pliki paczki <span className="mono">packs/companions/{companion.id}/</span> (persona, examples.jsonl, name/tagline w pack.yaml) i tworzy kopię zapasową w <span className="mono">data/backups/packs/</span>. Budżety promptu: persona ≤ {maxPersonaChars} znaków, przykłady ≤ {maxExamples} (1–{maxLines} linie). „Testuj prompt (LLM)” używa skonfigurowanego mózgu postaci (OpenCode Go / Ollama / mock).
           </div>
           <div className="info-box">
             <strong>Granice:</strong> {companion.relationship.mode === 'romance' ? 'tryb romansu jest dozwolony tylko dla dorosłych, oryginalnych postaci.' : companion.adult ? 'postać dorosła, oryginalna — relacja domyślnie przyjacielska.' : 'postać z canonu — relacja przyjacielska/mentorska, bez treści romantycznych i seksualnych.'}

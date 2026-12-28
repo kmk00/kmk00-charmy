@@ -4981,6 +4981,168 @@ async function runPacksScenario(client, dir) {
   panelWin.webContents.send("charmy:automation", { action: "ui.close" });
   await sleep(300);
 }
+async function runPersonaScenario(client, dir) {
+  log("[auto] scenario: persona");
+  if (!panelWin) return;
+  client.send("settings.update", {
+    scope: "companion",
+    companionId: "kana",
+    patch: { llm: { provider: "mock", model: "mock-1" } }
+  });
+  await sleep(700);
+  panelWin.webContents.send("charmy:automation", { action: "ui.companion", companionId: "kana", tab: "persona" });
+  const modalText = async () => String(
+    await panelWin.webContents.executeJavaScript(
+      `(() => { const m = document.querySelector('.modal-body'); return m ? m.innerText : ''; })()`,
+      true
+    )
+  );
+  const waitForText = async (needle, timeoutMs = 6e3) => {
+    const deadline = Date.now() + timeoutMs;
+    let text = await modalText();
+    while (!text.includes(needle) && Date.now() < deadline) {
+      await sleep(150);
+      text = await modalText();
+    }
+    return text;
+  };
+  const text0 = await waitForText("Przywr\xF3\u0107 z paczki");
+  await sleep(400);
+  await captureWindow(panelWin, dir, "persona-1-editor.png");
+  const clickButton = async (label, exact = false) => {
+    const clicked = await panelWin.webContents.executeJavaScript(
+      `(() => {
+        const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
+        const b = Array.from(document.querySelectorAll('button')).find((x) =>
+          ${exact ? `norm(x.textContent) === ${JSON.stringify(label)}` : `norm(x.textContent).includes(${JSON.stringify(label)})`} && !x.disabled);
+        if (b) { b.click(); return true; }
+        return false;
+      })()`,
+      true
+    );
+    log(`[auto] persona click ${label}: ${clicked}`);
+    return Boolean(clicked);
+  };
+  const setNativeValue = async (selector, value) => {
+    const ok = await panelWin.webContents.executeJavaScript(
+      `(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!el) return false;
+        const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+        setter.call(el, ${JSON.stringify(value)});
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`,
+      true
+    );
+    log(`[auto] persona set ${selector}: ${ok}`);
+    return Boolean(ok);
+  };
+  const loaded = text0.includes("Przywr\xF3\u0107 z paczki") && /przykłady few-shot/i.test(text0);
+  const examplesMatch0 = text0.match(/przykłady few-shot \((\d+) \/ (\d+)\)/i);
+  const examplesBefore = examplesMatch0 ? Number(examplesMatch0[1]) : null;
+  const personaValue = String(
+    await panelWin.webContents.executeJavaScript(`(() => { const el = document.querySelector('[data-persona="personaText"]'); return el ? el.value : ''; })()`, true)
+  );
+  const personaMarker = "SEKCJA Z EDYTORA M3-02: w wolnych chwilach lubisz zielon\u0105 herbat\u0119 i czyta\u0107 scenariusze na g\u0142os.";
+  await setNativeValue('[data-persona="personaText"]', `${personaValue}
+
+${personaMarker}`);
+  const taglineValue = String(
+    await panelWin.webContents.executeJavaScript(`(() => { const el = document.querySelector('[data-persona="tagline"]'); return el ? el.value : ''; })()`, true)
+  );
+  await setNativeValue('[data-persona="tagline"]', `${taglineValue} (edytor)`);
+  const firstUser = String(
+    await panelWin.webContents.executeJavaScript(`(() => { const el = document.querySelector('[data-persona="example"] [data-persona="user"]'); return el ? el.value : ''; })()`, true)
+  );
+  await setNativeValue('[data-persona="example"] [data-persona="user"]', `${firstUser} (edytor)`);
+  await sleep(400);
+  await captureWindow(panelWin, dir, "persona-2-edited.png");
+  await clickButton("Podgl\u0105d promptu");
+  const textPreview = await waitForText("Podgl\u0105d promptu (system)");
+  await sleep(250);
+  const promptText = String(
+    await panelWin.webContents.executeJavaScript(`(() => { const el = document.querySelector('[data-persona="prompt"]'); return el ? el.innerText : ''; })()`, true)
+  );
+  await panelWin.webContents.executeJavaScript(
+    `(() => { const p = document.querySelector('.persona-preview'); if (p) p.scrollIntoView({ block: 'center' }); })()`,
+    true
+  );
+  await sleep(500);
+  await captureWindow(panelWin, dir, "persona-3-preview.png");
+  await clickButton("Testuj prompt");
+  const textTest = await waitForText("Test promptu");
+  await sleep(300);
+  await panelWin.webContents.executeJavaScript(
+    `(() => { const p = document.querySelector('.persona-test-card'); if (p) p.scrollIntoView({ block: 'center' }); })()`,
+    true
+  );
+  await sleep(500);
+  await captureWindow(panelWin, dir, "persona-4-test.png");
+  await clickButton("Zapisz person\u0119");
+  const textSaved = await waitForText("Zapisano person\u0119");
+  await sleep(600);
+  await panelWin.webContents.executeJavaScript(
+    `(() => { const m = document.querySelector('.modal-body'); if (m) m.scrollTop = 0; })()`,
+    true
+  );
+  await sleep(400);
+  await captureWindow(panelWin, dir, "persona-5-saved.png");
+  await clickButton("Przywr\xF3\u0107 z paczki");
+  await sleep(1100);
+  const reloadedPersona = String(
+    await panelWin.webContents.executeJavaScript(`(() => { const el = document.querySelector('[data-persona="personaText"]'); return el ? el.value : ''; })()`, true)
+  );
+  const reloadedUser = String(
+    await panelWin.webContents.executeJavaScript(`(() => { const el = document.querySelector('[data-persona="example"] [data-persona="user"]'); return el ? el.value : ''; })()`, true)
+  );
+  let personaFile = "";
+  let examplesText = "";
+  let packYaml = "";
+  let backupDirs = [];
+  try {
+    personaFile = import_node_fs.default.readFileSync(import_node_path.default.join(PACKS_DIR, "kana", "persona.md"), "utf-8");
+    examplesText = import_node_fs.default.readFileSync(import_node_path.default.join(PACKS_DIR, "kana", "examples.jsonl"), "utf-8");
+    packYaml = import_node_fs.default.readFileSync(import_node_path.default.join(PACKS_DIR, "kana", "pack.yaml"), "utf-8");
+    const backupsRoot = import_node_path.default.join(DATA_DIR, "backups", "packs");
+    backupDirs = import_node_fs.default.existsSync(backupsRoot) ? import_node_fs.default.readdirSync(backupsRoot).filter((f) => f.startsWith("kana-")) : [];
+  } catch (err) {
+    log("[auto] persona read-back failed", String(err));
+  }
+  const firstExample = examplesText.split("\n").find((l) => l.trim()) || "";
+  const summary = {
+    loaded,
+    examplesBefore,
+    addExampleDisabledAtLimit: await panelWin.webContents.executeJavaScript(
+      `(() => { const b = document.querySelector('[data-persona="add-example"]'); return b ? b.disabled : null; })()`,
+      true
+    ),
+    previewShown: textPreview.includes("Podgl\u0105d promptu (system)"),
+    previewHasMarker: promptText.includes("SEKCJA Z EDYTORA M3-02"),
+    previewHasEditedExample: promptText.includes("(edytor)"),
+    previewStatsShown: /~\d+ tok\./.test(textPreview),
+    testShown: textTest.includes("Test promptu") && textTest.includes("JSON OK"),
+    testHasLines: textTest.includes("\u3075\u3046\u3093\u3001\u305D\u3046\u3044\u3046\u3053\u3068\u306D\u3002"),
+    saveStatusShown: textSaved.includes("Zapisano person\u0119") && textSaved.includes("backups/packs/kana-"),
+    filePersonaHasMarker: personaFile.includes("SEKCJA Z EDYTORA M3-02"),
+    fileFirstExampleEdited: firstExample.includes("(edytor)") && firstExample.includes('"user"'),
+    fileYamlTaglineEdited: packYaml.includes("(edytor)"),
+    backupDirs,
+    backupHasOriginal: backupDirs.length > 0,
+    reloadedPersonaHasMarker: reloadedPersona.includes("SEKCJA Z EDYTORA M3-02"),
+    reloadedUserEdited: reloadedUser.includes("(edytor)"),
+    modalText: textSaved
+  };
+  log("[auto] persona summary:", JSON.stringify({ ...summary, modalText: void 0 }));
+  import_node_fs.default.writeFileSync(import_node_path.default.join(dir, "persona_summary.json"), JSON.stringify(summary, null, 2));
+  import_node_fs.default.writeFileSync(
+    import_node_path.default.join(dir, "events.json"),
+    JSON.stringify(client.events.map((ev) => ({ type: ev.type, payload: ev.payload })), null, 2)
+  );
+  panelWin.webContents.send("charmy:automation", { action: "ui.close" });
+  await sleep(300);
+}
 async function runAutomation() {
   const dir = process.env.CHARMY_SHOT_DIR;
   if (!dir) return;
@@ -5026,6 +5188,10 @@ async function runAutomation() {
     }
     if (scenario === "packs") {
       await runPacksScenario(client, dir);
+      return;
+    }
+    if (scenario === "persona") {
+      await runPersonaScenario(client, dir);
       return;
     }
     const companions = client.snapshot?.companions || [];
