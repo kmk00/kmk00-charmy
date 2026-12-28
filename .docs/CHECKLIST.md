@@ -12,7 +12,7 @@ Zasady: każde zadanie ma ID `OBSZAR-NN`; ID używamy w commitach i w [`PROGRESS
 
 ## A. Repozytorium, dokumentacja, proces
 
-- [~] **DOC-01** Utworzyć prywatne repozytorium GitHub `kmk00/kmk00-charmy`, podpiąć `origin`, wypchnąć pierwszy commit.
+- [x] **DOC-01** Utworzyć prywatne repozytorium GitHub `kmk00/kmk00-charmy`, podpiąć `origin`, wypchnąć pierwszy commit. (2026-12-28)
 - [x] **DOC-02** Struktura `.docs/`: `README.md`, `PROJECT.md`, `PLAN.md`, `CHECKLIST.md`, `PROGRESS.md`, `RESEARCH.md`, `DECISIONS.md`, `SETUP.md`, `screenshots/`.
 - [x] **DOC-03** Root `README.md` i `.gitignore` (dane lokalne, modele, sekrety, zależności).
 - [x] **DOC-04** Opisać w dokumentacji cały projekt, roadmapę M0–M3, szczegółową checklistę i zasady aktualizacji.
