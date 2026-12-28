@@ -1,0 +1,1328 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CoreClient, type ConnectionStatus } from '../shared/coreClient';
+import type {
+  AutonomyDecision,
+  Companion,
+  Health,
+  MemorySnapshot,
+  ServerEvent,
+  Settings,
+  Snapshot,
+} from '../shared/protocol';
+import { bubbleLanguageLabel, providerLabel } from '../shared/protocol';
+
+// ---------------------------------------------------------------------------
+// Small UI primitives
+// ---------------------------------------------------------------------------
+
+function Toggle({
+  checked,
+  onChange,
+  label,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <label className={`toggle ${disabled ? 'disabled' : ''}`}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span className="track" aria-hidden="true" />
+      {label && <span className="toggle-label">{label}</span>}
+    </label>
+  );
+}
+
+function DraftInput({
+  value,
+  onCommit,
+  placeholder,
+  type = 'text',
+  className,
+}: {
+  value: string;
+  onCommit: (next: string) => void;
+  placeholder?: string;
+  type?: 'text' | 'password';
+  className?: string;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => {
+    if (draft !== value) onCommit(draft.trim());
+  };
+  return (
+    <input
+      type={type}
+      className={className}
+      value={draft}
+      placeholder={placeholder}
+      spellCheck={false}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+        if (e.key === 'Escape') setDraft(value);
+      }}
+    />
+  );
+}
+
+function DraftTextarea({
+  value,
+  onCommit,
+  placeholder,
+}: {
+  value: string;
+  onCommit: (next: string) => void;
+  placeholder?: string;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <textarea
+      value={draft}
+      placeholder={placeholder}
+      spellCheck={false}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        if (draft !== value) onCommit(draft.trim());
+      }}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
+
+type ToastLevel = 'info' | 'ok' | 'warn' | 'error';
+interface Toast {
+  id: number;
+  level: ToastLevel;
+  message: string;
+}
+
+type GlobalTab = 'general' | 'api' | 'autonomy' | 'engines' | 'privacy';
+type CompanionTab = 'persona' | 'bubble' | 'voice' | 'llm' | 'autonomy' | 'memory';
+
+type ModalState =
+  | { kind: 'global'; tab: GlobalTab }
+  | { kind: 'companion'; companionId: string; tab: CompanionTab }
+  | null;
+
+interface TestResult {
+  pending: boolean;
+  ok?: boolean;
+  detail?: string;
+  latencyMs?: number;
+}
+
+const HOTKEYS = ['F8', 'F9', 'F10', 'F11', 'RightCtrl', 'Space'];
+const ALL_TRIGGERS: { id: string; label: string }[] = [
+  { id: 'startup', label: 'Powitanie na starcie' },
+  { id: 'return', label: 'Powrót po przerwie' },
+  { id: 'idle', label: 'Długa bezczynność' },
+  { id: 'late_night', label: 'Późna noc' },
+  { id: 'active_app', label: 'Wybrane aplikacje' },
+  { id: 'music', label: 'Muzyka (MPRIS)' },
+  { id: 'open_loop', label: 'Zaległe wątki z pamięci' },
+];
+const RELATION_LABELS: Record<string, string> = {
+  friend: 'przyjaźń / kompania',
+  mentor: 'mentor / uczeń',
+  romance: 'romans (tylko dorosłe, oryginalne postacie)',
+};
+const STATE_LABELS: Record<string, string> = {
+  affinity: 'Sympatia',
+  trust: 'Zaufanie',
+  annoyance: 'Irytacja',
+  energy: 'Energia',
+  valence: 'Nastrój',
+};
+
+function clamp01(v: unknown): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(1, n));
+}
+
+// ---------------------------------------------------------------------------
+// App
+// ---------------------------------------------------------------------------
+
+export function App() {
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [health, setHealth] = useState<Health | null>(null);
+  const [conn, setConn] = useState<ConnectionStatus>('connecting');
+  const [modal, setModal] = useState<ModalState>(null);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [memory, setMemory] = useState<MemorySnapshot | null>(null);
+  const [autonomyLog, setAutonomyLog] = useState<AutonomyDecision[]>([]);
+  const [llmTest, setLlmTest] = useState<TestResult | null>(null);
+  const [ttsTest, setTtsTest] = useState<TestResult | null>(null);
+
+  const clientRef = useRef<CoreClient | null>(null);
+  const toastSeq = useRef(1);
+  const modalRef = useRef<ModalState>(null);
+  modalRef.current = modal;
+
+  const pushToast = useCallback((message: string, level: ToastLevel = 'info') => {
+    const id = toastSeq.current++;
+    setToasts((prev) => [...prev.slice(-3), { id, level, message }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 5200);
+  }, []);
+
+  const send = useCallback((type: string, payload: Record<string, unknown> = {}) => {
+    const ok = clientRef.current?.send(type, payload) ?? false;
+    if (!ok) pushToast('Brak połączenia z rdzeniem.', 'error');
+    return ok;
+  }, [pushToast]);
+
+  useEffect(() => {
+    const client = new CoreClient();
+    clientRef.current = client;
+    const handle = (ev: ServerEvent) => {
+      const { type, payload } = ev;
+      switch (type) {
+        case 'init': {
+          setSnapshot(payload.snapshot as Snapshot);
+          if (payload.health) setHealth(payload.health as Health);
+          break;
+        }
+        case 'snapshot': {
+          setSnapshot(payload as Snapshot);
+          const m = modalRef.current;
+          if (m?.kind === 'companion') client.send('memory.query', { companionId: m.companionId });
+          break;
+        }
+        case 'memory.snapshot': {
+          const m = payload as MemorySnapshot;
+          setMemory(m);
+          break;
+        }
+        case 'llm.test.result': {
+          setLlmTest({ pending: false, ok: !!payload.ok, detail: String(payload.detail ?? ''), latencyMs: payload.latencyMs });
+          pushToast(payload.ok ? `Mózg odpowiada (${payload.latencyMs ?? '?'} ms).` : `Błąd mózgu: ${payload.detail ?? 'nieznany'}`, payload.ok ? 'ok' : 'error');
+          break;
+        }
+        case 'tts.test.result': {
+          setTtsTest({ pending: false, ok: !!payload.ok, detail: String(payload.detail ?? ''), latencyMs: payload.latencyMs });
+          pushToast(payload.ok ? 'Test głosu zlecony — posłuchaj na pulpicie.' : `Błąd głosu: ${payload.detail ?? 'nieznany'}`, payload.ok ? 'ok' : 'error');
+          break;
+        }
+        case 'autonomy.decision': {
+          const d = payload as AutonomyDecision;
+          setAutonomyLog((prev) => [d, ...prev].slice(0, 12));
+          break;
+        }
+        case 'toast': {
+          pushToast(String(payload?.message ?? ''), (payload?.level as ToastLevel) ?? 'info');
+          break;
+        }
+        case 'error': {
+          pushToast(`${payload?.message ?? 'Błąd'}${payload?.hint ? ` — ${payload.hint}` : ''}`, 'error');
+          break;
+        }
+        default:
+          break;
+      }
+    };
+    client.onEvent(handle);
+    client.onStatus((status) => {
+      setConn(status);
+      if (status === 'offline') {
+        setLlmTest((t) => (t?.pending ? { pending: false, ok: false, detail: 'brak połączenia z rdzeniem' } : t));
+      }
+    });
+    client.start();
+    window.charmy.ready('panel');
+
+    const offAutomation = window.charmy.onAutomation((msg) => {
+      const action = String(msg.action || '');
+      if (action === 'ui.global') {
+        setModal({ kind: 'global', tab: (msg.tab as GlobalTab) || 'general' });
+      } else if (action === 'ui.companion') {
+        const companionId = String(msg.companionId || '');
+        setModal({ kind: 'companion', companionId, tab: (msg.tab as CompanionTab) || 'persona' });
+        if (companionId) client.send('memory.query', { companionId });
+      } else if (action === 'ui.close') {
+        setModal(null);
+      }
+    });
+
+    return () => {
+      offAutomation();
+      client.stop();
+      clientRef.current = null;
+    };
+  }, [pushToast]);
+
+  // ---- derived ----
+  const activeCompanion = useMemo(() => {
+    if (!snapshot) return null;
+    return snapshot.companions.find((c) => c.id === snapshot.activeCompanionId) ?? snapshot.companions[0] ?? null;
+  }, [snapshot]);
+
+  const openGlobal = (tab: GlobalTab = 'general') => setModal({ kind: 'global', tab });
+  const openCompanion = (companionId: string, tab: CompanionTab = 'persona') => {
+    setMemory(null);
+    setLlmTest(null);
+    setTtsTest(null);
+    setModal({ kind: 'companion', companionId, tab });
+    send('memory.query', { companionId });
+  };
+
+  const updateGlobal = useCallback((patch: Record<string, unknown>) => send('settings.update', { scope: 'global', patch }), [send]);
+  const updateCompanion = useCallback(
+    (companionId: string, patch: Record<string, unknown>) => send('settings.update', { scope: 'companion', companionId, patch }),
+    [send],
+  );
+
+  const activate = (id: string) => {
+    send('companion.activate', { companionId: id });
+  };
+
+  const settings = snapshot?.settings;
+  const autonomy = snapshot?.autonomy;
+
+  const llmHealthy = health?.llm?.ok === true;
+  const showKeyHint = settings && !settings.opencode?.hasKey && activeCompanion?.llm.provider === 'opencode-go';
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <div className="logo" aria-hidden="true">
+            C
+          </div>
+          <div className="brand-text">
+            <h1>Charmy</h1>
+            <p>desktop companion</p>
+          </div>
+        </div>
+        <div className="top-actions">
+          {activeCompanion && (
+            <div className="active-chip" title="Aktywna postać na pulpicie">
+              <span className="active-dot" />
+              {activeCompanion.name}
+            </div>
+          )}
+          <span className={`status-pill ${conn === 'online' ? 'ok' : conn === 'connecting' ? 'wait' : 'off'}`}>
+            <span className="dot" />
+            {conn === 'online' ? 'Core online' : conn === 'connecting' ? 'Łączenie…' : 'Core offline'}
+          </span>
+          <button className="btn" onClick={() => openGlobal('general')}>
+            <span aria-hidden="true">⚙</span> Ustawienia globalne
+          </button>
+          <button className="btn ghost" onClick={() => window.charmy.hidePanel()} title="Ukryj panel (zostaje w tray)">
+            Ukryj
+          </button>
+        </div>
+      </header>
+
+      <main className="main">
+        {conn !== 'online' && (
+          <div className="banner warn">
+            <span className="banner-icon">…</span>
+            <div>
+              <strong>Łączenie z rdzeniem Charmy…</strong>
+              <div className="muted">Rdzeń (Python) startuje razem z aplikacją. Pierwsze uruchomienie może potrwać kilka sekund.</div>
+            </div>
+          </div>
+        )}
+
+        {showKeyHint && (
+          <div className="banner">
+            <span className="banner-icon">!</span>
+            <div>
+              <strong>{activeCompanion?.name} ma ustawiony mózg OpenCode Go, ale brakuje klucza API.</strong>
+              <div className="muted">Dodaj klucz w ustawieniach globalnych albo przełącz postać na lokalną Ollamę w ustawieniach postaci.</div>
+            </div>
+            <button className="btn small primary" onClick={() => openGlobal('api')}>
+              Dodaj klucz
+            </button>
+          </div>
+        )}
+
+        {snapshot && snapshot.companions.length === 0 && conn === 'online' && (
+          <div className="banner warn">
+            <span className="banner-icon">!</span>
+            <div>
+              <strong>Nie znaleziono żadnych paczek postaci.</strong>
+              <div className="muted">Sprawdź katalog packs/companions w repozytorium.</div>
+            </div>
+          </div>
+        )}
+
+        <section>
+          <div className="section-head">
+            <div>
+              <h2>Postacie</h2>
+              <span>Wybierz, kto ma być teraz na pulpicie. Każda ma własną osobowość, głos, pamięć i mózg.</span>
+            </div>
+          </div>
+          <div className="cards">
+            {snapshot?.companions.map((c) => (
+              <CharacterCard
+                key={c.id}
+                companion={c}
+                onActivate={() => activate(c.id)}
+                onSettings={() => openCompanion(c.id, 'persona')}
+              />
+            ))}
+          </div>
+        </section>
+
+        <section className="lower">
+          <div className="panel-card">
+            <div className="card-head">
+              <h3>Silniki</h3>
+              <button className="btn small ghost" onClick={() => openGlobal('engines')}>
+                Szczegóły
+              </button>
+            </div>
+            <div className="engine-list">
+              <EngineRow
+                name="Mózg (LLM)"
+                ok={health?.llm?.ok}
+                detail={
+                  health?.llm
+                    ? `${providerLabel(health.llm.provider ?? '')}${health.llm.model ? ` · ${health.llm.model}` : ''}${health.llm.detail ? ` — ${health.llm.detail}` : ''}`
+                    : 'sprawdzanie…'
+                }
+              />
+              <EngineRow name="Głos (TTS)" ok={health?.tts?.ok} detail={health?.tts?.detail ?? 'ładowany na żądanie'} />
+              <EngineRow name="Słuch (ASR)" ok={health?.asr?.ok} detail={health?.asr?.detail ?? 'faster-whisper (opcjonalny)'} />
+            </div>
+          </div>
+
+          <div className="panel-card">
+            <div className="card-head">
+              <h3>Autonomia</h3>
+              <div className="btn-row">
+                {settings?.autonomy?.master === false ? (
+                  <span className="mini-badge off">wyłączona</span>
+                ) : autonomy?.dndUntil ? (
+                  <span className="mini-badge warn">DND do {new Date(autonomy.dndUntil).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</span>
+                ) : autonomy?.muted ? (
+                  <span className="mini-badge warn">wyciszona</span>
+                ) : (
+                  <span className="mini-badge ok">czuwa</span>
+                )}
+              </div>
+            </div>
+            <div className="dnd-row">
+              <span className="muted">Nie przeszkadzać:</span>
+              {[15, 30, 60].map((m) => (
+                <button key={m} className="btn small ghost" onClick={() => send('autonomy.dnd', { minutes: m })}>
+                  {m} min
+                </button>
+              ))}
+              {autonomy?.dndUntil && (
+                <button className="btn small ghost" onClick={() => send('autonomy.dnd', { minutes: 0 })}>
+                  Wyłącz DND
+                </button>
+              )}
+            </div>
+            {autonomyLog.length === 0 ? (
+              <div className="muted small-note">Brak decyzji w tej sesji. Gdy postać sama zdecyduje się odezwać (albo przemilczeć), zobaczysz to tutaj.</div>
+            ) : (
+              <ul className="decision-list">
+                {autonomyLog.slice(0, 4).map((d, i) => (
+                  <li key={`${d.at}-${i}`}>
+                    <span className={`decision-badge ${d.speak ? 'speak' : 'silent'}`}>{d.speak ? 'odezwała się' : 'milczy'}</span>
+                    <span className="decision-trigger">{d.trigger}</span>
+                    <span className="decision-reason">{d.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      </main>
+
+      {modal?.kind === 'global' && settings && (
+        <GlobalSettingsModal
+          snapshot={snapshot!}
+          settings={settings}
+          health={health}
+          tab={modal.tab}
+          onTab={(tab) => setModal({ kind: 'global', tab })}
+          onClose={() => setModal(null)}
+          updateGlobal={updateGlobal}
+          send={send}
+          pushToast={pushToast}
+        />
+      )}
+
+      {modal?.kind === 'companion' && snapshot && (
+        <CompanionSettingsModal
+          companion={snapshot.companions.find((c) => c.id === modal.companionId) ?? snapshot.companions[0]}
+          settings={snapshot.settings}
+          memory={memory && memory.companionId === modal.companionId ? memory : null}
+          tab={modal.tab}
+          onTab={(tab) => {
+            setModal({ kind: 'companion', companionId: modal.companionId, tab });
+            if (tab === 'memory') send('memory.query', { companionId: modal.companionId });
+          }}
+          onClose={() => setModal(null)}
+          updateCompanion={updateCompanion}
+          updateGlobal={updateGlobal}
+          send={send}
+          llmTest={llmTest}
+          ttsTest={ttsTest}
+          setLlmTest={setLlmTest}
+          setTtsTest={setTtsTest}
+        />
+      )}
+
+      <div className="toasts" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast ${t.level}`}>
+            <span className="toast-icon">{t.level === 'ok' ? '✓' : t.level === 'error' ? '✕' : t.level === 'warn' ? '!' : 'i'}</span>
+            <span>{t.message}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Cards & rows
+// ---------------------------------------------------------------------------
+
+function CharacterCard({ companion, onActivate, onSettings }: { companion: Companion; onActivate: () => void; onSettings: () => void }) {
+  const initial = companion.name.trim().charAt(0).toUpperCase() || '?';
+  const typeLabel = companion.avatar.type === 'vrm' ? 'VRM 3D' : 'Live2D';
+  return (
+    <article className={`char-card ${companion.active ? 'active' : ''}`}>
+      <div className={`char-art type-${companion.avatar.type}`}>
+        <span className="art-halo" aria-hidden="true" />
+        <span className="monogram" aria-hidden="true">
+          {initial}
+        </span>
+        <span className="type-badge">{typeLabel}</span>
+        {companion.active && <span className="active-ribbon">na pulpicie</span>}
+      </div>
+      <div className="char-body">
+        <div className="char-title">
+          <h3>{companion.name}</h3>
+          {!companion.adult && <span className="tag-soft">canon</span>}
+        </div>
+        <p className="tagline">{companion.tagline}</p>
+        <div className="chips">
+          <span className="chip" title="Język dymka">
+            💬 {bubbleLanguageLabel(companion.bubble.language)}
+          </span>
+          <span className="chip" title="Mózg">
+            ✦ {providerLabel(companion.llm.provider)} · {companion.llm.model}
+          </span>
+          <span className="chip" title="Głos">
+            ♪ {companion.voice.engine}
+          </span>
+          <span className="chip" title="Relacja">
+            ♡ {RELATION_LABELS[companion.relationship.mode] ?? companion.relationship.mode}
+          </span>
+        </div>
+        <div className="char-actions">
+          <button className={`btn ${companion.active ? 'active' : 'primary'}`} onClick={onActivate} disabled={companion.active}>
+            {companion.active ? '● Aktywna' : 'Uruchom'}
+          </button>
+          <button className="btn ghost" onClick={onSettings}>
+            Ustawienia postaci
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function EngineRow({ name, ok, detail }: { name: string; ok?: boolean; detail: string }) {
+  return (
+    <div className="engine-row">
+      <span className={`dot ${ok === true ? 'ok' : ok === false ? 'off' : 'idle'}`} />
+      <div className="engine-text">
+        <div className="engine-name">{name}</div>
+        <div className="engine-detail" title={detail}>
+          {detail}
+        </div>
+      </div>
+      <span className={`engine-state ${ok === true ? 'ok' : ok === false ? 'off' : 'idle'}`}>{ok === true ? 'gotowe' : ok === false ? 'niedostępne' : '—'}</span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Global settings modal
+// ---------------------------------------------------------------------------
+
+function ModalShell({
+  title,
+  subtitle,
+  tabs,
+  activeTab,
+  onTab,
+  onClose,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  tabs: { id: string; label: string }[];
+  activeTab: string;
+  onTab: (id: string) => void;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="modal" role="dialog" aria-modal="true">
+        <div className="modal-header">
+          <div>
+            <h2>{title}</h2>
+            {subtitle && <div className="modal-sub">{subtitle}</div>}
+          </div>
+          <button className="modal-close" onClick={onClose} aria-label="Zamknij">
+            ✕
+          </button>
+        </div>
+        <div className="tabs">
+          {tabs.map((t) => (
+            <button key={t.id} className={`tab ${activeTab === t.id ? 'active' : ''}`} onClick={() => onTab(t.id)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <div className="modal-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div className="field">
+      <label>{label}</label>
+      {children}
+      {hint && <div className="field-hint">{hint}</div>}
+    </div>
+  );
+}
+
+function GlobalSettingsModal({
+  snapshot,
+  settings,
+  health,
+  tab,
+  onTab,
+  onClose,
+  updateGlobal,
+  send,
+  pushToast,
+}: {
+  snapshot: Snapshot;
+  settings: Settings;
+  health: Health | null;
+  tab: GlobalTab;
+  onTab: (tab: GlobalTab) => void;
+  onClose: () => void;
+  updateGlobal: (patch: Record<string, unknown>) => void;
+  send: (type: string, payload?: Record<string, unknown>) => boolean;
+  pushToast: (message: string, level?: ToastLevel) => void;
+}) {
+  const [apiKey, setApiKey] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const [hourly, setHourly] = useState(String(settings.autonomy?.hourlyBudget ?? 3));
+  const [daily, setDaily] = useState(String(settings.autonomy?.dailyBudget ?? 12));
+  useEffect(() => {
+    setHourly(String(settings.autonomy?.hourlyBudget ?? 3));
+    setDaily(String(settings.autonomy?.dailyBudget ?? 12));
+  }, [settings.autonomy?.hourlyBudget, settings.autonomy?.dailyBudget]);
+
+  const tabs: { id: GlobalTab; label: string }[] = [
+    { id: 'general', label: 'Ogólne' },
+    { id: 'api', label: 'Mózg i API' },
+    { id: 'autonomy', label: 'Autonomia' },
+    { id: 'engines', label: 'Silniki' },
+    { id: 'privacy', label: 'Prywatność' },
+  ];
+
+  const saveKey = () => {
+    const key = apiKey.trim();
+    if (!key) {
+      pushToast('Wklej klucz API OpenCode.', 'warn');
+      return;
+    }
+    send('apikey.set', { provider: 'opencode', key });
+    setApiKey('');
+    pushToast('Klucz OpenCode zapisany lokalnie (data/secrets.json).', 'ok');
+  };
+
+  const dndActive = snapshot.autonomy?.dndUntil && new Date(snapshot.autonomy.dndUntil).getTime() > Date.now();
+
+  return (
+    <ModalShell title="Ustawienia globalne" subtitle="Wspólne dla całej aplikacji. Nadpisania per postać są w ustawieniach postaci." tabs={tabs} activeTab={tab} onTab={(t) => onTab(t as GlobalTab)} onClose={onClose}>
+      {tab === 'general' && (
+        <>
+          <div className="field-row">
+            <Field label="Domyślny język dymka" hint="Postać zawsze mówi po japońsku — to ustawia tylko język tekstu w dymku (i pole gloss z LLM).">
+              <select value={settings.bubbleLanguage} onChange={(e) => updateGlobal({ bubbleLanguage: e.target.value })}>
+                <option value="en">English</option>
+                <option value="pl">Polski</option>
+                <option value="ja">日本語 (dymek pokazuje japoński tekst)</option>
+              </select>
+            </Field>
+            <Field label="Język rozmowy (ASR)" hint="Auto wykrywa polski, angielski i japoński. Możesz też wymusić jeden język.">
+              <select value={settings.asrLanguage} onChange={(e) => updateGlobal({ asrLanguage: e.target.value })}>
+                <option value="auto">Auto (PL / EN / JA)</option>
+                <option value="pl">Polski</option>
+                <option value="en">English</option>
+                <option value="ja">日本語</option>
+              </select>
+            </Field>
+          </div>
+          <div className="field-row">
+            <Field label="Klawisz push-to-talk" hint="Przytrzymaj, mów, puść. Działa globalnie, gdy overlay nie ma fokusa. Zmiana działa od razu.">
+              <select value={settings.pttHotkey} onChange={(e) => updateGlobal({ pttHotkey: e.target.value })}>
+                {HOTKEYS.map((k) => (
+                  <option key={k} value={k}>
+                    {k === 'RightCtrl' ? 'Prawy Ctrl' : k === 'Space' ? 'Spacja' : k}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Zachowanie przy starcie">
+              <div className="static-value">Panel otwiera się na starcie · zamknięcie chowa go do zasobnika (tray)</div>
+            </Field>
+          </div>
+          <div className="info-box">
+            <strong>Jak to działa:</strong> wpisz tekst w pasku na overlayu (ikona 💬) albo przytrzymaj <span className="kbd">{settings.pttHotkey}</span>, żeby mówić. Głos odpowiedzi jest zawsze japoński.
+          </div>
+        </>
+      )}
+
+      {tab === 'api' && (
+        <>
+          <div className="info-box">
+            <strong>OpenCode Go</strong> — mózg w chmurze dla wybranych postaci. Klucz personalny utwórz w{' '}
+            <a href="https://opencode.ai/console" onClick={(e) => { e.preventDefault(); window.charmy.openExternal('https://opencode.ai/console'); }}>
+              OpenCode Console
+            </a>
+            . Subskrypcja Go jest zaprojektowana pod agentów kodujących — jeśli dostaniesz limit, przełącz postać na Ollamę.
+          </div>
+          <Field label="Klucz API OpenCode (personal API key)" hint={settings.opencode?.hasKey ? `Zapisany klucz: ${settings.opencode.apiKeyMasked || '••••••••'}` : 'Brak zapisanego klucza. Wpisz go i zapisz — trafi do data/secrets.json z uprawnieniami 0600.'}>
+            <div className="inline-row">
+              <input
+                type="password"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder={settings.opencode?.hasKey ? 'Wklej nowy klucz, aby zastąpić…' : 'sk-…'}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <button className="btn primary" onClick={saveKey}>
+                Zapisz klucz
+              </button>
+            </div>
+          </Field>
+          <div className="field-row">
+            <Field label="Endpoint OpenCode Go">
+              <div className="static-value mono">{settings.opencode?.baseUrl || 'https://opencode.ai/inference/go'}</div>
+            </Field>
+            <Field label="Status klucza">
+              <div className="static-value">
+                {settings.opencode?.hasKey ? <span className="mini-badge ok">klucz zapisany</span> : <span className="mini-badge off">brak klucza</span>}
+              </div>
+            </Field>
+          </div>
+          <div className="info-box">
+            <strong>Ollama (lokalnie):</strong> zawsze dostępna jako alternatywa — bez klucza i bez kosztów. Wybór providera i modelu dla każdej postaci znajdziesz w „Ustawienia postaci → Mózg”. Test połączenia również tam.
+          </div>
+        </>
+      )}
+
+      {tab === 'autonomy' && (
+        <>
+          <div className="setting-line">
+            <div>
+              <div className="setting-title">Autonomia włączona</div>
+              <div className="field-hint">Master switch dla samodzielnego odzywania się (powitania, komentarze, powroty). Wyłączenie nie blokuje odpowiedzi na Twoje wiadomości.</div>
+            </div>
+            <Toggle checked={settings.autonomy?.master !== false} onChange={(v) => updateGlobal({ autonomy: { master: v } })} />
+          </div>
+          <div className="setting-line">
+            <div>
+              <div className="setting-title">Wycisz mowę autonomiczną</div>
+              <div className="field-hint">Postać nadal może reagować wyrazem twarzy, ale nie odezwie się sama z siebie.</div>
+            </div>
+            <Toggle checked={!!snapshot.autonomy?.muted} onChange={(v) => send('autonomy.mute', { muted: v })} />
+          </div>
+          <div className="setting-line">
+            <div>
+              <div className="setting-title">Nie przeszkadzać (DND)</div>
+              <div className="field-hint">{dndActive ? `Aktywne do ${new Date(snapshot.autonomy.dndUntil!).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}.` : 'Tymczasowo wycisza autonomię.'}</div>
+            </div>
+            <div className="btn-row">
+              {[15, 30, 60].map((m) => (
+                <button key={m} className="btn small ghost" onClick={() => send('autonomy.dnd', { minutes: m })}>
+                  {m} min
+                </button>
+              ))}
+              {dndActive && (
+                <button className="btn small ghost" onClick={() => send('autonomy.dnd', { minutes: 0 })}>
+                  Wyłącz
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="field-row">
+            <Field label="Budżet odzywek na godzinę">
+              <DraftInput
+                value={hourly}
+                onCommit={(v) => {
+                  const n = Math.max(0, Math.min(20, Number(v) || 0));
+                  setHourly(String(n));
+                  updateGlobal({ autonomy: { hourlyBudget: n } });
+                }}
+              />
+            </Field>
+            <Field label="Budżet odzywek na dzień">
+              <DraftInput
+                value={daily}
+                onCommit={(v) => {
+                  const n = Math.max(0, Math.min(100, Number(v) || 0));
+                  setDaily(String(n));
+                  updateGlobal({ autonomy: { dailyBudget: n } });
+                }}
+              />
+            </Field>
+          </div>
+          <div className="info-box">Domyślnie postać milczy, chyba że ma coś sensownego do powiedzenia. Każda decyzja (również „milczę”) jest logowana w panelu „Autonomia” i w <span className="mono">data/logs/autonomy.jsonl</span>.</div>
+        </>
+      )}
+
+      {tab === 'engines' && (
+        <>
+          <div className="engine-list big">
+            <EngineRow
+              name="Mózg (LLM)"
+              ok={health?.llm?.ok}
+              detail={health?.llm ? `${providerLabel(health.llm.provider ?? '')} · ${health.llm.model ?? ''} ${health.llm.detail ? `— ${health.llm.detail}` : ''}` : 'sprawdzanie…'}
+            />
+            <EngineRow name="Głos (TTS · Qwen3-TTS)" ok={health?.tts?.ok} detail={health?.tts?.detail ?? 'worker ładowany na żądanie; pierwsza synteza może potrwać dłużej'} />
+            <EngineRow name="Słuch (ASR · faster-whisper)" ok={health?.asr?.ok} detail={health?.asr?.detail ?? 'opcjonalny — zainstaluj faster-whisper w środowisku core, aby włączyć PTT'} />
+          </div>
+          <div className="info-box">
+            <strong>Głos</strong> działa w osobnym procesie (<span className="mono">services/tts-qwen</span>), uruchamianym przez rdzeń przy pierwszej syntezie. Klipy referencyjne i próbki zostają w <span className="mono">data/voices/</span> i nigdy nie trafiają do repozytorium.
+          </div>
+        </>
+      )}
+
+      {tab === 'privacy' && (
+        <>
+          <div className="privacy-grid">
+            <div className="info-box ok">
+              <strong>Zostaje na Twoim komputerze</strong>
+              <ul>
+                <li>dźwięk mikrofonu i nagrania PTT (przetwarzane lokalnie przez ASR),</li>
+                <li>klipy referencyjne głosu i model TTS,</li>
+                <li>pamięć (SQLite), embeddingi, stan relacji,</li>
+                <li>historia rozmów i logi,</li>
+                <li>klucz API w <span className="mono">data/secrets.json</span> (0600).</li>
+              </ul>
+            </div>
+            <div className="info-box warn">
+              <strong>Wychodzi do chmury tylko w trybie OpenCode</strong>
+              <ul>
+                <li>tekst promptu: persona, wybrane wspomnienia, ostatnie tury, Twoja wiadomość,</li>
+                <li>kontekst: pora dnia, klasa aktywnej aplikacji (gdy autonomia włączona).</li>
+              </ul>
+              <div className="field-hint">Audio, klipy głosu i embeddingi nigdy nie są wysyłane. W trybie Ollama wszystko zostaje lokalnie.</div>
+            </div>
+          </div>
+          <div className="setting-line">
+            <div>
+              <div className="setting-title">Podgląd ekranu (M2, domyślnie wyłączony)</div>
+              <div className="field-hint">Zrzuty ekranu dla modelu wizyjnego będą wymagać wyraźnej zgody — na razie funkcja nie jest aktywna. Ustawienie możesz już teraz zostawić wyłączone.</div>
+            </div>
+            <Toggle checked={!!settings.privacy?.screenCapture} onChange={(v) => updateGlobal({ privacy: { screenCapture: v } })} />
+          </div>
+          <div className="setting-line danger-zone">
+            <div>
+              <div className="setting-title">Dane aplikacji</div>
+              <div className="field-hint">Pamięć każdej postaci czyścisz osobno w „Ustawienia postaci → Pamięć”. Katalog danych: <span className="mono">data/</span> (poza repozytorium).</div>
+            </div>
+            <button
+              className="btn small danger"
+              onClick={() => {
+                if (!confirming) {
+                  setConfirming(true);
+                  window.setTimeout(() => setConfirming(false), 3500);
+                  return;
+                }
+                setConfirming(false);
+                pushToast('Czyszczenie pamięci wszystkich postaci wykonaj w ustawieniach postaci.', 'info');
+              }}
+            >
+              {confirming ? 'Potwierdź ponownie' : 'Jak czyścić dane?'}
+            </button>
+          </div>
+        </>
+      )}
+    </ModalShell>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Companion settings modal
+// ---------------------------------------------------------------------------
+
+function CompanionSettingsModal({
+  companion,
+  settings,
+  memory,
+  tab,
+  onTab,
+  onClose,
+  updateCompanion,
+  updateGlobal,
+  send,
+  llmTest,
+  ttsTest,
+  setLlmTest,
+  setTtsTest,
+}: {
+  companion: Companion;
+  settings: Settings;
+  memory: MemorySnapshot | null;
+  tab: CompanionTab;
+  onTab: (tab: CompanionTab) => void;
+  onClose: () => void;
+  updateCompanion: (companionId: string, patch: Record<string, unknown>) => void;
+  updateGlobal: (patch: Record<string, unknown>) => void;
+  send: (type: string, payload?: Record<string, unknown>) => boolean;
+  llmTest: TestResult | null;
+  ttsTest: TestResult | null;
+  setLlmTest: (t: TestResult | null) => void;
+  setTtsTest: (t: TestResult | null) => void;
+}) {
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ kind: 'fact' | 'episode' | 'loop'; id: number; value: string } | null>(null);
+  const tabs: { id: CompanionTab; label: string }[] = [
+    { id: 'persona', label: 'Persona' },
+    { id: 'bubble', label: 'Dymek' },
+    { id: 'voice', label: 'Głos' },
+    { id: 'llm', label: 'Mózg' },
+    { id: 'autonomy', label: 'Autonomia' },
+    { id: 'memory', label: 'Pamięć' },
+  ];
+  const patch = (p: Record<string, unknown>) => updateCompanion(companion.id, p);
+  const patchAutonomy = (p: Record<string, unknown>) => patch({ autonomy: { ...companion.autonomy, ...p } });
+
+  const testLlm = () => {
+    setLlmTest({ pending: true });
+    send('llm.test', { provider: companion.llm.provider, model: companion.llm.model });
+  };
+  const testTts = () => {
+    setTtsTest({ pending: true });
+    send('tts.test', { companionId: companion.id });
+  };
+
+  const twoStep = (key: string, action: () => void) => {
+    if (confirm !== key) {
+      setConfirm(key);
+      window.setTimeout(() => setConfirm((c) => (c === key ? null : c)), 3500);
+      return;
+    }
+    setConfirm(null);
+    action();
+  };
+
+  const deleteMemory = (kind: 'fact' | 'episode' | 'loop', id: number) => send('memory.delete', { companionId: companion.id, kind, id });
+  const saveEdit = () => {
+    if (!editing) return;
+    const field = editing.kind === 'fact' ? 'value' : editing.kind === 'episode' ? 'summary' : 'text';
+    send('memory.edit', { companionId: companion.id, kind: editing.kind, id: editing.id, patch: { [field]: editing.value.trim() } });
+    setEditing(null);
+  };
+
+  const copyMemory = async () => {
+    if (!memory) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(memory, null, 2));
+    } catch {
+      /* clipboard may be unavailable */
+    }
+  };
+
+  const voiceMode = companion.voice.mode || 'placeholder';
+
+  return (
+    <ModalShell
+      title={companion.name}
+      subtitle={`${companion.tagline}`}
+      tabs={tabs}
+      activeTab={tab}
+      onTab={(t) => onTab(t as CompanionTab)}
+      onClose={onClose}
+    >
+      {tab === 'persona' && (
+        <>
+          <div className="persona-hero">
+            <div className={`persona-avatar type-${companion.avatar.type}`}>{companion.name.charAt(0)}</div>
+            <div className="persona-meta">
+              <div className="persona-name-row">
+                <h3>{companion.name}</h3>
+                {companion.active ? <span className="mini-badge ok">na pulpicie</span> : <span className="mini-badge off">nieaktywna</span>}
+                <span className="mini-badge neutral">{companion.adult ? 'postać dorosła' : 'kanon'}</span>
+              </div>
+              <div className="persona-sub">
+                {companion.relationship.canon === 'original' ? 'oryginalna postać' : `kanon: ${companion.relationship.canon}`} · relacja:{' '}
+                {RELATION_LABELS[companion.relationship.mode] ?? companion.relationship.mode}
+              </div>
+            </div>
+          </div>
+          <div className="field-row">
+            <Field label="Charakter i zasady" hint="Pełna character bible i przykłady dialogów żyją w paczce: packs/companions/<id>/persona.md oraz examples.jsonl. Edytor wizualny pojawi się w M3.">
+              <div className="static-value mono">packs/companions/{companion.id}/persona.md</div>
+            </Field>
+            <Field label="Paczka" hint="Persona, przykłady, reakcje na dotyk (events.yaml) i binding awatara/głosu.">
+              <div className="static-value mono">packs/companions/{companion.id}/</div>
+            </Field>
+          </div>
+          <div className="info-box">
+            <strong>Granice:</strong> {companion.relationship.mode === 'romance' ? 'tryb romansu jest dozwolony tylko dla dorosłych, oryginalnych postaci.' : companion.adult ? 'postać dorosła, oryginalna — relacja domyślnie przyjacielska.' : 'postać z canonu — relacja przyjacielska/mentorska, bez treści romantycznych i seksualnych.'}
+          </div>
+          <div className="persona-grid">
+            <div className="persona-stat">
+              <span className="persona-stat-label">Awatar</span>
+              <span className="persona-stat-value">
+                {companion.avatar.type === 'vrm' ? 'VRM 3D' : 'Live2D'} · {companion.avatar.model}
+              </span>
+            </div>
+            <div className="persona-stat">
+              <span className="persona-stat-label">Głos</span>
+              <span className="persona-stat-value">
+                {companion.voice.engine} · {voiceMode === 'clone' ? 'klon zero-shot' : `placeholder (${companion.voice.placeholderVoice})`}
+              </span>
+            </div>
+            <div className="persona-stat">
+              <span className="persona-stat-label">Dymek</span>
+              <span className="persona-stat-value">{bubbleLanguageLabel(companion.bubble.language)}</span>
+            </div>
+            <div className="persona-stat">
+              <span className="persona-stat-label">Mózg</span>
+              <span className="persona-stat-value">
+                {providerLabel(companion.llm.provider)} · {companion.llm.model}
+              </span>
+            </div>
+          </div>
+        </>
+      )}
+
+      {tab === 'bubble' && (
+        <>
+          <Field label="Język dymka dla tej postaci" hint="Głos zawsze mówi po japońsku. Dymek pokazuje angielski lub polski przekład (pole gloss generowane przez LLM razem z japońską kwestią), a w trybie 日本語 — sam japoński tekst.">
+            <select value={companion.bubble.language} onChange={(e) => patch({ bubble: { language: e.target.value } })}>
+              <option value="en">English</option>
+              <option value="pl">Polski</option>
+              <option value="ja">日本語 (japoński tekst w dymku)</option>
+            </select>
+          </Field>
+          <div className="info-box">
+            <strong>Przykład:</strong> odpowiedź zawiera zawsze trzy rzeczy naraz: japońską kwestię do syntezy głosu, tekst dymka w wybranym języku oraz emocję i ruch postaci. Zmiana języka dymka nie wymaga ponownej syntezy głosu.
+          </div>
+        </>
+      )}
+
+      {tab === 'voice' && (
+        <>
+          <div className="field-row">
+            <Field label="Silnik TTS" hint="Lokalny, zero-shot, zawsze po japońsku. Po bake-offie domyślny będzie Qwen3-TTS (0.6B / 1.7B).">
+              <select value={companion.voice.engine} onChange={(e) => patch({ voice: { ...companion.voice, engine: e.target.value } })}>
+                <option value="qwen3-tts">Qwen3-TTS (lokalnie)</option>
+              </select>
+            </Field>
+            <Field label="Tryb głosu" hint="Placeholder = wbudowany żeński głos japoński. Klon zero-shot = Twój klip referencyjny + transkrypt (bez treningu).">
+              <select value={voiceMode} onChange={(e) => patch({ voice: { ...companion.voice, mode: e.target.value } })}>
+                <option value="placeholder">Placeholder (wbudowany głos)</option>
+                <option value="clone">Klon zero-shot z klipu</option>
+              </select>
+            </Field>
+          </div>
+          {voiceMode === 'placeholder' ? (
+            <Field label="Wbudowany głos (Qwen3-TTS CustomVoice)" hint="Dostępny bez żadnego klipu. Dobre brzmienie japońskie, ale to nie jest jeszcze klon głosu seiyuu.">
+              <DraftInput value={companion.voice.placeholderVoice || 'Ono_Anna'} onCommit={(v) => patch({ voice: { ...companion.voice, placeholderVoice: v || 'Ono_Anna' } })} placeholder="Ono_Anna" />
+            </Field>
+          ) : (
+            <>
+              <Field label="Klip referencyjny (ścieżka lokalna)" hint="8–15 s czystej mowy, najlepiej z transkryptem. Plik trzymaj w data/voices/ — poza repozytorium. Ścieżka względna wobec katalogu repo lub absolutna.">
+                <DraftInput value={companion.voice.refAudio || ''} onCommit={(v) => patch({ voice: { ...companion.voice, refAudio: v || null } })} placeholder="data/voices/kana/ref-neutral.wav" />
+              </Field>
+              <Field label="Transkrypt klipu (japoński)" hint="Dokładny tekst wypowiedziany w klipie. Poprawia podobieństwo barwy i intonacji.">
+                <DraftTextarea value={companion.voice.refText || ''} onCommit={(v) => patch({ voice: { ...companion.voice, refText: v || null } })} placeholder="……何よ、そんな顔して。" />
+              </Field>
+            </>
+          )}
+          <div className="test-row">
+            <button className="btn primary" onClick={testTts} disabled={ttsTest?.pending}>
+              {ttsTest?.pending ? 'Syntezuję…' : '♪ Testuj głos'}
+            </button>
+            <div className="test-result">
+              {ttsTest?.pending && 'Pierwsza synteza może potrwać dłużej (ładowanie modelu)…'}
+              {ttsTest && !ttsTest.pending && ttsTest.ok && `OK · ${ttsTest.latencyMs ?? '?'} ms — odpowiedź pojawi się na pulpicie.`}
+              {ttsTest && !ttsTest.pending && ttsTest.ok === false && `Błąd: ${ttsTest.detail}`}
+            </div>
+          </div>
+          <div className="info-box warn">
+            <strong>Prywatność:</strong> klip referencyjny, model głosu i wygenerowane próbki zostają wyłącznie na tym komputerze. Klon prawdziwej seiyuu jest przeznaczony tylko do prywatnego użytku — bez publikacji i streamu.
+          </div>
+        </>
+      )}
+
+      {tab === 'llm' && (
+        <>
+          <div className="field-row">
+            <Field label="Provider" hint="Ollama działa lokalnie i bezpłatnie. OpenCode Go wymaga klucza w ustawieniach globalnych.">
+              <select
+                value={companion.llm.provider}
+                onChange={(e) => patch({ llm: { ...companion.llm, provider: e.target.value } })}
+              >
+                <option value="ollama">Ollama (lokalnie)</option>
+                <option value="opencode-go">OpenCode Go (chmura)</option>
+              </select>
+            </Field>
+            <Field label="Model" hint={companion.llm.provider === 'ollama' ? 'Nazwa modelu z Ollama, np. mistral:latest, gemma-4-abliterated:e4b, qwen3.8:27b.' : 'Identyfikator modelu z OpenCode Console (zakładka Go → Models). Uwaga: modele 27B nie zmieszczą się z TTS w 16 GB VRAM.'}>
+              <DraftInput value={companion.llm.model} onCommit={(v) => v && patch({ llm: { ...companion.llm, model: v } })} placeholder={companion.llm.provider === 'ollama' ? 'mistral:latest' : 'np. kimi-k3'} />
+            </Field>
+          </div>
+          <div className="setting-line">
+            <div>
+              <div className="setting-title">Awaryjne przejście na Ollamę</div>
+              <div className="field-hint">Jeśli wybrany provider zawiedzie przed pierwszym tokenem (brak sieci, limit, zły klucz), rdzeń spróbuje jeszcze raz lokalnie i poinformuje w dymku.</div>
+            </div>
+            <Toggle checked={settings.llm?.fallbackEnabled !== false} onChange={(v) => updateGlobal({ llm: { fallbackEnabled: v } })} />
+          </div>
+          <div className="test-row">
+            <button className="btn primary" onClick={testLlm} disabled={llmTest?.pending}>
+              {llmTest?.pending ? 'Sprawdzam…' : '✦ Testuj połączenie'}
+            </button>
+            <div className="test-result">
+              {llmTest?.pending && 'Wysyłam krótkie zapytanie testowe…'}
+              {llmTest && !llmTest.pending && llmTest.ok && `OK · ${llmTest.latencyMs ?? '?'} ms — ${llmTest.detail ?? ''}`}
+              {llmTest && !llmTest.pending && llmTest.ok === false && `Błąd: ${llmTest.detail}`}
+            </div>
+          </div>
+          {companion.llm.provider === 'opencode-go' && !settings.opencode?.hasKey && (
+            <div className="info-box warn">Brak klucza OpenCode. Dodaj go w „Ustawienia globalne → Mózg i API”.</div>
+          )}
+          <div className="info-box">Zmiana providera i modelu działa od następnej tury — bez restartu aplikacji. Test wysyła jedno krótkie zapytanie i niczego nie zapisuje.</div>
+        </>
+      )}
+
+      {tab === 'autonomy' && (
+        <>
+          <div className="field-row">
+            <Field label="Poziom autonomii" hint="off = cisza (poza powitaniami), gentle = okazjonalne odzywki z cooldownami, active = częściej komentuje kontekst.">
+              <select value={companion.autonomy.level} onChange={(e) => patchAutonomy({ level: e.target.value })}>
+                <option value="off">off — wyłączona</option>
+                <option value="gentle">gentle — subtelna</option>
+                <option value="active">active — aktywna</option>
+              </select>
+            </Field>
+            <Field label="Wyciszone aplikacje (klasy okien)" hint="Lista klas z WM_CLASS oddzielona przecinkami, np. firefox, code. Dla tych aplikacji postać nie będzie komentować kontekstu.">
+              <DraftInput value={(companion.autonomy.apps ?? []).join(', ')} onCommit={(v) => patchAutonomy({ apps: v.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) })} placeholder="firefox, obsidian" />
+            </Field>
+          </div>
+          <Field label="Kiedy może odezwać się sama">
+            <div className="trigger-grid">
+              {ALL_TRIGGERS.map((t) => {
+                const on = companion.autonomy.triggers.includes(t.id);
+                return (
+                  <label key={t.id} className="trigger-item">
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      onChange={(e) => {
+                        const next = e.target.checked ? [...companion.autonomy.triggers, t.id] : companion.autonomy.triggers.filter((x) => x !== t.id);
+                        patchAutonomy({ triggers: Array.from(new Set(next)) });
+                      }}
+                    />
+                    <span>{t.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </Field>
+          <div className="info-box">Master switch, DND, wyciszenie i budżety (na godzinę/dzień) są wspólne — znajdziesz je w ustawieniach globalnych → Autonomia. Decyzje autonomii widać na dole panelu.</div>
+        </>
+      )}
+
+      {tab === 'memory' && (
+        <>
+          <div className="memory-toolbar">
+            <div>
+              <strong>Pamięć: {companion.name}</strong>
+              <div className="muted">Osobna baza SQLite — inne postacie nie widzą tych wspomnień.</div>
+            </div>
+            <div className="btn-row">
+              <button className="btn small ghost" onClick={() => send('memory.query', { companionId: companion.id })}>
+                Odśwież
+              </button>
+              <button className="btn small ghost" onClick={() => void copyMemory()} disabled={!memory}>
+                Kopiuj JSON
+              </button>
+            </div>
+          </div>
+
+          {!memory ? (
+            <div className="info-box">Wczytywanie pamięci…</div>
+          ) : (
+            <>
+              <div className="bars">
+                {Object.entries(STATE_LABELS).map(([key, label]) => {
+                  const value = clamp01((memory.state as unknown as Record<string, unknown>)?.[key]);
+                  return (
+                    <div key={key} className="bar">
+                      <div className="bar-head">
+                        <span>{label}</span>
+                        <span>{Math.round(value * 100)}%</span>
+                      </div>
+                      <div className="bar-track">
+                        <span style={{ width: `${Math.round(value * 100)}%` }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="memory-section">
+                <div className="memory-section-head">
+                  <h4>Fakty ({memory.facts.length})</h4>
+                  <span className="muted">co jest prawdą teraz</span>
+                </div>
+                {memory.facts.length === 0 ? (
+                  <div className="empty-note">Jeszcze nic nie zapamiętała. Porozmawiaj z nią — np. powiedz, jak masz na imię i co lubisz.</div>
+                ) : (
+                  <ul className="memory-list">
+                    {memory.facts.map((f) => (
+                      <li key={f.id} className="memory-item">
+                        {editing?.kind === 'fact' && editing.id === f.id ? (
+                          <>
+                            <input className="memory-edit" value={editing.value} onChange={(e) => setEditing({ ...editing, value: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && saveEdit()} autoFocus />
+                            <button className="icon-btn ok" onClick={saveEdit} title="Zapisz">
+                              ✓
+                            </button>
+                            <button className="icon-btn" onClick={() => setEditing(null)} title="Anuluj">
+                              ✕
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <div className="memory-main">
+                              <div className="memory-key">
+                                {f.subject} · {f.predicate}
+                              </div>
+                              <div className="memory-value">{f.value}</div>
+                              <div className="memory-meta">
+                                ważność {Math.round((f.importance ?? 0.5) * 100)}%{f.valid_to ? ' · nieaktualny' : ''}
+                                {f.created_at ? ` · ${String(f.created_at).slice(0, 10)}` : ''}
+                              </div>
+                            </div>
+                            <button className="icon-btn" title="Edytuj" onClick={() => setEditing({ kind: 'fact', id: f.id, value: f.value })}>
+                              ✎
+                            </button>
+                            <button className="icon-btn danger" title="Zapomnij" onClick={() => deleteMemory('fact', f.id)}>
+                              ✕
+                            </button>
+                          </>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="memory-section">
+                <div className="memory-section-head">
+                  <h4>Epizody ({memory.episodes.length})</h4>
+                  <span className="muted">co się wydarzyło</span>
+                </div>
+                {memory.episodes.length === 0 ? (
+                  <div className="empty-note">Brak epizodów — streszczenia rozmów pojawią się po dłuższej wymianie zdań.</div>
+                ) : (
+                  <ul className="memory-list">
+                    {memory.episodes.map((ep) => (
+                      <li key={ep.id} className="memory-item">
+                        <div className="memory-main">
+                          <div className="memory-value">{ep.summary}</div>
+                          <div className="memory-meta">
+                            {String(ep.ts).slice(0, 16).replace('T', ' ')} · ważność {Math.round((ep.importance ?? 0.5) * 100)}%
+                            {typeof ep.valence === 'number' ? ` · ładunek ${ep.valence > 0 ? '+' : ''}${ep.valence.toFixed(2)}` : ''}
+                          </div>
+                        </div>
+                        <button className="icon-btn danger" title="Usuń epizod" onClick={() => deleteMemory('episode', ep.id)}>
+                          ✕
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {memory.loops.length > 0 && (
+                <div className="memory-section">
+                  <div className="memory-section-head">
+                    <h4>Otwarte wątki ({memory.loops.length})</h4>
+                    <span className="muted">do których ma wrócić</span>
+                  </div>
+                  <ul className="memory-list">
+                    {memory.loops.map((l) => (
+                      <li key={l.id} className="memory-item">
+                        <div className="memory-main">
+                          <div className="memory-value">{l.text}</div>
+                          <div className="memory-meta">
+                            {l.status ?? 'open'}
+                            {l.due_at ? ` · termin ${String(l.due_at).slice(0, 10)}` : ''}
+                          </div>
+                        </div>
+                        <button className="icon-btn danger" title="Usuń wątek" onClick={() => deleteMemory('loop', l.id)}>
+                          ✕
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="memory-danger">
+                <button
+                  className="btn small ghost"
+                  onClick={() => twoStep('reset-state', () => send('memory.reset', { companionId: companion.id, scope: 'state' }))}
+                >
+                  {confirm === 'reset-state' ? 'Potwierdź reset relacji' : 'Reset relacji i nastroju'}
+                </button>
+                <button
+                  className="btn small danger"
+                  onClick={() => twoStep('reset-all', () => send('memory.reset', { companionId: companion.id, scope: 'all' }))}
+                >
+                  {confirm === 'reset-all' ? 'Potwierdź: usuń całą pamięć' : 'Wyczyść całą pamięć tej postaci'}
+                </button>
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </ModalShell>
+  );
+}

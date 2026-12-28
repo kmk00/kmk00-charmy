@@ -1,0 +1,51 @@
+{
+  "name": "charmy-desktop",
+  "productName": "Charmy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Charmy desktop companion — Electron overlay + control panel",
+  "main": "dist-electron/main.cjs",
+  "type": "module",
+  "scripts": {
+    "dev": "npm run build:main && concurrently -k \"vite --port 5273 --strictPort\" \"wait-on tcp:5273 && cross-env CHARMY_DEV=1 electron .\"",
+    "build": "npm run build:main && vite build",
+    "build:main": "node scripts/build-main.mjs",
+    "start": "npm run build && electron .",
+    "start:fast": "npm run build:main && vite build && electron .",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^6.0.1",
+    "@fontsource/noto-sans-jp": "^6.0.0",
+    "@pixi/core": "6.5.10",
+    "@pixi/display": "6.5.10",
+    "@pixi/loaders": "6.5.10",
+    "@pixi/math": "6.5.10",
+    "@pixi/sprite": "6.5.10",
+    "@pixi/utils": "6.5.10",
+    "@pixiv/three-vrm": "3.7.0",
+    "@pixiv/three-vrm-animation": "^3.7.0",
+    "pixi-live2d-display": "0.4.0",
+    "pixi.js": "6.5.10",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "0.188.0",
+    "uiohook-napi": "^1.5.5",
+    "ws": "8.18.3"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.30",
+    "@types/react": "19.1.8",
+    "@types/react-dom": "19.1.6",
+    "@types/three": "0.178.0",
+    "@types/ws": "8.18.1",
+    "@vitejs/plugin-react": "6.4.0",
+    "concurrently": "9.1.2",
+    "cross-env": "7.0.3",
+    "electron": "45.8.2",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3",
+    "vite": "8.4.6",
+    "wait-on": "8.0.3"
+  }
+}

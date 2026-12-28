@@ -1,0 +1,230 @@
+// Shared protocol types — must match .docs/CONTRACT.md §3.
+
+export type Emotion =
+  | 'neutral'
+  | 'happy'
+  | 'teasing'
+  | 'soft'
+  | 'annoyed'
+  | 'angry'
+  | 'sad'
+  | 'surprised'
+  | 'shy'
+  | 'thinking'
+  | 'pout';
+
+export const EMOTIONS: Emotion[] = [
+  'neutral',
+  'happy',
+  'teasing',
+  'soft',
+  'annoyed',
+  'angry',
+  'sad',
+  'surprised',
+  'shy',
+  'thinking',
+  'pout',
+];
+
+export const EMOTION_LABELS: Record<Emotion, string> = {
+  neutral: 'spokój',
+  happy: 'radość',
+  teasing: 'przekomarzanie',
+  soft: 'czułość',
+  annoyed: 'irytacja',
+  angry: 'złość',
+  sad: 'smutek',
+  surprised: 'zaskoczenie',
+  shy: 'zażenowanie',
+  thinking: 'zamyślenie',
+  pout: 'dąsy',
+};
+
+const MOTION_ALIASES: Record<string, string> = {
+  greet: 'greet',
+  greeting: 'greet',
+  wave: 'greet',
+  nod: 'nod',
+  shake: 'shake',
+  laugh: 'laugh',
+  giggle: 'laugh',
+  tease: 'tease',
+  smirk: 'tease',
+  turn_away: 'turn_away',
+  turnaway: 'turn_away',
+  look_away: 'turn_away',
+  pout: 'pout',
+  think: 'think',
+  thinking: 'think',
+};
+
+export function normalizeEmotion(value: unknown): Emotion {
+  return typeof value === 'string' && (EMOTIONS as string[]).includes(value) ? (value as Emotion) : 'neutral';
+}
+
+export function normalizeMotion(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  const key = value.trim().toLowerCase();
+  return MOTION_ALIASES[key] ?? key;
+}
+
+export type RendererKind = 'live2d' | 'vrm';
+export type BubbleLanguage = 'en' | 'pl' | 'ja';
+export type CoreState = 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking';
+
+export interface AvatarInfo {
+  type: RendererKind;
+  model: string;
+  scale: number;
+}
+
+export interface VoiceInfo {
+  profile: string;
+  engine: string;
+  mode: 'placeholder' | 'clone' | string;
+  placeholderVoice: string;
+  refAudio: string | null;
+  refText: string | null;
+}
+
+export interface LlmInfo {
+  provider: string;
+  model: string;
+}
+
+export interface Companion {
+  id: string;
+  name: string;
+  tagline: string;
+  adult: boolean;
+  relationship: { mode: string; canon: string };
+  avatar: AvatarInfo;
+  voice: VoiceInfo;
+  llm: LlmInfo;
+  bubble: { language: BubbleLanguage };
+  autonomy: { level: string; triggers: string[]; apps?: string[] };
+  active: boolean;
+}
+
+export interface Settings {
+  bubbleLanguage: BubbleLanguage;
+  pttHotkey: string;
+  asrLanguage: 'auto' | 'pl' | 'en' | 'ja';
+  llm: { fallbackEnabled: boolean };
+  opencode: { hasKey: boolean; baseUrl: string; apiKeyMasked: string };
+  autonomy: { master: boolean; dndMinutes: number; hourlyBudget?: number; dailyBudget?: number };
+  privacy: { screenCapture: boolean };
+  [key: string]: unknown;
+}
+
+export interface AutonomyDecision {
+  companionId: string;
+  trigger: string;
+  speak: boolean;
+  reason: string;
+  at: string;
+}
+
+export interface AutonomyState {
+  dndUntil: string | null;
+  muted: boolean;
+}
+
+export interface Snapshot {
+  activeCompanionId: string;
+  companions: Companion[];
+  settings: Settings;
+  autonomy: AutonomyState;
+}
+
+export interface Health {
+  llm: { ok: boolean; provider?: string; model?: string; detail?: string };
+  tts: { ok: boolean; detail?: string };
+  asr: { ok: boolean; detail?: string };
+}
+
+export interface LinePayload {
+  turnId: string;
+  companionId: string;
+  lineId: string;
+  index: number;
+  ja: string;
+  gloss: string;
+  emotion: Emotion;
+  intensity: number;
+  motion?: string | null;
+}
+
+export interface MemoryFact {
+  id: number;
+  subject: string;
+  predicate: string;
+  value: string;
+  importance?: number;
+  valid_to?: string | null;
+  created_at?: string;
+}
+
+export interface MemoryEpisode {
+  id: number;
+  ts: string;
+  summary: string;
+  valence?: number | null;
+  importance?: number;
+}
+
+export interface MemoryLoop {
+  id: number;
+  text: string;
+  due_at?: string | null;
+  status?: string;
+}
+
+export interface RelationState {
+  affinity: number;
+  trust: number;
+  annoyance: number;
+  energy: number;
+  valence: number;
+}
+
+export interface MemorySnapshot {
+  companionId: string;
+  facts: MemoryFact[];
+  episodes: MemoryEpisode[];
+  loops: MemoryLoop[];
+  state: RelationState;
+}
+
+export interface ServerEvent {
+  type: string;
+  payload: any;
+}
+
+export function bubbleLanguageLabel(lang: string): string {
+  switch (lang) {
+    case 'pl':
+      return 'Polski';
+    case 'ja':
+      return '日本語';
+    case 'en':
+    default:
+      return 'English';
+  }
+}
+
+export function providerLabel(provider: string): string {
+  switch (provider) {
+    case 'ollama':
+      return 'Ollama';
+    case 'opencode-go':
+      return 'OpenCode Go';
+    case 'opencode':
+      return 'OpenCode';
+    case 'mock':
+      return 'Mock';
+    default:
+      return provider;
+  }
+}

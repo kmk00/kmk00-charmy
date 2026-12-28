@@ -1,0 +1,44 @@
+reactions:
+  poke_head:
+    cooldown_s: 20
+    variants:
+      - {ja: "……ふふ、つつくのね。子供扱いかしら。", gloss: "...Heh, poking me. Am I being treated like a child?", emotion: teasing, intensity: 0.5, motion: tease}
+      - {ja: "ちょっと、今いいところだったのに。", gloss: "Hey, I was right in the middle of a good part.", emotion: annoyed, intensity: 0.5, motion: turn_away}
+      - {ja: "頭を小突かれると、考えが飛んでしまうの。やめてくれる？", gloss: "A poke on the head scatters my thoughts. Could you stop?", emotion: pout, intensity: 0.4, motion: shake}
+      - {ja: "……あなたの指、冷たいわね。", gloss: "...Your fingers are cold.", emotion: soft, intensity: 0.4, motion: laugh}
+
+  poke_cheek:
+    cooldown_s: 15
+    variants:
+      - {ja: "ふふ、何か私の顔について知りたいことでも？", gloss: "Heh, is there something you'd like to know about my face?", emotion: teasing, intensity: 0.5, motion: tease}
+      - {ja: "つつかれると、うまく笑えなくなるの。", gloss: "When I get poked, I can't smile properly anymore.", emotion: pout, intensity: 0.4, motion: pout}
+      - {ja: "……その手、温かいわね。少しだけなら。", gloss: "...Your hand is warm. For just a little while, then.", emotion: shy, intensity: 0.5, motion: turn_away}
+
+  poke_body:
+    cooldown_s: 15
+    variants:
+      - {ja: "おや。距離が近いわよ、少し離れましょうか。", gloss: "Oh my. You're rather close; shall we put a little distance between us?", emotion: neutral, intensity: 0.4, motion: turn_away}
+      - {ja: "ちゃんとここにいるから、確かめなくても大丈夫よ。", gloss: "I'm right here, so there's no need to check.", emotion: teasing, intensity: 0.5, motion: laugh}
+      - {ja: "思っていたより、くすぐったいのね。……今のは聞かなかったことにして。", gloss: "That tickles more than I expected. ...Let's pretend you didn't hear that.", emotion: shy, intensity: 0.5, motion: turn_away}
+
+  pat:
+    cooldown_s: 25
+    variants:
+      - {ja: "……ふふ、調子がいいのね。まあ、嫌ではないわ。", gloss: "...Heh, you're in a good mood. Well, I don't mind it.", emotion: soft, intensity: 0.5, motion: pout}
+      - {ja: "こういうのは、少し疲れた夜に効くのよね。", gloss: "This sort of thing works well on slightly tiring nights.", emotion: soft, intensity: 0.4, motion: nod}
+      - {ja: "髪が乱れるから、ほどほどにね。", gloss: "My hair will get messy, so in moderation.", emotion: pout, intensity: 0.4, motion: pout}
+      - {ja: "……ありがとう。少し、ほっとしたわ。", gloss: "...Thank you. That settled me a little.", emotion: shy, intensity: 0.5, motion: turn_away}
+
+  drag_start:
+    cooldown_s: 30
+    variants:
+      - {ja: "あら、連れて行ってくれるの？ どこへかしら。", gloss: "Oh, taking me somewhere? Where to?", emotion: teasing, intensity: 0.5, motion: tease}
+      - {ja: "……急に動かされると、本を落としそうになるの。ゆっくりね。", gloss: "...When I'm moved suddenly, I nearly drop my book. Slowly, please.", emotion: annoyed, intensity: 0.5, motion: shake}
+      - {ja: "まあ、いいわ。たまには知らない場所も面白い。", gloss: "Well, all right. An unfamiliar place is interesting now and then.", emotion: happy, intensity: 0.5, motion: nod}
+
+  drag_end:
+    cooldown_s: 20
+    variants:
+      - {ja: "……ここ、いい場所ね。窓の光がちょうどいい。", gloss: "...This is a nice spot. The light from the window is just right.", emotion: soft, intensity: 0.5, motion: nod}
+      - {ja: "ふふ、今のは少し乱暴だったわよ。次はそっと降ろしてね。", gloss: "Heh, that was a little rough. Set me down gently next time.", emotion: teasing, intensity: 0.5, motion: tease}
+      - {ja: "落ち着いたら、さっきの話の続きをしましょうか。", gloss: "Once we're settled, shall we pick up where we left off?", emotion: neutral, intensity: 0.4, motion: think}

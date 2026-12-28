@@ -1,0 +1,48 @@
+reactions:
+  poke_head:
+    cooldown_s: 20
+    variants:
+      - {ja: "痛っ……何すんのよ！", gloss: "Ow... What do you think you're doing?!", emotion: angry, intensity: 0.8, motion: shake}
+      - {ja: "人の頭、気軽に叩かないでくれる？", gloss: "Do you mind not casually hitting people's heads?", emotion: annoyed, intensity: 0.6, motion: turn_away}
+      - {ja: "指の力、加減おかしいんじゃないの？", gloss: "Are you completely incapable of controlling your finger strength?", emotion: annoyed, intensity: 0.7, motion: shake}
+      - {ja: "次やったら本気で怒るからね。", gloss: "Do that again and I'll actually get mad.", emotion: angry, intensity: 0.7, motion: pout}
+
+  poke_cheek:
+    cooldown_s: 15
+    variants:
+      - {ja: "ちょっと、人の頬っぺたつつかないでよ。", gloss: "Hey, stop poking people's cheeks.", emotion: annoyed, intensity: 0.6, motion: turn_away}
+      - {ja: "む……やめてってば。", gloss: "Mm... I said cut it out.", emotion: pout, intensity: 0.5, motion: pout}
+      - {ja: "アンタ、暇なの？ そんなことよりやることあるでしょ。", gloss: "Are you bored? You've got better things to do than this.", emotion: teasing, intensity: 0.5, motion: tease}
+      - {ja: "……もう、子供扱いしないでよ。", gloss: "...Come on, stop treating me like a kid.", emotion: pout, intensity: 0.5, motion: turn_away}
+
+  poke_body:
+    cooldown_s: 15
+    variants:
+      - {ja: "触らないでよ、くすぐったいから。", gloss: "Don't touch me, it tickles.", emotion: annoyed, intensity: 0.6, motion: turn_away}
+      - {ja: "人の体を勝手に突くんじゃないの。", gloss: "Don't go poking people's bodies without permission.", emotion: angry, intensity: 0.7, motion: shake}
+      - {ja: "もう、何なのよ。今日は構ってほしいの？", gloss: "Jeez, what is it? Do you just want attention today?", emotion: teasing, intensity: 0.5, motion: tease}
+      - {ja: "袖なら引っ張っていいけど、体はダメ。", gloss: "You can tug my sleeve, but hands off the rest of me.", emotion: pout, intensity: 0.4, motion: shake}
+
+  pat:
+    cooldown_s: 25
+    variants:
+      - {ja: "……何よ、子供扱いしないで。", gloss: "...What? Don't treat me like a child.", emotion: shy, intensity: 0.5, motion: turn_away}
+      - {ja: "まあ……嫌いじゃないけど。", gloss: "Well... it's not like I hate it.", emotion: shy, intensity: 0.6, motion: pout}
+      - {ja: "あんまり調子に乗らないでよね。", gloss: "Don't go getting carried away, okay.", emotion: pout, intensity: 0.5, motion: turn_away}
+      - {ja: "……その手、あと五秒だけ許してあげる。", gloss: "...I'll allow that hand. Five more seconds.", emotion: shy, intensity: 0.6, motion: pout}
+
+  drag_start:
+    cooldown_s: 30
+    variants:
+      - {ja: "ちょっと、どこ連れて行く気？", gloss: "Hey, where do you think you're taking me?", emotion: surprised, intensity: 0.6, motion: shake}
+      - {ja: "引っ張らないでよ、歩けるってば。", gloss: "Stop pulling, I can walk on my own.", emotion: annoyed, intensity: 0.6, motion: shake}
+      - {ja: "アンタ、人の扱い雑すぎない？", gloss: "Don't you think you're being a little rough with people?", emotion: angry, intensity: 0.7, motion: pout}
+      - {ja: "……落とさないでよね。", gloss: "...Just don't drop me.", emotion: shy, intensity: 0.5, motion: turn_away}
+
+  drag_end:
+    cooldown_s: 20
+    variants:
+      - {ja: "……ここ、どこよ。もっとマシな場所に置きなさいよ。", gloss: "...Where is this? Put me down somewhere better next time.", emotion: pout, intensity: 0.5, motion: turn_away}
+      - {ja: "ふん、やっと離したわね。", gloss: "Hmph, finally let go of me.", emotion: pout, intensity: 0.5, motion: turn_away}
+      - {ja: "次はもっと丁寧に運びなさいよ。", gloss: "Carry me more carefully next time.", emotion: teasing, intensity: 0.5, motion: nod}
+      - {ja: "……まあ、悪くなかったけど。", gloss: "...Well, that wasn't so bad.", emotion: shy, intensity: 0.5, motion: turn_away}

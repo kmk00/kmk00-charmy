@@ -1,0 +1,359 @@
+"""Klient workera TTS (Qwen3-TTS): leniwy spawn, /health, /synthesize, /unload."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import os
+import signal
+import socket
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from .config import Config
+
+
+class TTSError(Exception):
+    """Błąd syntezy TTS z ``reason`` używanym w ``audio.none``."""
+
+    def __init__(self, reason: str, message: str, hint: str | None = None):
+        super().__init__(message)
+        self.reason = reason
+        self.message = message
+        self.hint = hint
+
+    def to_payload(self, turn_id: str | None = None) -> dict[str, Any]:
+        payload: dict[str, Any] = {"code": self.reason, "message": self.message}
+        if self.hint:
+            payload["hint"] = self.hint
+        if turn_id:
+            payload["turnId"] = turn_id
+        return payload
+
+
+def _speaker_name(raw: str) -> str:
+    """Normalizuje np. ``ono_anna`` → ``Ono_Anna`` (zgodnie z CONTRACT §5)."""
+    parts = [p for p in str(raw).strip().split("_") if p]
+    if not parts:
+        return "Ono_Anna"
+    return "_".join(p[:1].upper() + p[1:] for p in parts)
+
+
+def voice_key(voice: dict[str, Any]) -> tuple:
+    """Klucz zmiany głosu/profilu – wyznacza potrzebę ``/unload``."""
+    ref_audio = voice.get("refAudio") or voice.get("ref_audio")
+    ref_text = voice.get("refText") or voice.get("ref_text")
+    mode = "clone" if (ref_audio and ref_text) else "custom"
+    return (
+        str(voice.get("engine") or "qwen3-tts"),
+        str(voice.get("profile") or ""),
+        mode,
+        str(voice.get("placeholderVoice") or voice.get("placeholder_voice") or ""),
+        str(ref_audio or ""),
+    )
+
+
+def build_synthesize_payload(text: str, voice: dict[str, Any], repo_root: Path) -> dict[str, Any]:
+    """Buduje body ``POST /synthesize`` wg CONTRACT §5 (custom vs clone)."""
+    ref_audio = voice.get("refAudio") or voice.get("ref_audio")
+    ref_text = voice.get("refText") or voice.get("ref_text")
+    if ref_audio and ref_text:
+        ref_path = Path(str(ref_audio))
+        if not ref_path.is_absolute():
+            ref_path = (repo_root / ref_path).resolve()
+        return {
+            "text": text,
+            "language": "Japanese",
+            "mode": "clone",
+            "speaker": None,
+            "instruct": None,
+            "ref_audio": str(ref_path),
+            "ref_text": str(ref_text),
+        }
+    placeholder = voice.get("placeholderVoice") or voice.get("placeholder_voice") or "Ono_Anna"
+    return {
+        "text": text,
+        "language": "Japanese",
+        "mode": "custom",
+        "speaker": _speaker_name(placeholder),
+        "instruct": None,
+        "ref_audio": None,
+        "ref_text": None,
+    }
+
+
+class TTSManager:
+    """Zarządza procesem workera TTS i wysyła żądania syntezy."""
+
+    def __init__(self, config: Config):
+        self.config = config
+        self.logger = logging.getLogger("charmy.tts")
+        self.worker_path = config.repo_root / config.tts_worker_project / "worker.py"
+        self._proc: asyncio.subprocess.Process | None = None
+        self._port: int | None = None
+        self._base: str | None = None
+        self._client: httpx.AsyncClient | None = None
+        self._start_task: asyncio.Task | None = None
+        self._voice_key: tuple | None = None
+        self._log_fh = None
+        self._synth_lock = asyncio.Lock()
+
+    # --------------------------------------------------------------- state
+    @property
+    def available(self) -> bool:
+        return (not self.config.tts_disable) and self.worker_path.is_file()
+
+    def unavailable_reason(self) -> str:
+        if self.config.tts_disable:
+            return "TTS wyłączone (CHARMY_TTS_DISABLE=1)."
+        if not self.worker_path.is_file():
+            return f"Brak workera TTS: {self.worker_path}"
+        return "TTS niedostępne."
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None:
+            self._client = httpx.AsyncClient(trust_env=False)
+        return self._client
+
+    def health(self) -> dict[str, Any]:
+        """Szybki status dla ``init.health.tts`` (nie uruchamia workera)."""
+        if self.config.tts_disable:
+            return {"ok": False, "detail": self.unavailable_reason()}
+        if not self.worker_path.is_file():
+            return {"ok": False, "detail": self.unavailable_reason()}
+        if self._base and self._proc is not None and self._proc.returncode is None:
+            return {"ok": True, "detail": "Worker TTS uruchomiony."}
+        return {"ok": True, "detail": "Worker TTS gotowy (uruchamiany leniwie przy pierwszej syntezie)."}
+
+    # -------------------------------------------------------------- startup
+    @staticmethod
+    def _pick_port() -> int:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            return int(sock.getsockname()[1])
+
+    async def _ensure_started(self) -> None:
+        if self._base and self._proc is not None and self._proc.returncode is None:
+            return
+        if self._proc is not None and self._proc.returncode is not None:
+            await self._stop_process()
+        if self._start_task is None or self._start_task.done():
+            self._start_task = asyncio.create_task(self._start_and_wait(), name="tts-start")
+        task = self._start_task
+        try:
+            await asyncio.shield(task)
+        except TTSError:
+            if self._start_task is task and task.done() and not task.cancelled():
+                self._start_task = None
+            raise
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # pragma: no cover - defensywnie
+            if self._start_task is task:
+                self._start_task = None
+            raise TTSError("tts_error", f"Nie udało się uruchomić workera TTS: {exc}") from exc
+
+    async def _start_and_wait(self) -> None:
+        if not self.available:
+            raise TTSError("tts_unavailable", self.unavailable_reason())
+        port = self._pick_port()
+        logs_dir = self.config.logs_dir
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        log_path = logs_dir / "tts-worker.log"
+        try:
+            log_fh = open(log_path, "ab")
+        except OSError:
+            log_fh = None
+        # Uwaga: ``uv run --project <proj>`` nie zmienia cwd, więc ścieżkę skryptu
+        # podajemy względem katalogu repo (cwd = repo root).
+        worker_script = f"{self.config.tts_worker_project.rstrip('/')}/worker.py"
+        cmd = [
+            "uv",
+            "run",
+            "--project",
+            self.config.tts_worker_project,
+            "python",
+            worker_script,
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+        ]
+        self.logger.info("Uruchamiam worker TTS na porcie %s", port)
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                cwd=str(self.config.repo_root),
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=log_fh if log_fh is not None else asyncio.subprocess.DEVNULL,
+                stderr=log_fh if log_fh is not None else asyncio.subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except FileNotFoundError as exc:
+            if log_fh is not None:
+                log_fh.close()
+            raise TTSError(
+                "tts_unavailable",
+                "Nie znaleziono polecenia `uv` potrzebnego do uruchomienia workera TTS.",
+                "Zainstaluj uv lub wyłącz TTS (CHARMY_TTS_DISABLE=1).",
+            ) from exc
+        self._proc = proc
+        self._port = port
+        self._base = f"http://127.0.0.1:{port}"
+        self._log_fh = log_fh
+        client = self._get_client()
+        deadline = asyncio.get_running_loop().time() + self.config.tts_start_timeout_s
+        try:
+            while True:
+                if proc.returncode is not None:
+                    raise TTSError(
+                        "tts_error",
+                        f"Worker TTS zakończył się przed startem (kod {proc.returncode}).",
+                        "Sprawdź data/logs/tts-worker.log.",
+                    )
+                try:
+                    resp = await client.get(f"{self._base}/health", timeout=2.0)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        if isinstance(data, dict) and data.get("ok"):
+                            self.logger.info("Worker TTS gotowy na porcie %s", port)
+                            return
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    pass
+                if asyncio.get_running_loop().time() >= deadline:
+                    raise TTSError(
+                        "tts_timeout",
+                        f"Worker TTS nie wystartował w {self.config.tts_start_timeout_s:.0f} s.",
+                        "Sprawdź data/logs/tts-worker.log (pierwsze uruchomienie może pobierać model).",
+                    )
+                await asyncio.sleep(0.5)
+        except BaseException:
+            await self._stop_process()
+            raise
+
+    async def _stop_process(self) -> None:
+        proc = self._proc
+        self._proc = None
+        self._base = None
+        self._port = None
+        self._voice_key = None
+        if proc is not None and proc.returncode is None:
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+            except (ProcessLookupError, PermissionError, OSError):
+                with contextlib.suppress(ProcessLookupError):
+                    proc.terminate()
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=4.0)
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                except (ProcessLookupError, PermissionError, OSError):
+                    with contextlib.suppress(ProcessLookupError):
+                        proc.kill()
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(proc.wait(), timeout=2.0)
+        if self._log_fh is not None:
+            with contextlib.suppress(Exception):
+                self._log_fh.close()
+            self._log_fh = None
+
+    # ---------------------------------------------------------------- public
+    async def switch_voice(self, voice: dict[str, Any]) -> None:
+        """Przy zmianie postaci/profilu głosu zwalnia poprzedni silnik (``/unload``)."""
+        new_key = voice_key(voice)
+        if not self._base or self._voice_key is None or self._voice_key == new_key:
+            return
+        await self._unload()
+        self._voice_key = new_key
+
+    async def _unload(self) -> None:
+        base = self._base
+        if not base:
+            self._voice_key = None
+            return
+        try:
+            await self._get_client().post(f"{base}/unload", timeout=self.config.tts_unload_timeout_s)
+            self.logger.info("Wysłano /unload do workera TTS")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self.logger.warning("Nie udało się wywołać /unload: %s", exc.__class__.__name__)
+        finally:
+            self._voice_key = None
+
+    async def synthesize(self, text: str, voice: dict[str, Any], *, timeout: float | None = None) -> bytes:
+        """Syntezuje linię → bajty WAV. Podnosi :class:`TTSError`."""
+        if not self.available:
+            raise TTSError("tts_unavailable", self.unavailable_reason())
+        async with self._synth_lock:
+            if not self.available:
+                raise TTSError("tts_unavailable", self.unavailable_reason())
+            await self._ensure_started()
+            base = self._base
+            if not base:  # pragma: no cover - defensywnie
+                raise TTSError("tts_error", "Worker TTS nie jest gotowy.")
+            key = voice_key(voice)
+            if self._voice_key is not None and key != self._voice_key:
+                await self._unload()
+            payload = build_synthesize_payload(text, voice, self.config.repo_root)
+            eff_timeout = timeout if timeout is not None else self.config.tts_timeout_s
+            started = time.perf_counter()
+            try:
+                resp = await self._get_client().post(
+                    f"{base}/synthesize",
+                    json=payload,
+                    timeout=httpx.Timeout(eff_timeout, connect=5.0),
+                )
+            except asyncio.CancelledError:
+                raise
+            except httpx.TimeoutException as exc:
+                raise TTSError(
+                    "tts_timeout",
+                    f"Synteza TTS przekroczyła limit czasu ({eff_timeout:.0f} s).",
+                    "Sprawdź data/logs/tts-worker.log.",
+                ) from exc
+            except httpx.HTTPError as exc:
+                await self._stop_process()
+                raise TTSError(
+                    "tts_error",
+                    f"Błąd połączenia z workerem TTS ({exc.__class__.__name__}).",
+                    "Sprawdź data/logs/tts-worker.log.",
+                ) from exc
+            if resp.status_code != 200:
+                detail = ""
+                try:
+                    data = resp.json()
+                    if isinstance(data, dict):
+                        detail = str(data.get("detail") or data.get("message") or "")
+                except ValueError:
+                    detail = resp.text[:200]
+                raise TTSError("tts_error", f"Worker TTS zwrócił błąd HTTP {resp.status_code}: {detail or 'brak szczegółów'}")
+            wav = resp.content
+            if len(wav) < 44 or wav[:4] != b"RIFF":
+                raise TTSError("tts_error", "Worker TTS nie zwrócił poprawnego pliku WAV.")
+            self._voice_key = key
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            header_ms = resp.headers.get("X-Synth-Ms")
+            self.logger.debug("TTS ok: %d ms (X-Synth-Ms=%s, %d B)", elapsed_ms, header_ms, len(wav))
+            return wav
+
+    async def stop(self) -> None:
+        """Zatrzymuje worker (SIGTERM na grupę procesów) i zamyka klienta HTTP."""
+        task = self._start_task
+        self._start_task = None
+        if task is not None and not task.done():
+            task.cancel()
+            with contextlib.suppress(BaseException):
+                await task
+        await self._stop_process()
+        if self._client is not None:
+            with contextlib.suppress(Exception):
+                await self._client.aclose()
+            self._client = None

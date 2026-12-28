@@ -1,0 +1,42 @@
+[project]
+name = "charmy-core"
+version = "0.1.0"
+description = "Charmy desktop companion core: WebSocket orchestrator, LLM, memory, packs and autonomy."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "websockets>=12",
+    "httpx>=0.27",
+    "pydantic>=2.7",
+    "pyyaml>=6.0",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+# Opcjonalne, ciężkie zależności – rdzeń działa bez nich (graceful degradation).
+asr = ["faster-whisper>=1.0"]
+embeddings = ["fastembed>=0.3"]
+
+[project.scripts]
+charmyd = "charmy_core.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["charmy_core"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]

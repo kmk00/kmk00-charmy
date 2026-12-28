@@ -1,0 +1,296 @@
+"""Testy klienta TTS: payloady, graceful degradation i współpraca z atrapą workera."""
+
+from __future__ import annotations
+
+import base64
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from charmy_core.config import Config
+from charmy_core.server import create_app
+from charmy_core.tts import TTSError, TTSManager, build_synthesize_payload, voice_key
+
+from conftest import hello, recv_until_idle, recv_until_type, send
+
+
+def make_fake_tts_repo(tmp_path: Path) -> Path:
+    """Tworzy atrapę repo z ``services/tts-qwen`` (stdlibowy serwer HTTP)."""
+    repo = tmp_path / "fake-repo"
+    project = repo / "services" / "tts-qwen"
+    project.mkdir(parents=True, exist_ok=True)
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "fake-tts"\nversion = "0.0.1"\nrequires-python = ">=3.10"\n', encoding="utf-8"
+    )
+    worker = r'''
+import argparse, json, os, sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+WAV = (
+    b"RIFF" + (40).to_bytes(4, "little") + b"WAVEfmt " + (16).to_bytes(4, "little")
+    + (1).to_bytes(2, "little") + (1).to_bytes(2, "little")
+    + (24000).to_bytes(4, "little") + (48000).to_bytes(4, "little")
+    + (2).to_bytes(2, "little") + (16).to_bytes(2, "little")
+    + b"data" + (4).to_bytes(4, "little") + b"\x01\x00\x02\x00"
+)
+
+def log(entry):
+    path = os.environ.get("CHARMY_FAKE_TTS_LOG")
+    if path:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry) + "\n")
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+    def _json(self, code, obj):
+        body = json.dumps(obj).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def do_GET(self):
+        if self.path == "/health":
+            self._json(200, {"ok": True, "engine": "qwen3-tts", "loaded": False, "models": {}})
+        else:
+            self._json(404, {"detail": "not found"})
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            body = json.loads(raw or b"{}")
+        except Exception:
+            body = {}
+        if self.path == "/synthesize":
+            log({"path": "/synthesize", "body": body})
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Content-Length", str(len(WAV)))
+            self.send_header("X-Synth-Ms", "5")
+            self.end_headers()
+            self.wfile.write(WAV)
+        elif self.path == "/unload":
+            log({"path": "/unload"})
+            self._json(200, {"ok": True})
+        else:
+            self._json(404, {"detail": "not found"})
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, required=True)
+    args = parser.parse_args()
+    ThreadingHTTPServer((args.host, args.port), Handler).serve_forever()
+'''
+    (project / "worker.py").write_text(worker, encoding="utf-8")
+    return repo
+
+
+def test_build_payload_custom_and_clone(tmp_path: Path) -> None:
+    custom = build_synthesize_payload(
+        "こんにちは",
+        {"profile": "kana", "engine": "qwen3-tts", "mode": "placeholder", "placeholderVoice": "ono_anna"},
+        tmp_path,
+    )
+    assert custom == {
+        "text": "こんにちは",
+        "language": "Japanese",
+        "mode": "custom",
+        "speaker": "Ono_Anna",
+        "instruct": None,
+        "ref_audio": None,
+        "ref_text": None,
+    }
+    clone = build_synthesize_payload(
+        "さようなら",
+        {"profile": "kana", "engine": "qwen3-tts", "mode": "clone", "placeholderVoice": "ono_anna", "refAudio": "data/voices/kana/ref.wav", "refText": "こんにちは"},
+        tmp_path,
+    )
+    assert clone["mode"] == "clone"
+    assert clone["ref_audio"] == str((tmp_path / "data/voices/kana/ref.wav").resolve())
+    assert clone["ref_text"] == "こんにちは"
+    assert clone["speaker"] is None
+    # sam refAudio bez refText -> custom
+    partial = build_synthesize_payload("x", {"mode": "clone", "refAudio": "a.wav"}, tmp_path)
+    assert partial["mode"] == "custom"
+    assert voice_key({"profile": "a"}) != voice_key({"profile": "b"})
+    assert voice_key({"profile": "a", "refAudio": "x", "refText": "y"}) != voice_key({"profile": "a"})
+
+
+@pytest.mark.asyncio
+async def test_disabled_tts_manager_raises_tts_unavailable(tmp_path: Path) -> None:
+    cfg = Config(repo_root=tmp_path, data_dir=tmp_path / "data", packs_dir=tmp_path / "packs", tts_disable=True)
+    mgr = TTSManager(cfg)
+    assert mgr.available is False
+    assert mgr.health()["ok"] is False
+    with pytest.raises(TTSError) as exc:
+        await mgr.synthesize("テスト", {"profile": "kana"})
+    assert exc.value.reason == "tts_unavailable"
+    await mgr.stop()
+
+
+@pytest.mark.asyncio
+async def test_missing_worker_raises_tts_unavailable(tmp_path: Path) -> None:
+    cfg = Config(repo_root=tmp_path, data_dir=tmp_path / "data", packs_dir=tmp_path / "packs", tts_disable=False)
+    mgr = TTSManager(cfg)
+    assert mgr.available is False
+    with pytest.raises(TTSError) as exc:
+        await mgr.synthesize("テスト", {"profile": "kana"})
+    assert exc.value.reason == "tts_unavailable"
+    assert mgr.health()["ok"] is False
+
+
+@pytest.mark.asyncio
+async def test_manager_spawns_fake_worker_synthesizes_and_unloads(tmp_path: Path, monkeypatch) -> None:
+    repo = make_fake_tts_repo(tmp_path)
+    log_path = tmp_path / "tts_requests.jsonl"
+    monkeypatch.setenv("CHARMY_FAKE_TTS_LOG", str(log_path))
+    cfg = Config(
+        repo_root=repo,
+        data_dir=tmp_path / "data",
+        packs_dir=tmp_path / "packs",
+        tts_disable=False,
+        tts_start_timeout_s=40.0,
+        tts_timeout_s=15.0,
+        token="t",
+    )
+    mgr = TTSManager(cfg)
+    try:
+        wav = await mgr.synthesize("こんにちは", {"profile": "kana", "engine": "qwen3-tts", "mode": "placeholder", "placeholderVoice": "ono_anna"})
+        assert wav[:4] == b"RIFF"
+        assert mgr.health()["ok"] is True
+        wav2 = await mgr.synthesize(
+            "さようなら",
+            {
+                "profile": "hana",
+                "engine": "qwen3-tts",
+                "mode": "clone",
+                "placeholderVoice": "ono_anna",
+                "refAudio": "data/voices/hana/ref.wav",
+                "refText": "こんにちは",
+            },
+        )
+        assert wav2[:4] == b"RIFF"
+        # zmiana głosu -> /unload
+        await mgr.switch_voice({"profile": "kana", "engine": "qwen3-tts", "mode": "placeholder", "placeholderVoice": "ono_anna"})
+        entries = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        synths = [e for e in entries if e["path"] == "/synthesize"]
+        assert len(synths) == 2
+        assert synths[0]["body"] == {
+            "text": "こんにちは",
+            "language": "Japanese",
+            "mode": "custom",
+            "speaker": "Ono_Anna",
+            "instruct": None,
+            "ref_audio": None,
+            "ref_text": None,
+        }
+        assert synths[1]["body"]["mode"] == "clone"
+        assert synths[1]["body"]["ref_audio"] == str((repo / "data/voices/hana/ref.wav").resolve())
+        assert synths[1]["body"]["ref_text"] == "こんにちは"
+        assert any(e["path"] == "/unload" for e in entries)
+        proc = mgr._proc
+        assert proc is not None and proc.returncode is None
+    finally:
+        await mgr.stop()
+    assert proc is not None and proc.returncode is not None
+
+
+@pytest.mark.asyncio
+async def test_worker_crash_maps_to_tts_error(tmp_path: Path, monkeypatch) -> None:
+    repo = tmp_path / "crash-repo"
+    project = repo / "services" / "tts-qwen"
+    project.mkdir(parents=True, exist_ok=True)
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "fake-tts-crash"\nversion = "0.0.1"\nrequires-python = ">=3.10"\n', encoding="utf-8"
+    )
+    (project / "worker.py").write_text("import sys\nsys.stderr.write('boom\\n')\nsys.exit(3)\n", encoding="utf-8")
+    cfg = Config(
+        repo_root=repo,
+        data_dir=tmp_path / "data",
+        packs_dir=tmp_path / "packs",
+        tts_disable=False,
+        tts_start_timeout_s=30.0,
+        tts_timeout_s=10.0,
+        token="t",
+    )
+    mgr = TTSManager(cfg)
+    try:
+        with pytest.raises(TTSError) as exc:
+            await mgr.synthesize("テスト", {"profile": "kana"})
+        assert exc.value.reason == "tts_error"
+        assert (cfg.logs_dir / "tts-worker.log").is_file()
+    finally:
+        await mgr.stop()
+
+
+def test_ws_turn_and_tts_test_with_fake_worker(tmp_path: Path, packs_dir: Path, monkeypatch) -> None:
+    repo = make_fake_tts_repo(tmp_path)
+    monkeypatch.setenv("CHARMY_FAKE_TTS_LOG", str(tmp_path / "tts_requests.jsonl"))
+    cfg = Config(
+        repo_root=repo,
+        data_dir=tmp_path / "data",
+        packs_dir=packs_dir,
+        tts_disable=False,
+        autonomy_disable=True,
+        token="test-token",
+        tts_start_timeout_s=40.0,
+        tts_timeout_s=15.0,
+        extraction_timeout_s=2.0,
+    )
+    app = create_app(cfg)
+    with TestClient(app) as tc:
+        with tc.websocket_connect("/ws") as ws:
+            init = hello(ws)
+            assert init["payload"]["health"]["tts"]["ok"] is True
+            send(ws, "user.text", {"text": "Hej"})
+            events = recv_until_idle(ws)
+            compact = []
+            for e in events:
+                p = e.get("payload", {})
+                compact.append(("state", p.get("state")) if e["type"] == "state" else (e["type"], p.get("lineId") or p.get("turnId")))
+            assert compact == [
+                ("state", "thinking"),
+                ("state", "speaking"),
+                ("utterance.line", "turn-1-0"),
+                ("audio.line", "turn-1-0"),
+                ("utterance.line", "turn-1-1"),
+                ("audio.line", "turn-1-1"),
+                ("utterance.end", "turn-1"),
+                ("state", "idle"),
+            ]
+            for audio in [e for e in events if e["type"] == "audio.line"]:
+                wav = base64.b64decode(audio["payload"]["dataBase64"])
+                assert wav[:4] == b"RIFF"
+                assert audio["payload"]["format"] == "wav"
+            # ekstrakcja pamięci mogła wysłać snapshot w tle
+            recv_until_type(ws, "memory.snapshot")
+
+            send(ws, "tts.test", {"text": "テストです。"})
+            msgs = [ws.receive_json() for _ in range(6)]
+            kinds = [(m["type"], m["payload"].get("state") or m["payload"].get("turnId")) for m in msgs]
+            assert kinds == [
+                ("tts.test.result", None),
+                ("state", "speaking"),
+                ("utterance.line", "tts-test-1"),
+                ("audio.line", "tts-test-1"),
+                ("utterance.end", "tts-test-1"),
+                ("state", "idle"),
+            ]
+            assert msgs[0]["payload"]["ok"] is True
+            assert "latencyMs" in msgs[0]["payload"]
+            assert msgs[2]["payload"]["ja"] == "テストです。"
+            assert base64.b64decode(msgs[3]["payload"]["dataBase64"])[:4] == b"RIFF"
+
+            entries = [json.loads(line) for line in (tmp_path / "tts_requests.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+            # 2 linie tury + 1 linia tts.test
+            assert len([e for e in entries if e["path"] == "/synthesize"]) == 3
+            ws_ping = "/synthesize"
+            assert any(e["path"] == ws_ping and e["body"]["text"] == "テストです。" for e in entries)
+    # worker zatrzymany przy shutdownie
+    orch = app.state.orchestrator
+    assert orch.tts._proc is None
