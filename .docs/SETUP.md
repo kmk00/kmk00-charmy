@@ -103,7 +103,7 @@ npm run start:fast          # build main + vite build + electron .
 ./scripts/run.sh                                # build + start Electrona (sam startuje rdzeń)
 ./scripts/dev.sh                                # rdzeń + Vite HMR (5273) + Electron (autonomia wyłączona domyślnie)
 ./scripts/check.sh                              # pytest + typecheck + build
-uv run --project services/core pytest -q        # 196 passed, 1 skipped (197 testów, stan 2026-12-28, po Sesji 13)
+uv run --project services/core pytest -q        # 201 passed, 1 skipped (202 testy, stan 2026-12-28, po Sesji 14)
 cd apps/desktop && npx tsc --noEmit -p tsconfig.json
 ```
 

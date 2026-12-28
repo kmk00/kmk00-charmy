@@ -441,3 +441,20 @@ Wnioski: dwutorowy mechanizm (prompt + deterministyczna warstwa) daje gwarantowa
 | Po | `Warszawa … waga 16%`, `herbata … waga 17% · odczyt 1×`, `origami … waga 16% · wygaszony (decay)`; `Epizody (3)` — scalony o egzaminie `ważność 70% · waga 2%`, `Premiera sztuki…`, `Długa rozmowa o książce fantasy.`; `Otwarte wątki (3)` — scalony `Zapytać o egzamin z matematyki` (`open · termin 2026-12-30`), `rozmowa kwalifikacyjna` (`expired`), `Kupić bilety na koncert` (`open`) |
 
 Wpis `consolidation.jsonl` (manual): `elapsedDays 120.0001`, `decayed {facts: 3, episodes: 5}`, `pruned {facts: 1, episodes: 1, purgedFacts: 0, cappedEpisodes: 0}`, `mergedEpisodes: 1`, `dedupedLoops: 1`, `expiredLoops: 1`, `remaining {factsActive: 2, factsTotal: 4, episodes: 3, loopsOpen: 2}`. Ograniczenia: dopasowanie sprzeczności tylko po dokładnym `subject`+`predicate`, progi heurystyczne, brak automatycznego zamykania wątku po odpowiedzi użytkownika (wątek wygasa po 21 dniach po terminie albo ręcznie w panelu).
+
+
+### 8.23. Autonomia v2 — dyrektor z historią decyzji, tryby skupienia, inteligentniejsze triggery (M2-08) — Sesja 14, 2026-12-28
+
+**Zmiany:** (1) **historia decyzji** — `AutonomyManager` ładuje ostatnie 12 decyzji z `data/logs/autonomy.jsonl` przy starcie i dopisuje każdą nową; `autonomy.snapshot()` zwraca `focusMode` + `history` (8 najnowszych); prompt dyrektora zawiera `RECENT AUTONOMY DECISIONS` (wiek w minutach, trigger, `SPOKE`/`silent`, powód) z zakazem powtarzania; (2) **tryby skupienia** `focusMode` ∈ `off`/`work`/`study`/`relax`: `work` → tylko `open_loop` + `return`, `study` → + `late_night`, `relax` → wszystkie triggery + `idleProbability` +0,15; prompt dyrektora z `FOCUS: Focus mode …`; (3) **minGapS** (dom. 900 s) między dowolnymi odzywkami autonomicznymi; **idle** pomijany w ciągu 420 s od ostatniej wiadomości użytkownika (`last_user_turn_at()`).
+
+**Testy (5 nowych → `201 passed, 1 skipped`):**
+
+| Test | Co sprawdza |
+|---|---|
+| historia decyzji | decyzja `late_night` (silent) zapisana w `autonomy.jsonl`; nowy `AutonomyManager` ładuje ją do `snapshot().history`; kolejna decyzja → prompt zawiera `RECENT AUTONOMY DECISIONS`, `trigger=late_night`, `silent:` i powód; snapshot ma 2 wpisy (najnowszy pierwszy) |
+| `focusMode=work` / `study` | work: startup, late_night, active_app, idle wyciszone; zaległy wątek (`open_loop`) przechodzi z `FOCUS: Focus mode WORK`; study: late_night dozwolony z `Focus mode STUDY`, idle nadal nie |
+| świeża rozmowa + `relax` | `idle` 0,10 + losowanie 0,20 → cisza; po wstawieniu tury użytkownika sprzed 60 s (mimo cooldownu i losowania 0,05) → cisza; po 7+ min → decyzja; `relax` (0,10 + 0,15 ≥ 0,20) → `idle` z `Focus mode RELAX` |
+| `minGapS` | wypowiedź `open_loop` o 14:00; `return` o 14:00:30 zablokowany; o 14:15:30 (900 s) przechodzi |
+| walidacja ustawień | domyślne `focusMode=off`, `minGapS=900`; poprawne wartości przyjęte; `party` i `minGapS=-1` odrzucone |
+
+**Na żywo (Electron, scenariusz `autonomyv2`, izolowane data/packs, mock LLM, autonomia wyłączona, `data/logs/autonomy.jsonl` z 4 decyzjami sprzed 130/80/35/8 min):** `beforeActive: ['off']` → klik `praca` → `active: ['work']`; Ustawienia globalne → Autonomia: przyciski `wyłączony / praca / nauka / relaks` (aktywne `praca`), `Minimalny odstęp między odzywkami (s)` = 900, `Próg bezczynności (s)` = 900; panel główny: badge `tryb: praca` i 4 decyzje (`milczy late_night mock: staying quiet 19:24`, `odezwała się open_loop due loop: exam follow-up 18:57`, `milczy idle mock: staying quiet 18:12`, `odezwała się startup mock: feels like a good moment 17:22`); snapshot `autonomy.focusMode == "work"`, `history: 4`. Ograniczenia: tryb skupienia globalny (nie per postać) i bez auto-wyłączania po czasie (od tego jest DND), historia ograniczona do 12 wpisów, wpływ historii na decyzje zależy od modelu (prompt, nie twarda reguła).

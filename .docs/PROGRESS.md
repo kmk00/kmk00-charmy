@@ -24,6 +24,36 @@ Chronologiczny zapis pracy nad projektem. Każdy wpis: data, zrobione, decyzje, 
 
 ---
 
+## 2026-12-28 — Sesja 14: autonomia v2 — dyrektor z historią decyzji, tryby skupienia, inteligentniejsze triggery (M2-08)
+
+**Zrobione:**
+- **M2-08 — autonomia v2 (ADR-043, CONTRACT v0.13 §5.12):**
+  - **Dyrektor z historią decyzji:** `AutonomyManager.__init__` woła `_load_history()` — wczytuje ostatnie 12 wpisów z `data/logs/autonomy.jsonl` (uszkodzone linie pomijane, `{ts, companionId, trigger, speak, reason}`), `_publish()` dopisuje każdą decyzję do historii; `snapshot()` zwraca teraz `focusMode` i `history` (ostatnie 8, najnowsze pierwsze, `{at, companionId, trigger, speak, reason}`). `prompts.build_director_messages(..., history=..., focus_instruction=...)` dokłada do promptu `RECENT AUTONOMY DECISIONS (oldest -> newest; never repeat yourself — if you already spoke about the same thing or the last decision was just made, prefer silence):` z wierszami `- 12 min ago · trigger=idle · SPOKE|silent: "reason"` (lub `none yet`).
+  - **Tryby skupienia:** `DEFAULT_GLOBAL_SETTINGS["autonomy"]` → `focusMode: "off"`, `minGapS: 900`; walidacja w `settings.py` (`focusMode` enum `off/work/study/relax`, `minGapS` 0..86400). `autonomy.py`: `FOCUS_MODES`, `FOCUS_TRIGGERS` (`work`: `{open_loop, return}`; `study`: `{open_loop, return, late_night}`; `relax`: `None` — bez zmian), `FOCUS_PROMPTS` (instrukcje WORK/STUDY/RELAX), `RELAX_IDLE_BONUS = 0.15`; w `tick()` po filtrach budżetu: `triggers = triggers & allowed` dla work/study; `focus_instruction=FOCUS_PROMPTS.get(focus)` w prompcie dyrektora (`FOCUS: Focus mode …`); w `idle` `probability = min(1.0, probability + 0.15)` dla `relax`.
+  - **Inteligentniejsze triggery:** `minGapS` (dom. 900 s) — jeśli `_speak_times` i `now - ostatnia wypowiedź < minGapS`, tick kończy się przed wyborem triggera (oczekujący `return`/`open_loop` czekają na kolejny tick); `idle` pomijany, gdy `MemoryStore.last_user_turn_at()` (nowa metoda: ostatni `turns.ts` roli `user`) jest bliżej niż `IDLE_AFTER_TURN_S = 420 s` — brak nagabywania zaraz po rozmowie.
+  - **Panel:** Ustawienia globalne → Autonomia: blok „Tryb skupienia” z 4 przyciskami (`data-autonomy-focus="off|work|study|relax"`, `aria-pressed`, `btn primary` dla aktywnego) + opis; pola „Minimalny odstęp między odzywkami (s)” (`data-autonomy="min-gap"`) i „Próg bezczynności (s)”; zaktualizowany info-box. Panel główny: karta Autonomia (`data-autonomy="card"`) z badge `tryb: praca|nauka|relaks` (`data-autonomy="focus-badge"`) oraz listą do 6 decyzji (`data-autonomy="history"`, `data-autonomy-decision`, znacznik czasu `HH:MM` w `.decision-time`); `init` seeduje `autonomyLog` z `snapshot.autonomy.history`. Typy `AutonomyState`/`Settings.autonomy` w `protocol.ts`, styl `.focus-modes`/`.decision-time` w `panel.css`.
+  - **Testy:** `test_autonomy.py` +5: (1) historia decyzji zapisana, wczytana przez nowy `AutonomyManager` z `autonomy.jsonl`, obecna w prompcie (`RECENT AUTONOMY DECISIONS`, `trigger=late_night`, `silent:`, powód) i w snapshocie (2 wpisy, najnowszy pierwszy); (2) `focusMode=work` wycisza startup/late_night/active_app/idle, ale `open_loop` przechodzi z `FOCUS: Focus mode WORK`; `study` dopuszcza `late_night` z `Focus mode STUDY`, idle nadal nie; (3) `idle` po świeżej wiadomości użytkownika (60 s) zablokowany mimo cooldownu i sprzyjającego losowania, po 7+ min wraca; `relax` 0.10 + 0.15 ≥ 0.20 → decyzja idle z `FOCUS: Focus mode RELAX`; (4) `minGapS`: `return` 30 s po wypowiedzi `open_loop` zablokowany, po 900 s przechodzi; (5) walidacja ustawień (`focusMode` enum, `minGapS` 0..86400, wartości domyślne). `test_integration.py`: snapshot `autonomy` = `{dndUntil, muted, focusMode: "off", history: []}`.
+  - **Automatyzacja:** scenariusz `autonomyv2` w `main.ts` — otwiera Ustawienia globalne → Autonomia, klika `[data-autonomy-focus="work"]`, czeka na `aria-pressed`, zrzut ustawień, zamyka modal i robi zrzut karty Autonomia w panelu głównym (badge + historia z `autonomy.jsonl`); `autonomyv2_summary.json`.
+  - **Na żywo (Electron, izolowane data/packs, mock LLM, autonomy wyłączona, `data/logs/autonomy.jsonl` z 4 decyzjami sprzed 130/80/35/8 min):** `beforeActive: ['off']` → klik → `active: ['work']`; ustawienia: przyciski `wyłączony / praca / nauka / relaks` (aktywne `praca`), `Minimalny odstęp… 900`, `Próg bezczynności… 900`; panel: badge `tryb: praca`, historia 4 decyzji: `milczy late_night mock: staying quiet 19:24`, `odezwała się open_loop due loop: exam follow-up 18:57`, `milczy idle mock: staying quiet 18:12`, `odezwała się startup mock: feels like a good moment 17:22`; snapshot `autonomy.focusMode == "work"`, `history` 4 wpisy.
+- **Dokumentacja:** `CONTRACT.md` v0.13 (§5.12), ADR-043, PLAN (M2-08 ✅), CHECKLIST, PROGRESS, RESEARCH §8.23, README, `.docs/README.md`, SETUP, CHANGELOG.
+- **Testy:** `./scripts/check.sh` → **`201 passed, 1 skipped`** (core: +5 w `test_autonomy.py`), `tsc --noEmit` OK, build OK.
+
+**Wnioski / problemy:**
+- Historia decyzji jest wczytywana z pliku logu przy starcie menedżera, więc dyrektor (i panel) pamięta decyzje z poprzednich sesji bez dodatkowej bazy; limit 12 wpisów w pamięci i 8 w snapshocie chroni prompt i UI przed rozrostem.
+- Tryby skupienia są lekkie: to filtr triggerów + linia w prompcie (i bonus dla relaksu), a nie nowy kanał komunikacji — DND nadal służy do pełnej ciszy na czas określony. Ograniczenia: tryb globalny (nie per postać), brak auto-wyłączania po czasie, wpływ historii na decyzje zależy od modelu.
+- `idle` po świeżej rozmowie korzysta z `turns.role='user'` — działa też po restarcie (dane w SQLite).
+- Uwaga: prompt dyrektora zmienił się (historia + `FOCUS:`), więc ewentualny kolejny eval autonomii nie będzie w 100% porównywalny z wcześniejszymi przebiegami.
+
+**Screenshoty (subagent `docs-screenshots`):**
+- `M2-13-panel-autonomy-v2-focus.png` — Ustawienia globalne → Autonomia: „Tryb skupienia” (`wyłączony` / **`praca`** / `nauka` / `relaks`), „Minimalny odstęp między odzywkami (s)” = 900, „Próg bezczynności (s)” = 900, budżety i info-box.
+- `M2-14-panel-autonomy-v2-history.png` — panel główny: karta „Autonomia” z badge `tryb: praca` i 4 decyzjami z historii (`milczy late_night 19:24`, `odezwała się open_loop 18:57`, `milczy idle 18:12`, `odezwała się startup 17:22`).
+
+**Następny krok:**
+- M2: opcjonalny podgląd ekranu (M2-09 — wymaga zgody użytkownika i prywatności), docelowy awatar (M2-10 — wymaga decyzji/zasobów użytkownika); opcjonalnie kolejny przebieg eval po zmianach promptu (M2-01/M2-04/M2-07/M2-08).
+- Testy ręczne użytkownika: fizyczny mikrofon (PTT), tray/DND, odsłuch (klip referencyjny, refy emocji, aizuchi, próbka z kreatora głosu), `dpkg -i` na czystym systemie.
+
+---
+
 ## 2026-12-28 — Sesja 13: pamięć v2 — wagi i wygaszanie, sprzeczności, konsolidacja nocna, otwarte wątki w autonomii (M2-07)
 
 **Zrobione:**

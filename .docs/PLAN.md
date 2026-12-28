@@ -3,8 +3,8 @@
 | Pole | Wartość |
 |---|---|
 | Status projektu | **M1 — pionowy wycinek działa**: M1.1 ✅ · M1.2 🟡 · M1.3 🟡 (M0 ✅) |
-| Ostatnia aktualizacja | 2026-12-28 (Sesja 13) |
-| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2, refy emocji, aizuchi, próbka z kreatora głosu), ewentualny test `dpkg -i` na czystym systemie; M3 ✅; M2: autonomia v2 (M2-08), podgląd ekranu (M2-09, opcjonalny), docelowy awatar (M2-10 — wymaga użytkownika); opcjonalnie kolejny przebieg eval |
+| Ostatnia aktualizacja | 2026-12-28 (Sesja 14) |
+| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2, refy emocji, aizuchi, próbka z kreatora głosu), ewentualny test `dpkg -i` na czystym systemie; M3 ✅; M2: opcjonalny podgląd ekranu (M2-09), docelowy awatar (M2-10 — wymaga użytkownika); opcjonalnie kolejny przebieg eval (po M2-01/M2-04/M2-07/M2-08) |
 | Dokumenty powiązane | [`PROJECT.md`](PROJECT.md) · [`CHECKLIST.md`](CHECKLIST.md) · [`PROGRESS.md`](PROGRESS.md) · [`screenshots/`](screenshots/README.md) |
 
 ## Jak czytamy i aktualizujemy ten plan
@@ -25,8 +25,15 @@
 | **M1.2** | Głos i pamięć | 🟡 | PTT/ASR działa (ścieżka `ptt.audio` zweryfikowana WAV-em JA, 1,9 s); pamięć i panel działają; brak testu z fizycznym mikrofonem i hotkeyem hold |
 | **M1.3** | VRM, przełączanie LLM, reakcje, autonomia | 🟡 | VRM 3D + przełączanie działają; OpenCode Go ↔ Ollama w UI + lista modeli live z `/v1/models` (test czatu z kluczem do wykonania); reakcje na poke/pat/drag i autonomia zweryfikowane automatyzacją na żywo (zrzuty w galerii) |
 | **M1** | Cienki plaster wszystkiego | 🟡 | Automatyczny E2E tekst→głos→dymek→pamięć→VRM przechodzi; streaming VoxCPM2 wpięty; **NFR-01 spełniony** (ciepły E2E 1,23–1,41 s z `deepseek-v4.1-flash`, 0,68–1,00 s z `-fast`); autonomia `active_app`/`idle` potwierdzona na żywo; zostają tylko testy ręczne użytkownika (mikrofon, tray/DND) |
-| **M2** | Naturalność | 🟡 | Sędzia strict-v2 + pełny eval 50 scenariuszy (M2-03 ✅), 20 przykładów few-shot + reguła różnorodnych otwarć + iteracja anty-kopiowania (M2-02 ✅), character bible Kany + przegląd rejestru/otwarć z evalem (M2-01 ✅), stany postaci — 7 nastrojów (M2-04 ✅), **pamięć v2 — wagi/wygaszanie, sprzeczności, konsolidacja nocna, otwarte wątki w autonomii (M2-07 ✅)**, refy emocji po `emotion`, bank aizuchi + natychmiastowe odtwarzanie (M2-06 ✅); zostają: autonomia v2, podgląd ekranu (opcjonalny), docelowy awatar |
+| **M2** | Naturalność | 🟡 | Sędzia strict-v2 + pełny eval 50 scenariuszy (M2-03 ✅), 20 przykładów few-shot + reguła różnorodnych otwarć + iteracja anty-kopiowania (M2-02 ✅), character bible Kany + przegląd rejestru/otwarć z evalem (M2-01 ✅), stany postaci — 7 nastrojów (M2-04 ✅), pamięć v2 — wagi/wygaszanie, sprzeczności, konsolidacja nocna, otwarte wątki w autonomii (M2-07 ✅), **autonomia v2 — dyrektor z historią decyzji, tryby skupienia, inteligentniejsze triggery (M2-08 ✅)**, refy emocji po `emotion`, bank aizuchi (M2-06 ✅); zostają: opcjonalny podgląd ekranu (M2-09) i docelowy awatar (M2-10 — wymaga użytkownika) |
 | **M3** | Paczki i wygoda | ✅ | Import/eksport paczek (M3-01 ✅), edytor persony (M3-02 ✅), inspektor mapowań awatara z podglądem na żywo (M3-03 ✅), kreator głosu w panelu (M3-04 ✅), drugi silnik TTS (M3-05 ✅), **integracja z pulpitem + AppImage/deb + autostart + skrypty środowisk (M3-06 ✅)**, diagnostyka + logi/backupy pamięci (M3-07/08 ✅), CHANGELOG + FAQ + SETUP (M3-09 ✅) — **wszystkie pozycje M3 domknięte** |
+
+### Stan po Sesji 14 (2026-12-28)
+
+- **Autonomia v2 (M2-08, ADR-043, CONTRACT v0.13 §5.12):** dyrektor z historią decyzji (ostatnie 12 z `data/logs/autonomy.jsonl`, restart-safe; sekcja `RECENT AUTONOMY DECISIONS` w prompcie; `autonomy.snapshot().history` + panel), tryby skupienia `focusMode` (`off`/`work`/`study`/`relax` — filtry triggerów + `FOCUS:` w prompcie + bonus `idle` +0,15 dla relaksu; przyciski w Ustawieniach globalnych → Autonomia), `minGapS` (dom. 900 s) między odzywkami, `idle` wyciszony 7 min po ostatniej wiadomości użytkownika. Panel: badge `tryb: praca|nauka|relaks` i lista decyzji z godziną.
+- **Testy:** `./scripts/check.sh` → `201 passed, 1 skipped` (core, +5 w `test_autonomy.py`), `tsc --noEmit` OK, build OK.
+- **Zrzuty ekranu:** `M2-13` (Ustawienia globalne → Autonomia: tryby skupienia, `minGapS`, próg bezczynności), `M2-14` (panel: badge `tryb: praca` + 4 decyzje z historii) — subagent `docs-screenshots`; razem 60 plików.
+- **Nadal otwarte:** testy ręczne użytkownika (mikrofon/PTT, tray/DND), klip referencyjny + odsłuch, `dpkg -i` na czystym systemie, M2-09 (opcjonalny podgląd ekranu — wymaga zgody użytkownika na prywatność), M2-10 (docelowy awatar — wymaga decyzji/zasobów użytkownika), opcjonalnie kolejny eval (prompt zmienił się przez M2-07/M2-08).
 
 ### Stan po Sesji 13 (2026-12-28)
 
