@@ -47,9 +47,12 @@ Zrzuty ekranu z kolejnych kamieni milowych i widocznych zmian w UI. Każdy plik 
 | [`M1-18-voxcpm-benchmark-report.png`](M1-18-voxcpm-benchmark-report.png) | M1.3 | 2026-12-28 | Raport benchmarku VoxCPM2 (suite `required`, 5/5 ok): podsumowanie RTF ~0,347, 48 kHz, VRAM ~6,9 GB i tabela pomiarów `/synthesize` | `TTS-04`, `TTS-11` |
 | [`M1-19-panel-default-opencode-go.png`](M1-19-panel-default-opencode-go.png) | M1.3 | 2026-12-28 | Panel startowy na świeżym rdzeniu z nowymi paczkami: obie karty (Arima Kana i Kurose Shiori) pokazują domyślny mózg `✦ OpenCode Go · deepseek-v4.1-flash` (bez Ollamy na kartach) | `LLM-05`, `LLM-10`, `PACK-03`, `PACK-04` |
 | [`M1-20-panel-shiori-mozg-opencode-go.png`](M1-20-panel-shiori-mozg-opencode-go.png) | M1.3 | 2026-12-28 | Ustawienia postaci Kurose Shiori → Mózg: provider `OpenCode Go (chmura)`, model `deepseek-v4.1-flash`, lista 42 modeli pobrana z `/v1/models` („Pobrano 42 modeli z OpenCode Go.”) | `LLM-05`, `LLM-10`, `PACK-03`, `PACK-04` |
+| [`M1-21-overlay-kana-stream-voxcpm2.png`](M1-21-overlay-kana-stream-voxcpm2.png) | M1.3 | 2026-12-28 | Overlay w trakcie strumieniowania VoxCPM2 (scenariusz `stream`, Kana, mock LLM): dymek „Hmm, I” już widoczny i rośnie pasek postępu, chunki PCM napływają (zrzut 800 ms po pierwszym chunku; `audio.stream.end` linii po 1001 ms, 30 chunków w turze, `cached=false`) | `TTS-08`, `QA-05`, `NFR-01`, `OVL-01` |
+| [`M1-22-overlay-kana-stream-cache.png`](M1-22-overlay-kana-stream-cache.png) | M1.3 | 2026-12-28 | Overlay po powtórzeniu tej samej tury — trafienie cache dyskowego VoxCPM2 (`cached=true`, 1 chunk na linię, pierwszy chunk 13 ms od wysłania wiadomości); dymek „Hmm,” z paskiem postępu | `TTS-08`, `QA-05`, `NFR-01`, `OVL-01` |
+| [`M1-23-panel-stream-voxcpm2.png`](M1-23-panel-stream-voxcpm2.png) | M1.3 | 2026-12-28 | Panel po turze streamującej (Kana aktywna, mock LLM, TTS `voxcpm2`): silniki gotowe, bez błędów (zrzut identyczny z turą cache) | `TTS-08`, `QA-05`, `NFR-01`, `OVL-01` |
 | [`M2-01-persona-eval-report.png`](M2-01-persona-eval-report.png) | M2 | 2026-12-28 | Fragment raportu ewaluacji persony (`tools/evals/persona_eval.py`, live run `deepseek-v4.1-flash`, 2 scenariusze `kana-01`/`shiori-01`, `--no-judge`): nagłówek i tabele podsumowania modeli | `M2-03` |
 
-> Uwaga: zrzuty `M1-02`, `M1-03`, `M1-04`, `M1-06` oraz `M1-13`…`M1-16` to zrzuty overlayu z kanałem alfa złożone na ciemnym tle. Surowe pliki z automatyzacji (w tym `events.json` z pełnym zapisem zdarzeń WS) są generowane lokalnie do katalogu wskazanego przez `CHARMY_SHOT_DIR` i nie są commitowane (zawierają treści rozmów).
+> Uwaga: zrzuty `M1-02`, `M1-03`, `M1-04`, `M1-06`, `M1-13`…`M1-16` oraz `M1-21`…`M1-22` to zrzuty overlayu z kanałem alfa złożone na ciemnym tle. Surowe pliki z automatyzacji (w tym `events.json` z pełnym zapisem zdarzeń WS) są generowane lokalnie do katalogu wskazanego przez `CHARMY_SHOT_DIR` i nie są commitowane (zawierają treści rozmów).
 
 ## Galeria
 
@@ -84,3 +87,15 @@ Zrzuty ekranu z kolejnych kamieni milowych i widocznych zmian w UI. Każdy plik 
 | Panel po autonomii na żywo | Ewaluacja persony — podsumowanie modeli |
 |---|---|
 | ![Panel — decyzje autonomii](M1-17-panel-autonomy-live.png) | ![Raport ewaluacji persony](M2-01-persona-eval-report.png) |
+
+### Strumieniowe audio VoxCPM2 (Core → Desktop)
+
+Scenariusz automatyzacji `stream` (Kana, VoxCPM2, mock LLM): w turze 1 chunki PCM napływały przez 1001 ms (30 chunków, `cached=false`), a zrzut zrobiono 800 ms po pierwszym chunku — dymek i pasek postępu już rosły, choć synteza jeszcze się nie skończyła. W turze 2 ten sam tekst trafił do cache dyskowego (`cached=true`, 1 chunk na linię, pierwszy chunk 13 ms od wysłania).
+
+| Strumień na żywo — dymek i pasek rosną w trakcie syntezy | Trafienie cache — 1 chunk na linię |
+|---|---|
+| ![Strumień VoxCPM2 — overlay](M1-21-overlay-kana-stream-voxcpm2.png) | ![Cache VoxCPM2 — overlay](M1-22-overlay-kana-stream-cache.png) |
+
+| Panel po turze streamującej (mock LLM, VoxCPM2) |
+|---|
+| ![Panel po turze streamującej](M1-23-panel-stream-voxcpm2.png) |

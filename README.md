@@ -42,6 +42,16 @@ Prywatny, lokalny companion na pulpit: postać anime (Live2D lub VRM 3D), która
 |---|---|
 | ![Panel startowy — domyślny OpenCode Go](.docs/screenshots/M1-19-panel-default-opencode-go.png) | ![Shiori — Mózg OpenCode Go](.docs/screenshots/M1-20-panel-shiori-mozg-opencode-go.png) |
 
+| Strumień VoxCPM2 na żywo — dymek i głos rosną w trakcie syntezy | Cache VoxCPM2 — 1 chunk na linię (13 ms) |
+|---|---|
+| ![Strumień VoxCPM2 — overlay](.docs/screenshots/M1-21-overlay-kana-stream-voxcpm2.png) | ![Cache VoxCPM2 — overlay](.docs/screenshots/M1-22-overlay-kana-stream-cache.png) |
+
+| Panel po turze streamującej (mock LLM, VoxCPM2) |
+|---|
+| ![Panel po turze streamującej](.docs/screenshots/M1-23-panel-stream-voxcpm2.png) |
+
+Strumieniowe audio VoxCPM2: pierwszy chunk dociera niemal natychmiast po linii (mock 2–9 ms; live ~47 ms TTFA), dymek i głos startują przed końcem syntezy; cache = 1 chunk na linię.
+
 Więcej (w tym indeks i sposób powstawania zrzutów): [`.docs/screenshots/README.md`](.docs/screenshots/README.md).
 
 ## Co działa teraz
