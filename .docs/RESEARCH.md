@@ -412,7 +412,7 @@ Wnioski: dwutorowy mechanizm (prompt + deterministyczna warstwa) daje gwarantowa
 
 **Integracja z pulpitem (XDG, bez roota):** `scripts/install-desktop.sh` tworzy wpis `applications/charmy.desktop` i ikonę `hicolor/256x256/apps/charmy.png`; `--autostart` dokłada `autostart/charmy.desktop` z `X-GNOME-Autostart-enabled=true` i `X-GNOME-Autostart-Delay=8`. Ten sam plik autostartu zapisuje/usuwa aplikacja przez IPC `autostart:set` (przełącznik w Ustawieniach globalnych → Ogólne).
 
-**Przebieg na żywo (Electron dev, scenariusz `desktop`, izolowane XDG):** przełącznik `Wyłączony` → `Włączony` utworzył plik autostartu (`Exec="/home/lukasz/.../scripts/run.sh"` w pliku, `"~/Pulpit/Projects/kmk00-charmy/scripts/run.sh"` w UI, `Path`, `Icon=charmy`, `X-GNOME-Autostart-enabled=true`, `Delay=8`), ponowne kliknięcie usunęło plik; wszystkie flagi `desktop_summary.json` (`ready`, `menuEntryInstalled`, `clickedOn`, `existsAfterOn`, `entryHasExec`, `entryHasAutostartEnabled`, `clickedOff`, `removedAfterOff`) = `true`.
+**Przebieg na żywo (Electron dev, scenariusz `desktop`, izolowane XDG):** przełącznik `Wyłączony` → `Włączony` utworzył plik autostartu (`Exec="<repo>/scripts/run.sh"` w pliku, `"~/Pulpit/Projects/kmk00-charmy/scripts/run.sh"` w UI, `Path`, `Icon=charmy`, `X-GNOME-Autostart-enabled=true`, `Delay=8`), ponowne kliknięcie usunęło plik; wszystkie flagi `desktop_summary.json` (`ready`, `menuEntryInstalled`, `clickedOn`, `existsAfterOn`, `entryHasExec`, `entryHasAutostartEnabled`, `clickedOff`, `removedAfterOff`) = `true`.
 
 **Paczki (electron-builder 26.18.0):**
 
