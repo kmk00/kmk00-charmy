@@ -4578,6 +4578,11 @@ async function runAutonomyScenario(client, dir) {
   await sleep(700);
   const decisions = [];
   let captured = false;
+  const keepContext = (payload) => {
+    client.send("context.update", payload);
+    const timer = setInterval(() => client.send("context.update", payload), 250);
+    return () => clearInterval(timer);
+  };
   const logDecision = (ev) => {
     decisions.push(`${ev.payload?.trigger}:${ev.payload?.speak}:${ev.payload?.reason}`);
     log("[auto] autonomy decision", ev.payload?.trigger, String(ev.payload?.speak), String(ev.payload?.reason || ""));
@@ -4592,16 +4597,18 @@ async function runAutonomyScenario(client, dir) {
     if (decReturn.payload?.speak) captured = await captureAutonomyBubble(client, dir, idx, "M1-10-overlay-kana-autonomy.png") || captured;
   }
   idx = client.events.length;
-  client.send("context.update", { idleSeconds: 0, activeApp: "obsidian", activeTitle: "Notatki", music: null });
+  const stopAppContext = keepContext({ idleSeconds: 0, activeApp: "obsidian", activeTitle: "Notatki", music: null });
   const decApp = await client.waitFor("decision active_app", (ev) => ev.type === "autonomy.decision" && ev.payload?.trigger === "active_app", 45e3, idx);
+  stopAppContext();
   if (decApp) {
     logDecision(decApp);
     if (decApp.payload?.speak) captured = await captureAutonomyBubble(client, dir, idx, "M1-10-overlay-kana-autonomy.png") || captured;
   }
   if (!captured) {
     idx = client.events.length;
-    client.send("context.update", { idleSeconds: 1e3, activeApp: "unknown", activeTitle: "test", music: null });
+    const stopIdleContext = keepContext({ idleSeconds: 1e3, activeApp: "unknown", activeTitle: "test", music: null });
     const decIdle = await client.waitFor("decision idle", (ev) => ev.type === "autonomy.decision" && ev.payload?.trigger === "idle", 3e4, idx);
+    stopIdleContext();
     if (decIdle) {
       logDecision(decIdle);
       if (decIdle.payload?.speak) captured = await captureAutonomyBubble(client, dir, idx, "M1-10-overlay-kana-autonomy.png") || captured;

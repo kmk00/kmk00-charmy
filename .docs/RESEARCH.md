@@ -205,3 +205,11 @@ Uwagi:
 - Zimny start workera VoxCPM2 to 16,6–20,4 s (ładowanie wag + kompilacja). Worker ma `CHARMY_VOXCPM_PRELOAD`, ale Core startuje go leniwie; ewentualne preładowanie w tle skróci pierwszą wypowiedź po starcie aplikacji kosztem ~7 GB VRAM.
 - Kolejne linie tej samej odpowiedzi są syntezowane sekwencyjnie, ale ich chunki trafiają do kolejki Desktopu podczas odtwarzania poprzedniej linii, więc nie ma słyszalnych przerw między liniami (ostatni `stream.end` wypada przed końcem playbacku wcześniejszych linii).
 - Cache dyskowy działa identycznie dla strumienia (1 chunk), co daje natychmiastowy start powtórzonych powitań/reakcji.
+
+
+### 8.11. Autonomia po podniesieniu budżetów tokenów (Sesja 4, dogrywka)
+
+- **Scenariusz Electrona `autonomy`** (izolowany `CHARMY_DATA_DIR`, `CHARMY_TTS_DISABLE=1`, OpenCode Go `deepseek-v4.1-flash`): `return` → `speak=true` („User just came back after a long idle stretch; a short, prickly check-in fits Kana's character.”), `active_app` (`obsidian`) → `speak=false` („She just asked what they're doing; another line now would be nagging. Wait for the user to answer.”). Oba poprawne JSON, zero `parse_error`.
+- **Pułapka testowa:** overlay co ~15 s raportuje rzeczywisty kontekst pulpitu (`context.update`: bezczynność z `powerMonitor`, aktywna aplikacja z `xdotool`), więc syntetyczny `activeApp: "obsidian"` wysłany raz był nadpisywany, zanim tick autonomii (20 s) zdążył go wybrać. `runAutonomyScenario` używa teraz `keepContext` (re-wysyłanie co 250 ms do czasu decyzji). To nie jest błąd produktu — w realnym użyciu kontekst pochodzi z pulpitu.
+- **Bezpośredni test rdzenia** (`CHARMY_AUTONOMY_TICK_S=1`, `CHARMY_AUTONOMY_STARTUP_DELAY_S=0.5`, `CHARMY_TTS_DISABLE=1`, bez Electrona, żeby wykluczyć wyścig): `startup` → `speak=true` (tura `auto-1`, 2 linie), `active_app` → `speak=false`, `idle` (`idleProbability=1.0`, `idleThresholdS=900`) → `speak=false`. Wszystkie odpowiedzi dyrektora to poprawny JSON; w `autonomy.jsonl` i `core.log` 0 wystąpień `parse_error` (przed podniesieniem limitu 260→900 `active_app`/`startup` dawały pustą odpowiedź).
+- **Uwaga kosmetyczna:** dyrektor miesza języki uzasadnień (PL/EN/JA) — `reason` jest tylko w logu/panelu, nie w dymku; ewentualne usztywnienie języka w prompcie do rozważenia w M2.

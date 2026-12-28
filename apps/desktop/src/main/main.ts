@@ -1124,6 +1124,14 @@ async function runAutonomyScenario(client: AutoCoreClient, dir: string): Promise
 
   const decisions: string[] = [];
   let captured = false;
+  // The overlay periodically reports the *real* desktop context (active app / idle), which
+  // would overwrite synthetic values before the next autonomy tick. Re-send the synthetic
+  // context while waiting so the trigger is armed when the tick fires.
+  const keepContext = (payload: Record<string, unknown>): (() => void) => {
+    client.send('context.update', payload);
+    const timer = setInterval(() => client.send('context.update', payload), 250);
+    return () => clearInterval(timer);
+  };
   const logDecision = (ev: any) => {
     decisions.push(`${ev.payload?.trigger}:${ev.payload?.speak}:${ev.payload?.reason}`);
     log('[auto] autonomy decision', ev.payload?.trigger, String(ev.payload?.speak), String(ev.payload?.reason || ''));
@@ -1142,8 +1150,9 @@ async function runAutonomyScenario(client: AutoCoreClient, dir: string): Promise
 
   // Trigger 2: opening the watched app (activeApp changes to "obsidian").
   idx = client.events.length;
-  client.send('context.update', { idleSeconds: 0, activeApp: 'obsidian', activeTitle: 'Notatki', music: null });
+  const stopAppContext = keepContext({ idleSeconds: 0, activeApp: 'obsidian', activeTitle: 'Notatki', music: null });
   const decApp = await client.waitFor('decision active_app', (ev) => ev.type === 'autonomy.decision' && ev.payload?.trigger === 'active_app', 45_000, idx);
+  stopAppContext();
   if (decApp) {
     logDecision(decApp);
     if (decApp.payload?.speak) captured = (await captureAutonomyBubble(client, dir, idx, 'M1-10-overlay-kana-autonomy.png')) || captured;
@@ -1152,8 +1161,9 @@ async function runAutonomyScenario(client: AutoCoreClient, dir: string): Promise
   // Trigger 3: the user goes idle (probability-based, evaluated once per cooldown window).
   if (!captured) {
     idx = client.events.length;
-    client.send('context.update', { idleSeconds: 1000, activeApp: 'unknown', activeTitle: 'test', music: null });
+    const stopIdleContext = keepContext({ idleSeconds: 1000, activeApp: 'unknown', activeTitle: 'test', music: null });
     const decIdle = await client.waitFor('decision idle', (ev) => ev.type === 'autonomy.decision' && ev.payload?.trigger === 'idle', 30_000, idx);
+    stopIdleContext();
     if (decIdle) {
       logDecision(decIdle);
       if (decIdle.payload?.speak) captured = (await captureAutonomyBubble(client, dir, idx, 'M1-10-overlay-kana-autonomy.png')) || captured;

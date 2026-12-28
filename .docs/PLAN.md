@@ -4,7 +4,7 @@
 |---|---|
 | Status projektu | **M1 — pionowy wycinek działa**: M1.1 ✅ · M1.2 🟡 · M1.3 🟡 (M0 ✅) |
 | Ostatnia aktualizacja | 2026-12-28 (Sesja 4) |
-| Następny krok | Skrócić pierwszą linię LLM (NFR-01: ciepły E2E 1,81 s, cel ≤1,5 s) i rozważyć preładowanie workera VoxCPM2 (zimny start 16,6–20,4 s), testy ręczne na pulpicie (mikrofon/PTT, tray, DND), autonomia `active_app`/`idle` po podniesieniu budżetu tokenów, klip referencyjny użytkownika i odsłuch bake-offu (Qwen3-TTS vs VoxCPM2), kalibracja sędziego eval |
+| Następny krok | Skrócić pierwszą linię LLM (NFR-01: ciepły E2E 1,81 s, cel ≤1,5 s) i rozważyć preładowanie workera VoxCPM2 (zimny start 16,6–20,4 s), testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika i odsłuch bake-offu (Qwen3-TTS vs VoxCPM2), kalibracja sędziego eval |
 | Dokumenty powiązane | [`PROJECT.md`](PROJECT.md) · [`CHECKLIST.md`](CHECKLIST.md) · [`PROGRESS.md`](PROGRESS.md) · [`screenshots/`](screenshots/README.md) |
 
 ## Jak czytamy i aktualizujemy ten plan
@@ -35,7 +35,8 @@
 - **NFR-01:** 1,81 s vs cel ≤1,5 s — wąskie gardło to teraz pierwsza linia LLM (`t_llm_first` ~1,3–1,4 s), nie TTS.
 - **Testy:** `./scripts/check.sh` → `112 passed, 1 skipped` (core), `tsc --noEmit` OK, build main + Vite OK.
 - **Zrzuty ekranu:** `M1-21`…`M1-23` (overlay Kany w trakcie streamingu i z cache, panel) — subagent `docs-screenshots`.
-- **Nadal otwarte:** testy ręczne z fizycznym mikrofonem/tray/DND, autonomia `active_app`/`idle` po podniesieniu budżetu tokenów, skrócenie pierwszej linii LLM (NFR-01), odsłuch i wybór silnika po klipie użytkownika, M2 (kalibracja sędziego, refy emocji, docelowy awatar).
+- **Autonomia (dogrywka):** po podniesieniu limitu dyrektora do 900 tokenów na żywo z OpenCode Go `deepseek-v4.1-flash` wszystkie triggery zwracają poprawny JSON: `startup` → `speak=true`, `return` → `speak=true` + dymek, `active_app` → `speak=false`, `idle` → `speak=false`; 0 `parse_error`. Scenariusz `autonomy` re-wysyła syntetyczny kontekst (`keepContext`), bo overlay nadpisuje aktywną aplikację rzeczywistym kontekstem co ~15 s.
+- **Nadal otwarte:** testy ręczne z fizycznym mikrofonem/tray/DND, skrócenie pierwszej linii LLM (NFR-01), odsłuch i wybór silnika po klipie użytkownika, M2 (kalibracja sędziego, refy emocji, docelowy awatar).
 
 ### Stan po Sesji 2 (2026-12-28)
 

@@ -38,6 +38,7 @@ Chronologiczny zapis pracy nad projektem. Każdy wpis: data, zrobione, decyzje, 
   - mock LLM + ciepły VoxCPM2: pierwsza linia 2–43 ms → pierwszy chunk **12–52 ms**; cache: **13–14 ms, 1 chunk na linię, `cached: true`**;
   - Electron (`scenario=stream`, Kana VoxCPM2, mock): runda 0 — `lineAtMs` 44, `firstChunkAtMs` 46 (`ttsFirstChunkAfterLineMs` 2), 30 chunków w 2 liniach (2,56 + 2,24 s), `streamEndAtMs` 1001, zrzut 800 ms po pierwszym chunku → **`capturedWhileStreaming: true`**, 0 zdarzeń `audio.line`; runda 1 (cache) — pierwszy chunk 13 ms, `cached: true`, 2 chunki (po 1 na linię); brak ostrzeżeń/błędów w `core.log`/`desktop.log`.
 - **Dokumentacja:** `CONTRACT.md` v0.3 (zdarzenia `audio.stream.*`, `CHARMY_TTS_STREAM`, streaming w `TTSManager`, odtwarzanie w overlayu), ADR-026 (budżety tokenów — przenumerowanie zduplikowanego ADR-024) i ADR-027 (streaming audio linii); zrzuty `M1-21`…`M1-23` (subagent `docs-screenshots`).
+- **Autonomia po podniesieniu budżetów tokenów (AUTO-04…06, dogrywka):** scenariusz `autonomy` w izolowanym Electronie (`CHARMY_TTS_DISABLE=1`, prawdziwy OpenCode Go `deepseek-v4.1-flash`): `return` → `speak=true` z uzasadnieniem, `active_app` → `speak=false` („She just asked what they're doing; another line now would be nagging…”) — poprawne JSON, zero `parse_error`. Pierwsza próba nie doczekała się `active_app`, bo overlay co ~15 s wysyła rzeczywisty `context.update` i nadpisywał syntetyczną aplikację `obsidian` przed tickiem (20 s) — `runAutonomyScenario` re-wysyła teraz syntetyczny kontekst co 250 ms (`keepContext`). Dodatkowo bezpośredni test rdzenia (tick 1 s): `startup` → `speak=true` (2 linie `auto-1`), `active_app` → `speak=false`, `idle` (prawdopodobieństwo 1,0) → `speak=false` — wszystkie decyzje z poprawnym JSON, 0 `parse_error` w `core.log`/`autonomy.jsonl`.
 
 **Wnioski / problemy:**
 - NFR-01 (≤1,5 s pierwszy dźwięk): ciepły E2E z prawdziwym LLM to **1,81 s** (było ~4,2 s); wąskie gardło to teraz pierwsza linia LLM (1,5–1,8 s; `t_llm_first` ~1,3–1,4 s), a TTS w strumieniu to 2–50 ms. Do zejścia ≤1,5 s trzeba skrócić pierwszą linię (krótszy pierwszy fragment / limit tokenów pierwszej linii) albo szybszego modelu.
@@ -45,7 +46,7 @@ Chronologiczny zapis pracy nad projektem. Każdy wpis: data, zrobione, decyzje, 
 - Cache dyskowy VoxCPM2 nadal działa (klucz payload+engine+model+mtime klipu); strumień składa WAV do tego samego cache, więc powtórka linii to 1 chunk.
 
 **Następny krok:**
-- Skrócić pierwszą linię LLM / dodać opcję preładowania workera; testy ręczne (fizyczny mikrofon, tray/DND, autonomia `active_app`/`idle` po podniesieniu budżetu tokenów); odsłuch i wybór silnika po klipie użytkownika; M2 (kalibracja sędziego, refy emocji, docelowy awatar).
+- Skrócić pierwszą linię LLM / dodać opcję preładowania workera; testy ręczne (fizyczny mikrofon, tray/DND); odsłuch i wybór silnika po klipie użytkownika; M2 (kalibracja sędziego, refy emocji, docelowy awatar).
 
 ---
 
