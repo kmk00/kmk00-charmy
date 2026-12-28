@@ -1,0 +1,86 @@
+# M3-06: paczki dystrybucyjne Electrona (AppImage + .deb).
+# Runtime Pythona (usługi, paczki, skrypty) jest dołączany do resources/root i przy pierwszym
+# uruchomieniu kopiowany do ~/.local/share/charmy/runtime; `uv` tworzy tam środowiska przy starcie.
+appId: pl.charmy.desktop
+productName: Charmy
+copyright: Charmy (użytek prywatny)
+artifactName: Charmy-${version}-${arch}.${ext}
+directories:
+  output: ../../release
+  buildResources: build
+files:
+  - dist/**
+  - dist-electron/**
+  - build/icon.png
+  - package.json
+  # Frontend (pixi/three/react) jest zbundlowany przez Vite w dist/ — nie duplikujemy go w node_modules.
+  - "!node_modules/@fontsource/**"
+  - "!node_modules/@pixi/**"
+  - "!node_modules/@pixiv/**"
+  - "!node_modules/pixi-live2d-display/**"
+  - "!node_modules/pixi.js/**"
+  - "!node_modules/three/**"
+  - "!node_modules/react/**"
+  - "!node_modules/react-dom/**"
+  - "!node_modules/scheduler/**"
+  - "!node_modules/ws/**"
+asarUnpack:
+  - node_modules/uiohook-napi/**
+extraResources:
+  - from: ../../services/core
+    to: root/services/core
+    filter:
+      - "**/*"
+      - "!.venv/**"
+      - "!tests/**"
+      - "!**/__pycache__/**"
+      - "!**/*.pyc"
+      - "!.pytest_cache/**"
+      - "!**/.pytest_cache/**"
+  - from: ../../services/tts-qwen
+    to: root/services/tts-qwen
+    filter:
+      - pyproject.toml
+      - uv.lock
+      - worker.py
+      - README.md
+  - from: ../../services/tts-voxcpm
+    to: root/services/tts-voxcpm
+    filter:
+      - pyproject.toml
+      - uv.lock
+      - worker.py
+      - README.md
+  - from: ../../packs/companions
+    to: root/packs/companions
+    filter:
+      - "**/*"
+  - from: ../../tools
+    to: root/tools
+    filter:
+      - "**/*"
+      - "!**/__pycache__/**"
+  - from: ../../scripts
+    to: root/scripts
+    filter:
+      - "**/*"
+  - from: ../../data/voices/placeholder
+    to: seed-data/voices/placeholder
+    filter:
+      - "**/*"
+linux:
+  target:
+    - AppImage
+    - deb
+  icon: build/icon.png
+  category: AudioVideo
+  executableName: charmy
+  synopsis: Desktop anime companion (Live2D/VRM, japoński głos TTS, pamięć)
+  description: >-
+    Charmy — desktopowa companionka anime: Live2D/VRM, japoński głos TTS (Qwen3-TTS / VoxCPM2),
+    pamięć per postać, autonomia i panel ustawień. Użytek prywatny.
+  maintainer: Charmy (private use)
+  desktop:
+    entry:
+      Name: Charmy
+      Comment: Desktop anime companion (Live2D/VRM, japoński głos TTS, pamięć)

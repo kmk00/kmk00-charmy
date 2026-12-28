@@ -3,7 +3,7 @@
   "productName": "Charmy",
   "version": "0.1.0",
   "private": true,
-  "description": "Charmy desktop companion — Electron overlay + control panel",
+  "description": "Charmy — desktop anime companion (Electron overlay + control panel; private use)",
   "main": "dist-electron/main.cjs",
   "type": "module",
   "scripts": {
@@ -12,7 +12,9 @@
     "build:main": "node scripts/build-main.mjs",
     "start": "npm run build && electron .",
     "start:fast": "npm run build:main && vite build && electron .",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "package": "npm run build && electron-builder --linux AppImage deb --publish never",
+    "package:dir": "npm run build && electron-builder --linux dir --publish never"
   },
   "dependencies": {
     "@fontsource/inter": "^6.0.1",
@@ -43,9 +45,12 @@
     "concurrently": "9.1.2",
     "cross-env": "7.0.3",
     "electron": "45.8.2",
+    "electron-builder": "^26.18.0",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vite": "8.4.6",
     "wait-on": "8.0.3"
-  }
+  },
+  "author": "Charmy (private use)",
+  "homepage": "https://github.com/kmk00/kmk00-charmy"
 }

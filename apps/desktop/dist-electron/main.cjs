@@ -3642,6 +3642,7 @@ var import_electron = require("electron");
 var import_node_path = __toESM(require("node:path"), 1);
 var import_node_fs = __toESM(require("node:fs"), 1);
 var import_node_http = __toESM(require("node:http"), 1);
+var import_node_os = __toESM(require("node:os"), 1);
 var import_node_child_process = require("node:child_process");
 
 // node_modules/ws/wrapper.mjs
@@ -3723,12 +3724,66 @@ function startStaticServer() {
     });
   });
 }
-var ROOT = process.env.CHARMY_ROOT || import_node_path.default.resolve(__dirname, "../../..");
-var DATA_DIR = process.env.CHARMY_DATA_DIR || import_node_path.default.join(ROOT, "data");
+var PACKAGED = import_electron.app.isPackaged;
+var XDG_DATA_HOME = process.env.XDG_DATA_HOME || import_node_path.default.join(import_node_os.default.homedir(), ".local", "share");
+var PACKAGED_HOME = import_node_path.default.join(XDG_DATA_HOME, "charmy");
+var ROOT = process.env.CHARMY_ROOT || (PACKAGED ? import_node_path.default.join(PACKAGED_HOME, "runtime") : import_node_path.default.resolve(__dirname, "../../.."));
+var DATA_DIR = process.env.CHARMY_DATA_DIR || (PACKAGED ? import_node_path.default.join(PACKAGED_HOME, "data") : import_node_path.default.join(ROOT, "data"));
 var PACKS_DIR = process.env.CHARMY_PACKS_DIR || import_node_path.default.join(ROOT, "packs", "companions");
 var RUNTIME_FILE = import_node_path.default.join(DATA_DIR, "runtime.json");
 var POSITION_FILE = import_node_path.default.join(DATA_DIR, "overlay-position.json");
 var LOGS_DIR = import_node_path.default.join(DATA_DIR, "logs");
+function xdgConfigHome() {
+  return process.env.XDG_CONFIG_HOME || import_node_path.default.join(import_node_os.default.homedir(), ".config");
+}
+function xdgDataHome() {
+  return XDG_DATA_HOME;
+}
+function autostartFilePath() {
+  return import_node_path.default.join(xdgConfigHome(), "autostart", "charmy.desktop");
+}
+function menuEntryPath() {
+  return import_node_path.default.join(xdgDataHome(), "applications", "charmy.desktop");
+}
+function desktopExecCommand() {
+  if (process.env.APPIMAGE) return `"${process.env.APPIMAGE}"`;
+  if (import_electron.app.isPackaged) return `"${process.execPath}"`;
+  return `"${import_node_path.default.join(ROOT, "scripts", "run.sh")}"`;
+}
+function autostartDesktopEntry() {
+  return [
+    "[Desktop Entry]",
+    "Type=Application",
+    "Version=1.0",
+    "Name=Charmy",
+    "Comment=Desktop anime companion (Live2D/VRM, japanski glos TTS, pamiec)",
+    `Exec=${desktopExecCommand()}`,
+    `Path=${ROOT}`,
+    "Icon=charmy",
+    "Terminal=false",
+    "Categories=AudioVideo;Utility;",
+    "StartupNotify=false",
+    "StartupWMClass=charmy",
+    "X-GNOME-Autostart-enabled=true",
+    "X-GNOME-Autostart-Delay=8",
+    ""
+  ].join("\n");
+}
+function displayPath(p) {
+  const home = import_node_os.default.homedir();
+  return home ? p.split(home + import_node_path.default.sep).join("~" + import_node_path.default.sep) : p;
+}
+function getAutostartInfo() {
+  const file = autostartFilePath();
+  const menu = menuEntryPath();
+  return {
+    enabled: import_node_fs.default.existsSync(file),
+    path: displayPath(file),
+    exec: displayPath(desktopExecCommand()),
+    menuEntry: import_node_fs.default.existsSync(menu),
+    menuPath: displayPath(menu)
+  };
+}
 var DEV = process.env.CHARMY_DEV === "1";
 var DEV_URL = "http://localhost:5273";
 var NO_SPAWN = process.env.CHARMY_NO_SPAWN === "1";
@@ -3744,6 +3799,29 @@ function log(...args) {
   } catch {
   }
   if (process.env.CHARMY_VERBOSE === "1") console.log(line.trimEnd());
+}
+function seedPackagedHome() {
+  if (!PACKAGED) return;
+  try {
+    import_node_fs.default.mkdirSync(LOGS_DIR, { recursive: true });
+    const resRoot = import_node_path.default.join(process.resourcesPath, "root");
+    if (!process.env.CHARMY_ROOT && import_node_fs.default.existsSync(resRoot)) {
+      import_node_fs.default.mkdirSync(ROOT, { recursive: true });
+      import_node_fs.default.cpSync(resRoot, ROOT, { recursive: true, force: false, errorOnExist: false });
+      try {
+        import_node_fs.default.chmodSync(import_node_path.default.join(ROOT, "scripts", "run.sh"), 493);
+      } catch {
+      }
+    }
+    const seedData = import_node_path.default.join(process.resourcesPath, "seed-data");
+    if (import_node_fs.default.existsSync(seedData)) {
+      import_node_fs.default.mkdirSync(DATA_DIR, { recursive: true });
+      import_node_fs.default.cpSync(seedData, DATA_DIR, { recursive: true, force: false, errorOnExist: false });
+    }
+    log("packaged home ready; runtime =", ROOT, "data =", DATA_DIR);
+  } catch (err) {
+    log("seed packaged home failed", String(err));
+  }
 }
 var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 var spawnedCore = null;
@@ -3802,11 +3880,12 @@ async function ensureCore() {
     log("core directory missing, not spawning:", coreDir);
     return null;
   }
+  import_node_fs.default.mkdirSync(LOGS_DIR, { recursive: true });
   const logFile = import_node_path.default.join(LOGS_DIR, "core.log");
   const fd = import_node_fs.default.openSync(logFile, "a");
-  log("spawning core: uv run --project services/core charmyd");
+  log("spawning core: uv run --project services/core --extra asr charmyd");
   try {
-    spawnedCore = (0, import_node_child_process.spawn)(findUv(), ["run", "--project", "services/core", "charmyd"], {
+    spawnedCore = (0, import_node_child_process.spawn)(findUv(), ["run", "--project", "services/core", "--extra", "asr", "charmyd"], {
       cwd: ROOT,
       env: {
         ...process.env,
@@ -4148,6 +4227,24 @@ function registerIpc() {
     return rt;
   });
   import_electron.ipcMain.handle("context:get", async () => getContext());
+  import_electron.ipcMain.handle("autostart:get", async () => getAutostartInfo());
+  import_electron.ipcMain.handle("autostart:set", async (_e, enabled) => {
+    const file = autostartFilePath();
+    try {
+      if (enabled) {
+        import_node_fs.default.mkdirSync(import_node_path.default.dirname(file), { recursive: true });
+        import_node_fs.default.writeFileSync(file, autostartDesktopEntry(), { encoding: "utf-8", mode: 420 });
+      } else {
+        import_node_fs.default.rmSync(file, { force: true });
+      }
+      const info = getAutostartInfo();
+      log(`autostart ${info.enabled ? "enabled" : "disabled"}: ${file}`);
+      return { ok: true, ...info };
+    } catch (err) {
+      log("autostart update failed", String(err));
+      return { ok: false, detail: String(err), ...getAutostartInfo() };
+    }
+  });
   import_electron.ipcMain.on("overlay:interactive", (_e, interactive) => {
     if (process.env.CHARMY_SHOT_DIR && process.env.CHARMY_SHOT_INTERACTIVE !== "1") return;
     if (!overlayWin) return;
@@ -5477,6 +5574,93 @@ async function runMoodScenario(client, dir) {
   panelWin.webContents.send("charmy:automation", { action: "ui.close" });
   await sleep(400);
 }
+async function runDesktopScenario(client, dir) {
+  log("[auto] scenario: desktop");
+  if (!panelWin) return;
+  const js = async (code) => {
+    try {
+      return await panelWin.webContents.executeJavaScript(code, true);
+    } catch (err) {
+      log("[auto] desktop js error:", String(err), "||", code.replace(/\s+/g, " ").slice(0, 120));
+      throw err;
+    }
+  };
+  const autoFile = autostartFilePath();
+  const menuFile = menuEntryPath();
+  panelWin.webContents.send("charmy:automation", { action: "ui.global", tab: "general" });
+  await sleep(1e3);
+  const deadline = Date.now() + 8e3;
+  let ready = false;
+  while (Date.now() < deadline) {
+    ready = Boolean(await js(`!!document.querySelector('[data-autostart="card"] input[type="checkbox"]')`));
+    if (ready) break;
+    await sleep(150);
+  }
+  await sleep(300);
+  await js(`(() => { const el = document.querySelector('[data-autostart="card"]'); if (el) el.scrollIntoView({ block: 'center' }); })()`);
+  await sleep(450);
+  await captureWindow(panelWin, dir, "desktop-1-autostart-off.png");
+  const before = await js(`(() => ({
+    card: (document.querySelector('[data-autostart="card"]') || {}).innerText || '',
+    exec: (document.querySelector('[data-autostart="exec"]') || {}).innerText || '',
+    checked: !!document.querySelector('[data-autostart="card"] input[type="checkbox"]')?.checked,
+  }))()`);
+  const clickedOn = await js(`(() => {
+    const el = document.querySelector('[data-autostart="card"] input[type="checkbox"]');
+    if (el && !el.disabled && !el.checked) { el.click(); return true; }
+    return false;
+  })()`);
+  let existsAfterOn = false;
+  const d2 = Date.now() + 6e3;
+  while (Date.now() < d2) {
+    existsAfterOn = import_node_fs.default.existsSync(autoFile);
+    if (existsAfterOn) break;
+    await sleep(150);
+  }
+  await sleep(700);
+  await js(`(() => { const el = document.querySelector('[data-autostart="card"]'); if (el) el.scrollIntoView({ block: 'center' }); })()`);
+  await sleep(350);
+  await captureWindow(panelWin, dir, "desktop-2-autostart-on.png");
+  const afterOn = await js(`(() => ({
+    card: (document.querySelector('[data-autostart="card"]') || {}).innerText || '',
+    exec: (document.querySelector('[data-autostart="exec"]') || {}).innerText || '',
+    checked: !!document.querySelector('[data-autostart="card"] input[type="checkbox"]')?.checked,
+  }))()`);
+  const entryText = existsAfterOn ? import_node_fs.default.readFileSync(autoFile, "utf-8") : "";
+  const clickedOff = await js(`(() => {
+    const el = document.querySelector('[data-autostart="card"] input[type="checkbox"]');
+    if (el && !el.disabled && el.checked) { el.click(); return true; }
+    return false;
+  })()`);
+  await sleep(800);
+  const removedAfterOff = !import_node_fs.default.existsSync(autoFile);
+  const afterOff = await js(`(() => ({
+    card: (document.querySelector('[data-autostart="card"]') || {}).innerText || '',
+    checked: !!document.querySelector('[data-autostart="card"] input[type="checkbox"]')?.checked,
+  }))()`);
+  const summary = {
+    ready,
+    before,
+    menuEntryInstalled: import_node_fs.default.existsSync(menuFile),
+    menuEntryPath: menuFile,
+    menuEntryText: import_node_fs.default.existsSync(menuFile) ? import_node_fs.default.readFileSync(menuFile, "utf-8") : "",
+    clickedOn,
+    existsAfterOn,
+    autoFile,
+    afterOn,
+    entryText,
+    entryHasExec: entryText.includes("scripts/run.sh"),
+    entryHasAutostartEnabled: entryText.includes("X-GNOME-Autostart-enabled=true"),
+    clickedOff,
+    removedAfterOff,
+    afterOff
+  };
+  log("[auto] desktop summary:", JSON.stringify({ ...summary, entryText: void 0, menuEntryText: void 0 }));
+  import_node_fs.default.writeFileSync(import_node_path.default.join(dir, "desktop_summary.json"), JSON.stringify(summary, null, 2));
+  import_node_fs.default.writeFileSync(import_node_path.default.join(dir, "events.json"), JSON.stringify(client.events.map((ev) => ({ type: ev.type, payload: ev.payload })), null, 2));
+  panelWin.webContents.send("charmy:automation", { action: "ui.close" });
+  await sleep(400);
+}
 async function runAutomation() {
   const dir = process.env.CHARMY_SHOT_DIR;
   if (!dir) return;
@@ -5538,6 +5722,10 @@ async function runAutomation() {
     }
     if (scenario === "mood") {
       await runMoodScenario(client, dir);
+      return;
+    }
+    if (scenario === "desktop") {
+      await runDesktopScenario(client, dir);
       return;
     }
     const companions = client.snapshot?.companions || [];
@@ -5678,6 +5866,7 @@ if (!gotLock) {
   import_electron.app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
   if (process.env.CHARMY_DISABLE_GPU === "1") import_electron.app.disableHardwareAcceleration();
   import_electron.app.whenReady().then(async () => {
+    seedPackagedHome();
     registerIpc();
     if (!DEV) await startStaticServer();
     coreReady = ensureCore();

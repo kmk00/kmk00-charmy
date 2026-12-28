@@ -240,6 +240,16 @@ export interface AvatarModelInfo {
   motionsCount: number;
 }
 
+export interface AutostartInfo {
+  ok?: boolean;
+  enabled: boolean;
+  path: string;
+  exec: string;
+  menuEntry: boolean;
+  menuPath: string;
+  detail?: string;
+}
+
 // --- Kreator głosu (M3-04) ---
 
 export interface VoicePrepareResult {

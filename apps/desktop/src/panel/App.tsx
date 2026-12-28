@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CoreClient, type ConnectionStatus } from '../shared/coreClient';
 import type {
   AutonomyDecision,
+  AutostartInfo,
   AvatarModelsResult,
   Companion,
   DiagnosticsInfo,
@@ -1125,6 +1126,38 @@ function GlobalSettingsModal({
   const [pendingImport, setPendingImport] = useState<string | null>(null);
   const [overwriteOk, setOverwriteOk] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [autostart, setAutostart] = useState<AutostartInfo | null>(null);
+  const [autostartBusy, setAutostartBusy] = useState(false);
+  useEffect(() => {
+    if (tab !== 'general') return;
+    let cancelled = false;
+    window.charmy
+      .getAutostart?.()
+      .then((info) => {
+        if (!cancelled) setAutostart(info);
+      })
+      .catch(() => {
+        if (!cancelled) setAutostart({ enabled: false, path: '', exec: '', menuEntry: false, menuPath: '', detail: 'brak IPC' });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab]);
+  const toggleAutostart = async (enabled: boolean) => {
+    setAutostartBusy(true);
+    try {
+      const info = await window.charmy.setAutostart?.(enabled);
+      if (info) {
+        setAutostart(info);
+        if (info.ok === false) pushToast(`Autostart: ${info.detail ?? 'błąd zapisu'}`, 'error');
+        else pushToast(info.enabled ? 'Autostart włączony — Charmy wystartuje przy następnym logowaniu.' : 'Autostart wyłączony.', 'ok');
+      }
+    } catch {
+      pushToast('Nie udało się zmienić autostartu.', 'error');
+    } finally {
+      setAutostartBusy(false);
+    }
+  };
   useEffect(() => {
     setHourly(String(settings.autonomy?.hourlyBudget ?? 3));
     setDaily(String(settings.autonomy?.dailyBudget ?? 12));
@@ -1218,6 +1251,44 @@ function GlobalSettingsModal({
               <div className="static-value">Panel otwiera się na starcie · zamknięcie chowa go do zasobnika (tray)</div>
             </Field>
           </div>
+          <div className="field-row" data-autostart="card">
+            <Field
+              label="Autostart przy logowaniu (XDG)"
+              hint={
+                autostart
+                  ? `Wpis: ${autostart.path || '—'} — tworzony i usuwany przez aplikację (XDG_CONFIG_HOME/autostart/charmy.desktop).`
+                  : 'Sprawdzam stan…'
+              }
+            >
+              <Toggle
+                checked={!!autostart?.enabled}
+                onChange={(v) => void toggleAutostart(v)}
+                label={autostart?.enabled ? 'Włączony' : 'Wyłączony'}
+                disabled={!autostart || autostartBusy}
+              />
+            </Field>
+            <Field label="Wpis w menu aplikacji (.desktop)" hint="Menu systemowe i ikonę instaluje scripts/install-desktop.sh (--uninstall usuwa). Wpis autostartu można też przełączać z terminala.">
+              <div className="static-value" data-autostart="menu">
+                {autostart
+                  ? autostart.menuEntry
+                    ? `zainstalowany (${autostart.menuPath})`
+                    : 'niezainstalowany — uruchom scripts/install-desktop.sh'
+                  : 'sprawdzam…'}
+              </div>
+            </Field>
+          </div>
+          {autostart && (
+            <div className="info-box" data-autostart="exec">
+              <strong>Polecenie autostartu:</strong> <span className="mono">{autostart.exec}</span>
+              {autostart.ok === false && autostart.detail ? (
+                <span className="voice-error"> — błąd zapisu: {autostart.detail}</span>
+              ) : null}
+              <div className="field-hint">
+                Przy logowaniu Charmy wystartuje z panelem (można go zamknąć do zasobnika). Terminal:{' '}
+                <span className="mono">scripts/install-desktop.sh --autostart | --no-autostart | --uninstall</span>.
+              </div>
+            </div>
+          )}
           <div className="info-box">
             <strong>Jak to działa:</strong> wpisz tekst w pasku na overlayu (ikona 💬) albo przytrzymaj <span className="kbd">{settings.pttHotkey}</span>, żeby mówić. Głos odpowiedzi jest zawsze japoński.
           </div>

@@ -1,3 +1,5 @@
+import type { AutostartInfo } from './protocol';
+
 export {};
 
 export interface RuntimeInfo {
@@ -40,6 +42,8 @@ declare global {
       hidePanel(): void;
       openExternal(url: string): void;
       getContext(): Promise<ContextInfo>;
+      getAutostart?(): Promise<AutostartInfo>;
+      setAutostart?(enabled: boolean): Promise<AutostartInfo>;
       onAutomation(cb: (msg: AutomationMessage) => void): () => void;
       ready(channel: 'panel' | 'overlay'): void;
       log(message: string): void;

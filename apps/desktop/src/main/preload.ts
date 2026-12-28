@@ -24,6 +24,8 @@ const api = {
   hidePanel: () => ipcRenderer.send('panel:hide'),
   openExternal: (url: string) => ipcRenderer.send('external:open', url),
   getContext: () => ipcRenderer.invoke('context:get'),
+  getAutostart: () => ipcRenderer.invoke('autostart:get'),
+  setAutostart: (enabled: boolean) => ipcRenderer.invoke('autostart:set', enabled),
   onAutomation: (cb: (msg: Record<string, unknown>) => void) => subscribe('charmy:automation', cb),
   ready: (channel: 'panel' | 'overlay') => ipcRenderer.send('window:ready', channel),
   log: (message: string) => ipcRenderer.send('app:log', message),

@@ -13,8 +13,10 @@ import {
 import path from 'node:path';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { WebSocket } from 'ws';
+import type { AutostartInfo } from '../shared/protocol';
 
 // ---------------------------------------------------------------------------
 // Static file server for the built renderer (so fetch/XHR for Live2D & VRM
@@ -99,12 +101,74 @@ function startStaticServer(): Promise<number> {
 // Paths & constants
 // ---------------------------------------------------------------------------
 
-const ROOT = process.env.CHARMY_ROOT || path.resolve(__dirname, '../../..');
-const DATA_DIR = process.env.CHARMY_DATA_DIR || path.join(ROOT, 'data');
+// M3-06: w spakowanej aplikacji (AppImage/deb) runtime i dane leżą w katalogu użytkownika
+// (~/.local/share/charmy/{runtime,data}) — AppImage jest tylko do odczytu, a `uv` potrzebuje
+// zapisywalnego katalogu na `.venv` i modele.
+const PACKAGED = app.isPackaged;
+const XDG_DATA_HOME = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
+const PACKAGED_HOME = path.join(XDG_DATA_HOME, 'charmy');
+const ROOT = process.env.CHARMY_ROOT || (PACKAGED ? path.join(PACKAGED_HOME, 'runtime') : path.resolve(__dirname, '../../..'));
+const DATA_DIR = process.env.CHARMY_DATA_DIR || (PACKAGED ? path.join(PACKAGED_HOME, 'data') : path.join(ROOT, 'data'));
 const PACKS_DIR = process.env.CHARMY_PACKS_DIR || path.join(ROOT, 'packs', 'companions');
 const RUNTIME_FILE = path.join(DATA_DIR, 'runtime.json');
 const POSITION_FILE = path.join(DATA_DIR, 'overlay-position.json');
 const LOGS_DIR = path.join(DATA_DIR, 'logs');
+
+// ---------------------------------------------------------------------------
+// Autostart XDG (M3-06) — wpis ~/.config/autostart/charmy.desktop
+// ---------------------------------------------------------------------------
+function xdgConfigHome(): string {
+  return process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+}
+function xdgDataHome(): string {
+  return XDG_DATA_HOME;
+}
+function autostartFilePath(): string {
+  return path.join(xdgConfigHome(), 'autostart', 'charmy.desktop');
+}
+function menuEntryPath(): string {
+  return path.join(xdgDataHome(), 'applications', 'charmy.desktop');
+}
+function desktopExecCommand(): string {
+  if (process.env.APPIMAGE) return `"${process.env.APPIMAGE}"`;
+  if (app.isPackaged) return `"${process.execPath}"`;
+  return `"${path.join(ROOT, 'scripts', 'run.sh')}"`;
+}
+function autostartDesktopEntry(): string {
+  return [
+    '[Desktop Entry]',
+    'Type=Application',
+    'Version=1.0',
+    'Name=Charmy',
+    'Comment=Desktop anime companion (Live2D/VRM, japanski glos TTS, pamiec)',
+    `Exec=${desktopExecCommand()}`,
+    `Path=${ROOT}`,
+    'Icon=charmy',
+    'Terminal=false',
+    'Categories=AudioVideo;Utility;',
+    'StartupNotify=false',
+    'StartupWMClass=charmy',
+    'X-GNOME-Autostart-enabled=true',
+    'X-GNOME-Autostart-Delay=8',
+    '',
+  ].join('\n');
+}
+function displayPath(p: string): string {
+  // W UI pokazujemy ścieżki względem katalogu domowego (bez nazwy użytkownika).
+  const home = os.homedir();
+  return home ? p.split(home + path.sep).join('~' + path.sep) : p;
+}
+function getAutostartInfo(): AutostartInfo {
+  const file = autostartFilePath();
+  const menu = menuEntryPath();
+  return {
+    enabled: fs.existsSync(file),
+    path: displayPath(file),
+    exec: displayPath(desktopExecCommand()),
+    menuEntry: fs.existsSync(menu),
+    menuPath: displayPath(menu),
+  };
+}
 const DEV = process.env.CHARMY_DEV === '1';
 const DEV_URL = 'http://localhost:5273';
 const NO_SPAWN = process.env.CHARMY_NO_SPAWN === '1';
@@ -122,6 +186,36 @@ function log(...args: unknown[]): void {
     /* ignore */
   }
   if (process.env.CHARMY_VERBOSE === '1') console.log(line.trimEnd());
+}
+
+/**
+ * M3-06: przy pierwszym uruchomieniu spakowanej aplikacji kopiuje runtime (usługi, paczki,
+ * narzędzia) z resources/root do ~/.local/share/charmy/runtime oraz seed danych (placeholder
+ * głosu referencyjnego) do ~/.local/share/charmy/data. Istniejących plików nie nadpisuje.
+ */
+function seedPackagedHome(): void {
+  if (!PACKAGED) return;
+  try {
+    fs.mkdirSync(LOGS_DIR, { recursive: true });
+    const resRoot = path.join(process.resourcesPath, 'root');
+    if (!process.env.CHARMY_ROOT && fs.existsSync(resRoot)) {
+      fs.mkdirSync(ROOT, { recursive: true });
+      fs.cpSync(resRoot, ROOT, { recursive: true, force: false, errorOnExist: false });
+      try {
+        fs.chmodSync(path.join(ROOT, 'scripts', 'run.sh'), 0o755);
+      } catch {
+        /* ignore */
+      }
+    }
+    const seedData = path.join(process.resourcesPath, 'seed-data');
+    if (fs.existsSync(seedData)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.cpSync(seedData, DATA_DIR, { recursive: true, force: false, errorOnExist: false });
+    }
+    log('packaged home ready; runtime =', ROOT, 'data =', DATA_DIR);
+  } catch (err) {
+    log('seed packaged home failed', String(err));
+  }
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -199,11 +293,14 @@ async function ensureCore(): Promise<RuntimeInfo | null> {
     log('core directory missing, not spawning:', coreDir);
     return null;
   }
+  fs.mkdirSync(LOGS_DIR, { recursive: true });
   const logFile = path.join(LOGS_DIR, 'core.log');
   const fd = fs.openSync(logFile, 'a');
-  log('spawning core: uv run --project services/core charmyd');
+  // --extra asr: świeży runtime (AppImage/deb) dociąga faster-whisper przy pierwszym starcie,
+  // żeby PTT/ASR działało od razu; w repo venv ma już ten extra (szybka weryfikacja).
+  log('spawning core: uv run --project services/core --extra asr charmyd');
   try {
-    spawnedCore = spawn(findUv(), ['run', '--project', 'services/core', 'charmyd'], {
+    spawnedCore = spawn(findUv(), ['run', '--project', 'services/core', '--extra', 'asr', 'charmyd'], {
       cwd: ROOT,
       env: {
         ...process.env,
@@ -609,6 +706,25 @@ function registerIpc(): void {
   });
 
   ipcMain.handle('context:get', async () => getContext());
+
+  ipcMain.handle('autostart:get', async () => getAutostartInfo());
+  ipcMain.handle('autostart:set', async (_e, enabled: boolean) => {
+    const file = autostartFilePath();
+    try {
+      if (enabled) {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, autostartDesktopEntry(), { encoding: 'utf-8', mode: 0o644 });
+      } else {
+        fs.rmSync(file, { force: true });
+      }
+      const info = getAutostartInfo();
+      log(`autostart ${info.enabled ? 'enabled' : 'disabled'}: ${file}`);
+      return { ok: true, ...info };
+    } catch (err) {
+      log('autostart update failed', String(err));
+      return { ok: false, detail: String(err), ...getAutostartInfo() };
+    }
+  });
 
   ipcMain.on('overlay:interactive', (_e, interactive: boolean) => {
     // In screenshot automation mode the overlay must stay click-through so a
@@ -2126,6 +2242,99 @@ async function runMoodScenario(client: AutoCoreClient, dir: string): Promise<voi
   await sleep(400);
 }
 
+async function runDesktopScenario(client: AutoCoreClient, dir: string): Promise<void> {
+  log('[auto] scenario: desktop');
+  if (!panelWin) return;
+  const js = async (code: string): Promise<any> => {
+    try {
+      return await panelWin!.webContents.executeJavaScript(code, true);
+    } catch (err) {
+      log('[auto] desktop js error:', String(err), '||', code.replace(/\s+/g, ' ').slice(0, 120));
+      throw err;
+    }
+  };
+  const autoFile = autostartFilePath();
+  const menuFile = menuEntryPath();
+
+  panelWin.webContents.send('charmy:automation', { action: 'ui.global', tab: 'general' });
+  await sleep(1000);
+  const deadline = Date.now() + 8000;
+  let ready = false;
+  while (Date.now() < deadline) {
+    ready = Boolean(await js(`!!document.querySelector('[data-autostart="card"] input[type="checkbox"]')`));
+    if (ready) break;
+    await sleep(150);
+  }
+  await sleep(300);
+  await js(`(() => { const el = document.querySelector('[data-autostart="card"]'); if (el) el.scrollIntoView({ block: 'center' }); })()`);
+  await sleep(450);
+  await captureWindow(panelWin, dir, 'desktop-1-autostart-off.png');
+  const before = await js(`(() => ({
+    card: (document.querySelector('[data-autostart="card"]') || {}).innerText || '',
+    exec: (document.querySelector('[data-autostart="exec"]') || {}).innerText || '',
+    checked: !!document.querySelector('[data-autostart="card"] input[type="checkbox"]')?.checked,
+  }))()`);
+
+  const clickedOn = await js(`(() => {
+    const el = document.querySelector('[data-autostart="card"] input[type="checkbox"]');
+    if (el && !el.disabled && !el.checked) { el.click(); return true; }
+    return false;
+  })()`);
+  let existsAfterOn = false;
+  const d2 = Date.now() + 6000;
+  while (Date.now() < d2) {
+    existsAfterOn = fs.existsSync(autoFile);
+    if (existsAfterOn) break;
+    await sleep(150);
+  }
+  await sleep(700);
+  await js(`(() => { const el = document.querySelector('[data-autostart="card"]'); if (el) el.scrollIntoView({ block: 'center' }); })()`);
+  await sleep(350);
+  await captureWindow(panelWin, dir, 'desktop-2-autostart-on.png');
+  const afterOn = await js(`(() => ({
+    card: (document.querySelector('[data-autostart="card"]') || {}).innerText || '',
+    exec: (document.querySelector('[data-autostart="exec"]') || {}).innerText || '',
+    checked: !!document.querySelector('[data-autostart="card"] input[type="checkbox"]')?.checked,
+  }))()`);
+  const entryText = existsAfterOn ? fs.readFileSync(autoFile, 'utf-8') : '';
+
+  // wyłącz z powrotem przez ten sam przełącznik i sprawdź, że plik zniknął
+  const clickedOff = await js(`(() => {
+    const el = document.querySelector('[data-autostart="card"] input[type="checkbox"]');
+    if (el && !el.disabled && el.checked) { el.click(); return true; }
+    return false;
+  })()`);
+  await sleep(800);
+  const removedAfterOff = !fs.existsSync(autoFile);
+  const afterOff = await js(`(() => ({
+    card: (document.querySelector('[data-autostart="card"]') || {}).innerText || '',
+    checked: !!document.querySelector('[data-autostart="card"] input[type="checkbox"]')?.checked,
+  }))()`);
+
+  const summary = {
+    ready,
+    before,
+    menuEntryInstalled: fs.existsSync(menuFile),
+    menuEntryPath: menuFile,
+    menuEntryText: fs.existsSync(menuFile) ? fs.readFileSync(menuFile, 'utf-8') : '',
+    clickedOn,
+    existsAfterOn,
+    autoFile,
+    afterOn,
+    entryText,
+    entryHasExec: entryText.includes('scripts/run.sh'),
+    entryHasAutostartEnabled: entryText.includes('X-GNOME-Autostart-enabled=true'),
+    clickedOff,
+    removedAfterOff,
+    afterOff,
+  };
+  log('[auto] desktop summary:', JSON.stringify({ ...summary, entryText: undefined, menuEntryText: undefined }));
+  fs.writeFileSync(path.join(dir, 'desktop_summary.json'), JSON.stringify(summary, null, 2));
+  fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify(client.events.map((ev) => ({ type: ev.type, payload: ev.payload })), null, 2));
+  panelWin.webContents.send('charmy:automation', { action: 'ui.close' });
+  await sleep(400);
+}
+
 async function runAutomation(): Promise<void> {
   const dir = process.env.CHARMY_SHOT_DIR;
   if (!dir) return;
@@ -2195,6 +2404,10 @@ async function runAutomation(): Promise<void> {
     }
     if (scenario === 'mood') {
       await runMoodScenario(client, dir);
+      return;
+    }
+    if (scenario === 'desktop') {
+      await runDesktopScenario(client, dir);
       return;
     }
 
@@ -2365,6 +2578,7 @@ if (!gotLock) {
   if (process.env.CHARMY_DISABLE_GPU === '1') app.disableHardwareAcceleration();
 
   app.whenReady().then(async () => {
+    seedPackagedHome();
     registerIpc();
     if (!DEV) await startStaticServer();
     coreReady = ensureCore();
