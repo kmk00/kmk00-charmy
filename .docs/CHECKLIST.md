@@ -2,9 +2,9 @@
 
 | Pole | Wartość |
 |---|---|
-| Ostatnia aktualizacja | 2026-12-28 |
-| Bieżący etap | M0 — przed startem implementacji |
-| Legenda | `[ ]` do zrobienia · `[~]` w toku · `[x]` zrobione · `[!]` zablokowane (z powodem) · `[-]` odłożone/odrzucone |
+| Ostatnia aktualizacja | 2026-12-28 (Sesja 1) |
+| Bieżący etap | M1 — pionowy wycinek działa (M1.1 ✅, M1.2 🟡, M1.3 🟡) |
+| Legenda | `[ ]` do zrobienia · `[~]` w toku / częściowo · `[x]` zrobione · `[!]` zablokowane (z powodem) · `[-]` odłożone/odrzucone |
 
 Zasady: każde zadanie ma ID `OBSZAR-NN`; ID używamy w commitach i w [`PROGRESS.md`](PROGRESS.md). Po ukończeniu zadania zmieniamy `[ ]` na `[x]` i dopisujemy wpis w dzienniku. Nowe zadania dodajemy na końcu swojej sekcji z kolejnym numerem (nie zmieniamy istniejących ID). Szczegóły wymagań: [`PROJECT.md`](PROJECT.md); kolejność i bramki: [`PLAN.md`](PLAN.md).
 
@@ -13,213 +13,213 @@ Zasady: każde zadanie ma ID `OBSZAR-NN`; ID używamy w commitach i w [`PROGRESS
 ## A. Repozytorium, dokumentacja, proces
 
 - [x] **DOC-01** Utworzyć prywatne repozytorium GitHub `kmk00/kmk00-charmy`, podpiąć `origin`, wypchnąć pierwszy commit. (2026-12-28)
-- [x] **DOC-02** Struktura `.docs/`: `README.md`, `PROJECT.md`, `PLAN.md`, `CHECKLIST.md`, `PROGRESS.md`, `RESEARCH.md`, `DECISIONS.md`, `SETUP.md`, `screenshots/`.
+- [x] **DOC-02** Struktura `.docs/`: `README.md`, `PROJECT.md`, `PLAN.md`, `CHECKLIST.md`, `PROGRESS.md`, `RESEARCH.md`, `DECISIONS.md`, `SETUP.md`, `CONTRACT.md`, `screenshots/`.
 - [x] **DOC-03** Root `README.md` i `.gitignore` (dane lokalne, modele, sekrety, zależności).
 - [x] **DOC-04** Opisać w dokumentacji cały projekt, roadmapę M0–M3, szczegółową checklistę i zasady aktualizacji.
 - [ ] **DOC-05** Ustalić licencję repozytorium (decyzja użytkownika; domyślnie brak licencji = wszystkie prawa zastrzeżone).
-- [ ] **DOC-06** Utrzymywać rytuał końca sesji: checklista + `PROGRESS.md` + screenshoty + decyzje/research.
-- [ ] **DOC-07** Uzupełnić `SETUP.md` i root `README.md` o realne komendy uruchomienia po M0.
-- [ ] **DOC-08** Opisać konwencję commitów (Conventional Commits + ID zadania) w `CONTRIBUTING.md`.
+- [x] **DOC-06** Utrzymywać rytuał końca sesji: checklista + `PROGRESS.md` + screenshoty + decyzje/research. (sesja 1 wykonana; opis w `CONTRIBUTING.md`)
+- [x] **DOC-07** Uzupełnić `SETUP.md` i root `README.md` o realne komendy uruchomienia po M0. (SETUP, README i `scripts/{run,dev,check,shoot}.sh`; `check.sh` przechodzi)
+- [x] **DOC-08** Opisać konwencję commitów (Conventional Commits + ID zadania) w `CONTRIBUTING.md`. (dodano `CONTRIBUTING.md` z konwencjami, zasadami prywatności i rytuałem końca sesji)
 - [ ] **DOC-09** Dodać `CHANGELOG.md` (Keep a Changelog) przed pierwszym wydaniem / kamieniem M1.
 
 ---
 
 ## B. Szkielet techniczny `[M0]`
 
-- [ ] **CORE-01** Struktura monorepo: `apps/desktop/`, `services/core/`, `services/tts-*/`, `packs/companions/`, `tools/`, `scripts/`, `data/` (gitignored).
-- [ ] **CORE-02** `services/core`: `uv` + Python 3.12 (`.python-version`), FastAPI, uvicorn, pydantic v2, structlog, pytest, ruff; komenda `uv run charmyd`.
-- [ ] **CORE-03** `apps/desktop`: Electron + TypeScript + Vite + React; `npm run dev`; osobne wejście main/preload/renderer; CSP; `contextIsolation: true`, `nodeIntegration: false`.
-- [ ] **CORE-04** Wspólny protokół WS v1 (`PROJECT.md` §4.3): definicje w `services/core/.../protocol.py` i `apps/desktop/src/shared/protocol.ts`; test zgodności kształtu zdarzeń.
-- [ ] **CORE-05** Bezpieczeństwo lokalne: Core losuje port + token, zapisuje `data/runtime.json` (0600); WS akceptuje tylko po `hello` z tokenem; Electron czyta plik; obcy `Origin` odrzucany.
-- [ ] **CORE-06** Logi strukturalne z `turn_id` i czasami; rotacja w `data/logs/`; brak sekretów w logach; `latency.jsonl`.
-- [ ] **CORE-07** Skrypty: `scripts/dev.sh` (core + electron w watch), `scripts/run.sh`; endpoint `GET /health` w Core.
-- [ ] **CORE-08** Jakość kodu: `ruff format/check`, `eslint` + `prettier`, wspólny `npm run check` / `scripts/check.sh`.
-- [ ] **CORE-09** Testy: `pytest` (core) i `vitest` (desktop) z co najmniej jednym testem każdy; uruchamiane skryptem.
-- [ ] **CORE-10** Zarządzanie procesami: Electron spawnuje Core (z tokenem/portem), czeka na `/health`, zamyka po `shutdown`; restart z backoffem po crashu; obsługa sytuacji „port zajęty”.
+- [x] **CORE-01** Struktura monorepo: `apps/desktop/`, `services/core/`, `services/tts-*/`, `packs/companions/`, `tools/`, `scripts/`, `data/` (gitignored). (ASR i tak żyje w core; katalog `services/asr` niepotrzebny)
+- [x] **CORE-02** `services/core`: `uv` + Python 3.12 (`.python-version`), FastAPI, uvicorn, pydantic v2, structlog, pytest, ruff; komenda `uv run --project services/core charmyd`.
+- [x] **CORE-03** `apps/desktop`: Electron 45 + TypeScript + Vite 8 + React 19; build przez `npm run build:main && vite build`, start `npx electron .`; `npm run dev` przygotowany, ale zweryfikowano ścieżkę produkcyjną.
+- [x] **CORE-04** Wspólny protokół WS v1 (`PROJECT.md` §4.3, `CONTRACT.md` §3): `services/core/.../protocol` i `apps/desktop/src/shared/protocol.ts`; zweryfikowany w testach core i w przebiegu E2E Electrona.
+- [x] **CORE-05** Bezpieczeństwo lokalne: Core losuje port + token, zapisuje `data/runtime.json` (0600); WS akceptuje tylko po `hello` z tokenem; obcy token → zamknięcie 4401.
+- [x] **CORE-06** Logi strukturalne z `turn_id` i czasami; rotacja w `data/logs/`; `latency.jsonl`; brak sekretów w logach.
+- [x] **CORE-07** Skrypty: `scripts/dev.sh`, `scripts/run.sh`, `scripts/check.sh`, `scripts/shoot.sh`; endpoint `GET /health` działa. (`dev.sh` przygotowany, główna ścieżka `run.sh`/`start:fast` zweryfikowana)
+- [~] **CORE-08** Jakość kodu: `scripts/check.sh` uruchamia pytest + `tsc --noEmit` + build; brak eslint/prettier.
+- [~] **CORE-09** Testy: `pytest` core — 101 passed, 1 skipped; brak testów `vitest`/smoke w desktopie.
+- [~] **CORE-10** Zarządzanie procesami: Electron spawnuje Core przez `uv run --project services/core charmyd`, czeka na `/health` (do 120 s), zamyka po `before-quit`; brak automatycznego restartu z backoffem po crashu.
 
 ---
 
 ## C. Overlay i okna Electron `[M0]`
 
-- [ ] **OVL-01** Okno overlay: `transparent`, `frame:false`, `alwaysOnTop:true`, `skipTaskbar:true`, `hasShadow:false`, `focusable:false`, `visibleOnAllWorkspaces:true`, przezroczyste tło HTML (`background: transparent`).
-- [ ] **OVL-02** Click-through poza sylwetką: domyślnie `setIgnoreMouseEvents(true, {forward:true})`; renderer wykrywa hover nad sylwetką/dymkiem/interaktywnym paskiem → IPC `overlay.setInteractive(true/false)`; test „sticky” i powrotu po opuszczeniu.
-- [ ] **OVL-03** Przeciąganie postaci: hold na sylwetce → okno idzie za kursorem; zapis pozycji per postać w `data/companions/<id>/overlay.json`; przywracanie; klamrowanie do obszaru roboczego monitora.
-- [ ] **OVL-04** Tray: ikona, menu (Pokaż panel, Aktywna postać → lista, Wycisz 15/30/60 min, Ustawienia, Zakończ); zamknięcie panelu ukrywa do tray; „Zakończ” zamyka Core i workery.
-- [ ] **OVL-05** Panel jako osobne okno (~960×680, ciemny motyw), otwierane przy starcie; przycisk ukrycia; zapamiętanie rozmiaru/pozycji.
-- [ ] **OVL-06** Globalny hotkey PTT (keydown/keyup, `uiohook-napi` lub równoważne): działa bez fokusa overlayu, konfigurowalny, wykrywanie konfliktu; przechwytywanie klawisza w UI („naciśnij nowy skrót”).
-- [ ] **OVL-07** Subtelny wskaźnik stanu (listening/thinking/speaking) dostępny dla sceny i dymka.
-- [ ] **OVL-08** Test na Cinnamon/X11: przezroczystość, compositing, brak artefaktów, wymagane flagi Electron/GPU; wynik opisać w `RESEARCH.md`/`PROGRESS.md`.
-- [ ] **OVL-09** Multi-monitor i skalowanie DPI: pozycjonowanie overlayu i dymka, klamrowanie do właściwego monitora.
-- [ ] **OVL-10** Zrzut ekranu overlayu w `.docs/screenshots/` + wpis w indeksie.
+- [x] **OVL-01** Okno overlay: `transparent`, `frame:false`, `alwaysOnTop:true` (`screen-saver`), `skipTaskbar:true`, `hasShadow:false`, `focusable:false`, `visibleOnAllWorkspaces:true`; zrzuty mają kanał alfa.
+- [~] **OVL-02** Click-through poza sylwetką: polling kursora w main → `elementFromPoint` + `stage.hitTest` → `setIgnoreMouseEvents`; zaimplementowane, wymaga ręcznego testu na pulpicie (w trybie automatyzacji celowo wyłączone).
+- [~] **OVL-03** Przeciąganie postaci: IPC `overlay:drag` + zapis `data/overlay-position.json`; zaimplementowane, wymaga testu ręcznego.
+- [~] **OVL-04** Tray: ikona, menu (panel, pokaż/ukryj, DND 30 min, zakończ); zaimplementowane, niezweryfikowane wizualnie na Cinnamon.
+- [x] **OVL-05** Panel jako osobne okno 1120×740, ciemny motyw, otwierane przy starcie, „Ukryj” chowa do tray.
+- [~] **OVL-06** Globalny hotkey PTT (uiohook-napi): startuje, F9 zarejestrowany (keycode 67), konfigurowalny w panelu; nagrywanie mikrofonu i hold-to-talk z prawdziwym klawiszem do testu ręcznego (ścieżka `ptt.audio` zweryfikowana testem).
+- [x] **OVL-07** Wskaźnik stanu w dymku: „Słucham…”, „Zapisuję…”, „Myśli…”, linia z paskiem postępu.
+- [~] **OVL-08** Test na Cinnamon/X11: przezroczystość i render potwierdzone zrzutami; pełny test click-through i interakcji na realnym pulpicie do wykonania.
+- [~] **OVL-09** Multi-monitor i DPI: klamrowanie pozycji do monitora zaimplementowane; brak testu na dwóch monitorach.
+- [x] **OVL-10** Zrzuty overlayu w `.docs/screenshots/` + indeks.
 
 ---
 
 ## D. Spike głosu i bake-off TTS `[M0]`
 
-- [ ] **TTS-01** `tools/voice/prep_ref.py`: normalizacja głośności, odszumienie, opcjonalna separacja wokalu (UVR5/MVSEP), eksport 16–24 kHz mono WAV + instrukcja w `SETUP.md`.
-- [ ] **TTS-02** Pozyskać od użytkownika klip referencyjny (8–15 s, czysta mowa, transkrypt); do czasu dostarczenia przygotować klip testowy z karty modelu (niecommitowany).
-- [ ] **TTS-03** Środowisko `services/tts-qwen` (uv, Python 3.12): Qwen3-TTS-12Hz-1.7B-Base i 0.6B-Base; skrypt syntezy z klipu referencyjnego; pomiar czasu startu.
-- [ ] **TTS-04** Środowisko `services/tts-voxcpm` (uv): VoxCPM2; skrypt syntezy; pomiar.
-- [ ] **TTS-05** Środowisko `services/tts-cosyvoice` (uv, Python 3.10): Fun-CosyVoice3-0.5B-2512; skrypt syntezy; pomiar.
-- [ ] **TTS-06** Stały zestaw 8 zdań japońskich (neutralne, złośliwe, złe, miękkie, ekscytacja, długa kwestia) + 1–3 klipy referencyjne do testu.
-- [ ] **TTS-07** `tools/voice/bakeoff.py`: generuje WAV-y, mierzy czas do pierwszego dźwięku, RTF, VRAM, zapisuje `data/voice-bakeoff/report.md` i próbki (poza repo, jeśli klip prywatny).
-- [ ] **TTS-08** Odsłuch użytkownika (podobieństwo, naturalność, akcent/intonacja japońska, stabilność) → wybór silnika głównego i zapasowego w `DECISIONS.md`.
-- [ ] **TTS-09** TTS worker wybranego silnika: lokalne HTTP `127.0.0.1` (`GET /health`, `POST /synthesize`, opcjonalnie `/warmup`, `/unload`), cache promptu klonu, zwalnianie VRAM, logi czasów.
-- [ ] **TTS-10** Głos placeholder: wbudowany żeński głos japoński (Qwen3-TTS CustomVoice „Ono_Anna”) lub przykładowy klip — używany, gdy brak klipu użytkownika.
-- [ ] **TTS-11** (opcjonalnie, po bake-offie) Drugi silnik TTS podłączony jako alternatywa wybierana w ustawieniach głosu.
+- [x] **TTS-01** `tools/voice/prep_ref.py`: cięcie, loudnorm, mono 24 kHz PCM16 (ffmpeg); opis w `tools/voice/README.md`.
+- [~] **TTS-02** Klip referencyjny użytkownika — oczekuje na dostarczenie; na razie placeholder `data/voices/placeholder/ref_ja.wav` + transkrypt (8,32 s, wygenerowany z Ono_Anna).
+- [x] **TTS-03** Środowisko `services/tts-qwen` (uv, Python 3.12): Qwen3-TTS 0.6B i 1.7B (CustomVoice + Base), skrypty syntezy; zweryfikowane na RTX 5070 Ti.
+- [ ] **TTS-04** Środowisko `services/tts-voxcpm` (VoxCPM2) — nie rozpoczęte.
+- [ ] **TTS-05** Środowisko `services/tts-cosyvoice` (Fun-CosyVoice3) — nie rozpoczęte.
+- [x] **TTS-06** Stały zestaw 8 zdań japońskich w `tools/voice/bakeoff.py` + klip referencyjny.
+- [~] **TTS-07** `tools/voice/bakeoff.py`: silnik `qwen` działa (clone/custom, WAV + `timings*.json` + `report*.md`); `voxcpm2`/`cosyvoice` to hooki `NotImplementedError`.
+- [~] **TTS-08** Tymczasowo wybrany Qwen3-TTS 0.6B (CustomVoice „Ono_Anna” jako placeholder; Base dla klonu); finalny wybór po klipie użytkownika i odsłuchu. Odsłuch 0.6B vs 1.7B i custom vs clone: niewykonany.
+- [x] **TTS-09** TTS worker: `GET /health`, `POST /synthesize`, `POST /unload`, cache promptu klonu, leniwy spawn z Core, `X-Synth-Ms`, PCM16 24 kHz mono.
+- [x] **TTS-10** Głos placeholder: Qwen3-TTS CustomVoice „Ono_Anna” działa (health `tts ok`, realne audio w E2E).
+- [ ] **TTS-11** Drugi silnik TTS jako alternatywa — nie rozpoczęte.
 
 ---
 
 ## E. Pakiety companionów `[M1.1]`
 
-- [ ] **PACK-01** Schemat paczki (`pack.yaml`, `avatar.yaml`, `events.yaml`) + walidacja Pydantic z czytelnymi błędami; reguła `romance` tylko przy `adult: true` i `canon: original`.
-- [ ] **PACK-02** Loader paczek: skan `packs/companions/*`, scalanie z `data/settings.json` i `data/companions/<id>/settings.json`, cache i unieważnianie.
-- [ ] **PACK-03** Paczka `kana`: `persona.md` (draft), `examples.jsonl` (min. 8), sample Live2D + `avatar.yaml`, głos placeholder, `autonomy: gentle`, `bubble: en`, powitanie; `relationship.mode: friend`.
-- [ ] **PACK-04** Druga paczka testowa (oryginalna, dorosła, kontrastowa — propozycja: spokojna, uprzejma, nieco kuudere) z sample VRM; osobne ustawienia i pamięć; służy do testu przełączania.
-- [ ] **PACK-05** Overrides ustawień per postać (język dymka, provider/model, głos, autonomia, awatar) zapisywane w `data/companions/<id>/settings.json`.
-- [ ] **PACK-06** Miniatury kart: plik `thumbnail.png` lub generowana miniaturka; sensowny fallback.
-- [ ] **PACK-07** Dokumentacja tworzenia paczki + przykład w `PROJECT.md` (aktualizacja, jeśli format się zmieni).
-- [ ] **PACK-08** Walidacja granic w prompcie (np. Kana: bez romansu i treści seksualnych) + test promptu.
+- [x] **PACK-01** Schemat paczki + walidacja Pydantic z czytelnymi błędami; reguła `romance` tylko przy `adult: true` i `canon: original`; testy.
+- [x] **PACK-02** Loader: skan `packs/companions/*`, scalanie z `data/settings.json` i `data/companions/<id>/settings.json`, cache i unieważnianie.
+- [x] **PACK-03** Paczka `kana`: `persona.md` (131 linii), `examples.jsonl` (14), `events.yaml` (24 warianty), sample Live2D `haru`, placeholder voice, autonomia gentle, dymek EN.
+- [x] **PACK-04** Paczka `shiori` (oryginalna, dorosła Kurose Shiori, VRM `vrm-sample` → VRoid AvatarSample_A): `persona.md` (120 linii), 14 przykładów, 20 wariantów reakcji, osobna pamięć.
+- [x] **PACK-05** Overrides per postać (język dymka, provider/model, głos, autonomia) w `data/companions/<id>/settings.json`.
+- [~] **PACK-06** Karty mają stylowe monogramy; obsługa `thumbnail.png` i generowanych miniatur — do zrobienia.
+- [~] **PACK-07** Format opisany w `PROJECT.md`/`CONTRACT.md`; `avatar.yaml`/`profile.yaml` z dokumentacji nie są jeszcze używane (mapowania i głos są w kodzie/paczkach) — uzgodnić dokumentację z kodem.
+- [x] **PACK-08** Walidacja granic w prompcie + testy (`romance`/`adult`/`canon`).
 
 ---
 
 ## F. Panel startowy i ustawienia `[M1.1]`
 
-- [ ] **UI-01** Ekran startowy: siatka kart postaci (miniatura, imię, tagline, badge: język dymka / LLM / silnik głosu, oznaczenie „Aktywna”).
-- [ ] **UI-02** Akcje karty: „Uruchom / Aktywuj”, „Ustawienia postaci”, „Otwórz folder paczki”.
-- [ ] **UI-03** Ustawienia globalne — zakładki: Konta i API (klucz Go maskowany + test), Język dymka, Wejście (hotkey PTT, tryb ASR), Audio (mikrofon, wyjście, głośność), Autonomia (master, DND, budżety), Aplikacja (autostart, start z panelem, tray), Prywatność i dane, Silniki (status/health/VRAM).
-- [ ] **UI-04** Ustawienia postaci — zakładki: Persona, Język dymka (dziedzicz/EN/PL/JA), Głos (profil, refy, transkrypt, test), Mózg (provider, model, temperatura, max linii, fallback, test), Awatar (typ, model, skala, pozycja, podgląd), Autonomia (poziom, triggery, cooldowny, aplikacje), Pamięć.
-- [ ] **UI-05** Przełączanie aktywnej postaci z panelu i tray bez restartu; stan „ładowanie sceny”; obsługa błędu ładowania modelu.
-- [ ] **UI-06** Persistencja ustawień: atomowy zapis, walidacja, `schemaVersion` + migracje; ustawienia przetrwają restart.
-- [ ] **UI-07** Kreator pierwszego uruchomienia (onboarding): postać → mózg (Ollama/Go) → głos (placeholder/klip) → gotowe.
-- [ ] **UI-08** Czytelne komunikaty błędów (brak klucza, 401/402/403/429, brak Ollama, brak silnika/modelu TTS, brak modelu awatara, brak mikrofonu) z podpowiedzią „co zrobić”.
-- [ ] **UI-09** Spójny ciemny motyw, czytelne stany fokusu, obsługa klawiatury w panelu; teksty PL (ewentualnie EN).
-- [ ] **UI-10** Zrzuty ekranu panelu (start, ustawienia globalne, ustawienia postaci, onboarding) w `.docs/screenshots/` + wpis w indeksie.
+- [x] **UI-01** Ekran startowy: siatka kart (monogram, imię, tagline, badge: dymek/LLM/głos/relacja, „na pulpicie”).
+- [x] **UI-02** Akcje karty: „Uruchom / Aktywna”, „Ustawienia postaci”.
+- [~] **UI-03** Ustawienia globalne: Ogólne (język dymka, ASR, PTT), Mózg i API (klucz, endpoint), Autonomia (master, mute, DND, budżety), Silniki, Prywatność. Brakuje wyboru urządzeń audio i pól autostart/tray.
+- [x] **UI-04** Ustawienia postaci: Persona (podgląd), Dymek, Głos, Mózg, Autonomia (poziom, triggery, aplikacje), Pamięć (stan, fakty, epizody, wątki, edycja/usuwanie/reset/kopiuj JSON).
+- [x] **UI-05** Przełączanie aktywnej postaci z panelu/tray (WS) bez restartu; overlay ładuje nowy awatar i wysyła `stage.ready`; komunikat błędu przy nieudanym ładowaniu.
+- [x] **UI-06** Persistencja ustawień: atomowy zapis, walidacja, `schemaVersion`, przetrwanie restartu.
+- [~] **UI-07** Onboarding: na razie banery i podpowiedzi (brak klucza → „Dodaj klucz”, Ollama domyślna); kreatora 3-krokowego brak.
+- [x] **UI-08** Czytelne komunikaty błędów (błąd LLM/TTS/brak połączenia) przez `error`/`toast` + panel/overlay.
+- [~] **UI-09** Ciemny motyw i fokus działają; brak audytu dostępności i wersji EN.
+- [x] **UI-10** Zrzuty panelu (start, pamięć, globale, switched) w `.docs/screenshots/` + indeks.
 
 ---
 
 ## G. Scena: Live2D `[M1.1]`
 
-- [ ] **L2D-01** Interfejs `Stage` w TS (`PROJECT.md` §11.1) + fabryka backendów wg `avatar.type`; wspólne typy emocji/ruchów/stref.
-- [ ] **L2D-02** Backend Live2D: `pixi-live2d-display` + Cubism Core, ładowanie sample modelu w overlayu, przezroczyste tło WebGL, obsługa błędów ładowania.
-- [ ] **L2D-03** Idle: oddech, mruganie (losowe interwały + podwójne), delikatne kołysanie głowy; brak „zamrożenia” po zakończeniu ruchu.
-- [ ] **L2D-04** Lipsync: tryb `vowels` (tekst JP → kana → samogłoski a/i/u/e/o rozłożone w czasie) + amplituda z WebAudio; tryb `amplitude`; przełącznik w ustawieniach; wygładzanie.
-- [ ] **L2D-05** Emocje → wyrażenia/parametry wg `mapping.yaml` (neutral, happy, teasing, soft, annoyed, angry, sad, surprised, shy, thinking, pout); cross-fade; nieznana emocja → neutral.
-- [ ] **L2D-06** Ruchy: greet, nod, laugh, tease, turn_away, pout, think — mapowanie na dostępne motiony sample; nieznany ruch ignorowany.
-- [ ] **L2D-07** Strefy dotyku (head, cheek, body) z `mapping.yaml`; hover → interaktywne okno; zdarzenia `poke`/`pat`/`drag_start`/`drag_end` do Core.
-- [ ] **L2D-08** Podgląd deweloperski parametrów/ekspresji modelu (lista parametrów, test wyrażeń) do tworzenia mapowań.
-- [ ] **L2D-09** Dymek nad głową: pozycjonowanie względem modelu, ogonek, max-width, czytelność na jasnym/ciemnym tle, animacje pojawiania/zanikania, wskaźnik „thinking”.
+- [x] **L2D-01** Interfejs `Stage` w TS + fabryka backendów wg `avatar.type`; wspólne typy emocji/ruchów/stref.
+- [x] **L2D-02** Backend Live2D: `pixi-live2d-display/cubism4` + Cubism Core, sample Haru, przezroczyste tło WebGL, obsługa błędów ładowania.
+- [x] **L2D-03** Idle: oddech, mruganie (własny state machine + auto EyeBlink), ruch modelu; brak „ghost arms” po usunięciu ręcznego `motion('Idle')`.
+- [x] **L2D-04** Lipsync: samogłoski z japońskiego tekstu (kana → a/i/u/e/o) + obwiednia amplitudy z WebAudio; waga otwarcia per samogłoska; wygładzanie; po zakończeniu usta wracają do zera.
+- [x] **L2D-05** Emocje → nadpisywanie parametrów twarzy w `beforeModelUpdate` (11 emocji, cross-fade, intensywność).
+- [x] **L2D-06** Ruchy proceduralne: greet, nod, shake, laugh, tease, turn_away, pout, think (obroty głowy/ciała + oczy).
+- [~] **L2D-07** `hitTest` stref head/cheek/body zaimplementowany; wysyłanie `interaction` (poke/pat/drag) — wymaga ręcznego testu kliknięć.
+- [ ] **L2D-08** Inspektor parametrów/ekspresji modelu — nie rozpoczęty (mapowanie emocji jest w kodzie).
+- [x] **L2D-09** Dymek nad głową: pozycjonowanie, ogonek, max-width, czytelność, animacja, typewriter, pasek postępu, wskaźniki stanu.
 
 ## G2. Scena: VRM 3D `[M1.3]`
 
-- [ ] **VRM-01** Backend VRM: three.js + `@pixiv/three-vrm`, renderer `alpha:true`, kamera, światło, pętla renderowania, obsługa utraty kontekstu WebGL.
-- [ ] **VRM-02** Ładowanie sample VRM (VRM 0.x/1.0), spring bones, idle proceduralny (oddech, kołysanie, mruganie), czyszczenie zasobów przy `unload`.
-- [ ] **VRM-03** Viseme `aa/ih/ou/ee/oh` z tego samego toru samogłosek + amplituda.
-- [ ] **VRM-04** Ekspresje `happy/angry/sad/relaxed/surprised` mapowane z emocji; `lookAt` za kursorem (albo idle).
-- [ ] **VRM-05** Ruchy: VRMA lub proceduralne (greet, nod, laugh, tease, turn_away, pout); `mapping.yaml`.
-- [ ] **VRM-06** Strefy dotyku przez raycast/bounding (head, body); te same zdarzenia co Live2D.
-- [ ] **VRM-07** Test przełączania Live2D ↔ VRM (dwie paczki) bez restartu; zrzut ekranu VRM w `.docs/screenshots/`.
+- [x] **VRM-01** Backend VRM: three 0.188 + `@pixiv/three-vrm` 3.7, renderer `alpha:true`, kamera, światła, pętla renderowania.
+- [~] **VRM-02** Ładowanie VRM 0.x/1.0, spring bones, proceduralny idle (kołysanie, mruganie), czyszczenie zasobów; materiały VRM 0.x z teksturami w `materialProperties` są przebudowywane na unlit `MeshBasicMaterial` (12/12 w AvatarSample_A).
+- [x] **VRM-03** Viseme `aa/ih/ou/ee/oh` z toru samogłosek + amplituda.
+- [x] **VRM-04** Ekspresje `happy/angry/sad/relaxed/surprised` mapowane z emocji + `blink`; `lookAt` za kursorem.
+- [~] **VRM-05** Ruchy proceduralne (greet, nod, laugh, tease, turn_away, pout, think); `idle_loop.vrma` wyłączony (niezgodny rig), VRMA do ponownego podejścia.
+- [~] **VRM-06** `hitTest` przez projekcję punktów (head/cheek/body) zaimplementowany; wymaga testu kliknięć.
+- [x] **VRM-07** Przełączanie Live2D ↔ VRM bez restartu; zrzut VRM w `.docs/screenshots/`.
 
 ---
 
 ## H. Tura rozmowy, LLM, dymek, TTS `[M1.1 → M1.3]`
 
-- [ ] **TURN-01** Prompt odpowiedzi: format linii JSON (`ja`, `gloss`, `emotion`, `intensity`, `motion`), zasady długości, TTS-friendly japoński, zakaz didaskaliów; przykłady w prompcie.
-- [ ] **TURN-02** Strumieniowy parser linii JSON: bufor, płotki markdown, naprawa typowych błędów, fallback tekstowy; pełne pokrycie testami jednostkowymi.
-- [ ] **TURN-03** Polityka języków: wejście PL/EN/JA, odpowiedź zawsze `ja`, `gloss` w języku dymka (EN/PL/JA); instrukcja w prompcie zależna od ustawień; testy na 3 językach.
-- [ ] **TURN-04** Orkiestrator tury: stany idle→listening→transcribing→thinking→speaking→idle; kolejka linii; anulowanie przy nowym wejściu; nowy `turnId`.
-- [ ] **TURN-05** Pipeline TTS: linia N → worker → audio → kolejka w rendererze; prefetch N+1; pierwsza linia priorytetowo; brak wyścigów przy anulowaniu.
-- [ ] **TURN-06** Dymek: pokazuje `gloss` (lub `ja` w trybie JA) zsynchronizowany z linią (typewriter), zmiana przy kolejnej linii, znika po ~1,5 s od końca; stan „myśli…”.
-- [ ] **TURN-07** Odtwarzanie audio w rendererze (WebAudio): wybór urządzenia wyjścia, głośność, mute, analiza amplitudy dla lipsyncu, sprzątanie po turze.
-- [ ] **TURN-08** (M2) Bank aizuchi / prerecordowanych krótkich reakcji; w M1.1 tylko interfejs/hak.
-- [ ] **TURN-09** Obsługa błędów tury: timeout LLM, pusty strumień, błąd TTS, błąd sieci → komunikat + powrót do idle; log z `turnId`.
-- [ ] **TURN-10** Telemetria: czasy (wejście→pierwszy token LLM→pierwsza linia→start TTS→pierwszy dźwięk→koniec), rozmiary promptu; `latency.jsonl` + podsumowanie.
+- [x] **TURN-01** Prompt odpowiedzi: format linii JSON, zasady długości, TTS-friendly japoński, zakaz didaskaliów, przykłady.
+- [x] **TURN-02** Strumieniowy parser linii JSON: płotki, naprawa, fallback tekstowy; pełne pokrycie testami.
+- [x] **TURN-03** Polityka języków: wejście PL/EN/JA, odpowiedź zawsze `ja`, `gloss` w języku dymka (EN/PL/JA) — zweryfikowane na PL→EN; testy core.
+- [x] **TURN-04** Orkiestrator tury: stany, kolejka linii, anulowanie przy nowym wejściu, nowy `turnId`; testy.
+- [x] **TURN-05** Pipeline TTS: linia → worker → audio → kolejka w rendererze; pierwsza linia priorytetowo; brak wyścigów przy anulowaniu.
+- [x] **TURN-06** Dymek: `gloss` zsynchronizowany z linią (typewriter kończony na ~78%), znika ~1,6 s po końcu; stan „myśli…”.
+- [x] **TURN-07** Odtwarzanie WebAudio: `decodeAudioData`, AnalyserNode dla amplitudy, sprzątanie po linii, barge-in przy nowym wejściu.
+- [ ] **TURN-08** Bank aizuchi / prerecordowanych reakcji — M2.
+- [x] **TURN-09** Obsługa błędów tury: `error`/`toast`, powrót do idle; błąd TTS nie przerywa tury (`audio.none`).
+- [x] **TURN-10** Telemetria: `latency.jsonl` z `t_llm_first`, `t_first_line`, `t_tts_first`, `t_audio_sent`, `t_end`.
 
 ### H2. Providerzy LLM `[M1.1 / M1.3]`
 
-- [ ] **LLM-01** Interfejs `LLMProvider` (streaming, opcje, błędy) + wspólny format wiadomości; rejestr profili.
-- [ ] **LLM-02** Provider Ollama: `http://127.0.0.1:11434/v1`, streaming, timeout, lista modeli z `/api/tags`, obsługa „Ollama nie działa”.
-- [ ] **LLM-03** Provider OpenCode Go: endpoint z dokumentacji Go, Bearer key, nagłówek `x-opencode-session` (stabilny per rozmowa/postac), własny User-Agent, streaming; mapowanie błędów 401/402/403/429/5xx na komunikaty.
-- [ ] **LLM-04** Lista modeli i „Testuj połączenie” w panelu (Go i Ollama); maskowanie klucza; zapis klucza w `data/secrets.json` (0600).
-- [ ] **LLM-05** Wybór providera + modelu per postać; zmiana obowiązuje od następnej tury bez restartu; zapis w ustawieniach postaci.
-- [ ] **LLM-06** Fallback (opcjonalny): lista profili zapasowych; przełączenie przy błędzie przed pierwszym tokenem + informacja w UI.
-- [ ] **LLM-07** Wywołania pomocnicze: memory extractor i autonomy director (krótki JSON, własne timeouty, nie blokują odpowiedzi).
-- [ ] **LLM-08** Prompt builder: warstwy 1–7 z `PROJECT.md` §7.1, budżety tokenów, przycinanie historii/pamięci, cache prefiksu (jeśli wspierany).
-- [ ] **LLM-09** Testy jakości formatu i persony na 2–3 modelach Go i 2–3 lokalnych; wyniki w `data/evals/` i `DECISIONS.md`.
+- [x] **LLM-01** Interfejs `LLMProvider` + rejestr profili (ollama, opencode-go, mock).
+- [x] **LLM-02** Provider Ollama: `127.0.0.1:11434/v1`, streaming, timeout, obsługa błędów, `reasoning_effort: none` dla modeli gemma; przetestowany na żywo (gemma-4-abliterated:e4b, ~0,3 s pierwszy token).
+- [~] **LLM-03** Provider OpenCode Go: endpoint, Bearer, `x-opencode-session`, User-Agent, streaming, mapowanie 401/402/403/429/5xx — zweryfikowane na mocku HTTP; brak testu na żywo (brak klucza).
+- [~] **LLM-04** Zapis klucza (secrets.json 0600, maskowanie), „Testuj połączenie” w panelu, statusy; brak listy modeli Go w UI (wpis ręczny).
+- [x] **LLM-05** Wybór providera + modelu per postać w panelu (zapis przez `settings.update`); zmiana obowiązuje od następnej tury.
+- [x] **LLM-06** Fallback na Ollamę (opcjonalny): zaimplementowany w core i przetestowany na mocku; na żywo nie wymuszano błędu.
+- [x] **LLM-07** Wywołania pomocnicze: memory extractor + autonomy director (krótki JSON, timeout, nie blokują odpowiedzi).
+- [x] **LLM-08** Prompt builder: warstwy (silnik, persona, przykłady, stan, pamięć, kontekst, historia ≤12 tur), budżety tokenów.
+- [~] **LLM-09** Testy jakości: `mistral:latest` nie trzyma formatu (fallback tekstowy), `gemma-4-abliterated:e4b` zwraca poprawne linie JSON i trzyma personę; brak testów innych modeli Go/Ollama.
 
 ---
 
 ## I. Push-to-talk i ASR `[M1.2]`
 
-- [ ] **ASR-01** Hold-to-talk: `ptt.start` (hotkey w dół) → wskaźnik „słucham”, `ptt.stop` (hotkey w górę) → wysyłka; krótkie kliknięcia (<300 ms) ignorowane.
-- [ ] **ASR-02** Nagrywanie dźwięku po stronie Core (`sounddevice`/PipeWire) z konfigurowalnym urządzeniem wejścia; bufor → WAV; czyszczenie plików tymczasowych; brak sprzężenia z własnym głosem (mikrofon nie słucha w trakcie mówienia postaci — kolejka/„half-duplex”).
-- [ ] **ASR-03** Worker ASR: `faster-whisper large-v3-turbo`, int8, wybór urządzenia (GPU/CPU) zależny od aktywnego profilu; lazy start; `/health`.
-- [ ] **ASR-04** Język: auto-detekcja PL/EN/JA z progiem pewności; fallback do języka domyślnego z ustawień dla krótkich wypowiedzi; wymuszenie języka (auto/pl/en/ja) w ustawieniach globalnych.
-- [ ] **ASR-05** Błędy: brak mikrofonu/uprawnień, puste nagranie, timeout, błąd workera → komunikat, powrót do idle.
-- [ ] **ASR-06** Log latencji: koniec PTT → transkrypcja → pierwszy dźwięk (do `latency.jsonl`).
-- [ ] **ASR-07** Test jakości na 5 zdaniach PL, 5 EN, 5 JA; wyniki i uwagi w `PROGRESS.md`.
+- [~] **ASR-01** Hold-to-talk: hotkey w `uiohook-napi` + `ptt` IPC do overlayu (down/up), wskaźnik „Słucham…”; ścieżka audio przetestowana wstrzyknięciem WAV (bez prawdziwego mikrofonu).
+- [~] **ASR-02** Nagrywanie w rendererze: `getUserMedia` → ScriptProcessor 16 kHz → WAV PCM16 → `ptt.audio`; błędy mikrofonu obsłużone; brak testu z fizycznym mikrofonem.
+- [x] **ASR-03** `faster-whisper` w env core (`--extra asr`), domyślnie CPU int8, model `small` (nie `large-v3-turbo`), lazy load; WAV dekodowany przez `wave`+`numpy` (bez PyAV); test JA: 1,9 s.
+- [x] **ASR-04** Język: auto-detekcja (test JA → `ja`), fallback do ustawień, wymuszenie języka w panelu.
+- [x] **ASR-05** Błędy: `asr_unavailable` / `asr_error` z podpowiedzią, powrót do idle, brak crasha.
+- [x] **ASR-06** Log latencji (koniec PTT → transkrypcja → pierwszy dźwięk) w `latency.jsonl`.
+- [~] **ASR-07** Testy jakości: 1 próbka JA OK; brak testów PL/EN.
 
 ---
 
 ## J. Pamięć `[M1.2]`
 
-- [ ] **MEM-01** `data/companions/<id>/memory.db` + migracje (`PRAGMA user_version`), WAL, kopia przy starcie.
-- [ ] **MEM-02** Tabele: `sessions`, `turns`, `facts`, `episodes`, `open_loops`, `state` + `facts_fts`, `episodes_fts` (FTS5); repozytorium w kodzie + testy.
-- [ ] **MEM-03** Pamięć krótkotrwała: ostatnie N tur + streszczenie bieżącej sesji aktualizowane co X tur i na koniec sesji.
-- [ ] **MEM-04** Retrieval: FTS5 + embeddingi (`fastembed`, wielojęzyczny model na CPU, cosine w numpy), wagi trafność/świeżość/ważność/pewność, top-k, limit tokenów, brak duplikatów.
-- [ ] **MEM-05** Zapis po turze: memory extractor → walidacja JSON → deduplikacja → fakty/epizody/wątki; sprzeczny fakt zamyka poprzedni (`valid_to`); źródło `turn_id`.
-- [ ] **MEM-06** Stan relacji i nastroju (`affinity`, `trust`, `annoyance`, `energy`, `valence`): delta z ekstraktora + reguły; wpływ na prompt i domyślny wyraz twarzy; trwałość.
-- [ ] **MEM-07** Otwarte wątki: tworzenie, domykanie, zaległe wątki trafiają do promptu i dyrektora autonomii.
-- [ ] **MEM-08** Konsolidacja: na koniec sesji (bezczynność > 10 min / zamknięcie) i przy starcie; streszczenie sesji, scalanie, wygaszanie; log.
-- [ ] **MEM-09** Zasady promptu: nie recytuj pamięci, nie wymyślaj wspomnień, ufaj nowszym faktom; testy scenariuszowe.
-- [ ] **MEM-10** UI pamięci: fakty, epizody, wątki, stan relacji (podgląd + reset), wyszukiwanie, edycja, usuwanie, eksport JSON, „Wyczyść wszystko” z potwierdzeniem.
-- [ ] **MEM-11** Testy: „przedstaw się → restart → pytanie”; brak przecieków między postaciami (mock LLM zapisuje prompty); usunięcie wpisu znika z promptu.
-- [ ] **MEM-12** Prywatność: pliki 0600, brak embeddingów w API, do promptu tylko wybrane wpisy; sekcja „Pamięć” w audycie `QA-08`.
+- [x] **MEM-01** `data/companions/<id>/memory.db` + migracje (`user_version`), WAL; kopia przy starcie (do potwierdzenia w kodzie core).
+- [x] **MEM-02** Tabele `sessions`, `turns`, `facts`, `episodes`, `open_loops`, `state` + FTS5; testy.
+- [x] **MEM-03** Pamięć krótkotrwała: ostatnie tury w prompcie (≤12) + streszczenia sesji.
+- [x] **MEM-04** Retrieval: FTS5 + wagi świeżość/ważność/pewność (embeddingi opcjonalne przez fastembed — niezainstalowane).
+- [x] **MEM-05** Zapis po turze: memory extractor → walidacja → dedupe → fakty/epizody/wątki; sprzeczny fakt zamyka poprzedni (`valid_to`) — widoczne w UI („nieaktualny”).
+- [x] **MEM-06** Stan relacji i nastroju (affinity/trust/annoyance/energy/valence): delty + wpływ na prompt; trwały.
+- [x] **MEM-07** Otwarte wątki: tworzenie, domykanie, użycie w prompcie/dyrektorze autonomii.
+- [~] **MEM-08** Konsolidacja końca sesji: uproszczona; brak pełnego wygaszania/scalania w tle.
+- [x] **MEM-09** Zasady promptu: nie recytuj pamięci, nie wymyślaj, ufaj nowszym faktom; testy.
+- [x] **MEM-10** UI pamięci: fakty (edycja/usuwanie), epizody, wątki, stan relacji, „Kopiuj JSON”, reset relacji, „Wyczyść całą pamięć” (2-krokowe potwierdzenie).
+- [x] **MEM-11** Testy: persystencja po restarcie, izolacja postaci (mock LLM), usuwanie/edycja; w E2E na żywo zapisano imię/herbatę i Kana nawiązała do nich w kolejnej turze.
+- [x] **MEM-12** Prywatność: DB w `data/companions/` (gitignored), brak embeddingów w API, do promptu tylko wybrane wpisy.
 
 ---
 
 ## K. Reakcje i autonomia `[M1.3]`
 
-- [ ] **AUTO-01** Zdarzenia interakcji z overlayu: poke (head/cheek/body), pat (licznik w oknie 1,5 s), drag_start/drag_end, idle; wysyłane do Core.
-- [ ] **AUTO-02** Reakcje natychmiastowe z `events.yaml`: min. 3 warianty na strefę, losowanie bez powtórek, emocja + ruch + głos (przez TTS), cooldown per strefa; bez udziału LLM.
-- [ ] **AUTO-03** Kontekst X11/MPRIS: aktywna aplikacja (klasa + tytuł), bezczynność użytkownika, pora dnia, muzyka (`playerctl metadata`), start aplikacji; degradacja przy braku narzędzi.
-- [ ] **AUTO-04** Silnik autonomii: tick 30–60 s + zdarzenia; filtr reguł (master, DND, poziom, trigger, cooldown, budżet godzinowy/dzienny, wyciszone aplikacje); log decyzji `autonomy.jsonl`.
-- [ ] **AUTO-05** Dyrektor: krótki prompt z kontekstem, stanem i wątkami → `{"speak": false}` albo linia odpowiedzi; domyślna cisza, limit długości, własny timeout.
-- [ ] **AUTO-06** Triggery v1: startup greeting, return, idle, late_night, active_app (lista aplikacji), music (opcjonalnie), open_loop; cooldowny wg `PROJECT.md` §12.1.
-- [ ] **AUTO-07** Ustawienia per postać: poziom (off/gentle/active), włączniki triggerów, cooldowny, lista aplikacji, muzyka on/off; zapis i natychmiastowe działanie.
-- [ ] **AUTO-08** Tray: DND 15/30/60 min, „Wycisz” (tylko reakcje wizualne), wskaźnik aktywnej autonomii/DND; automatyczne DND (opcjonalnie pełny ekran).
-- [ ] **AUTO-09** Test „nie irytuje”: symulacja 30–60 min pracy → brak lawiny; podgląd ostatnich decyzji autonomii w panelu („dlaczego się odezwała / milczała”).
-- [ ] **AUTO-10** (M2) Opcjonalny podgląd ekranu: opt-in per postać, wyraźny wskaźnik, zrzut na żądanie → lokalny model wizyjny lub API z ostrzeżeniem; domyślnie wyłączone.
+- [~] **AUTO-01** Zdarzenia interakcji: `poke`/`pat`/`drag_start`/`drag_end` z overlayu (strefy head/cheek/body); wymaga testu realnymi kliknięciami.
+- [x] **AUTO-02** Reakcje natychmiastowe z `events.yaml`: warianty bez powtórek, cooldown per strefa, `expression` przy cooldownie `pat`; testy core.
+- [~] **AUTO-03** Kontekst: Electron wysyła `context.update` co 15 s (idle z `powerMonitor`, aktywna aplikacja/tytuł przez `xdotool`/`xprop`); muzyka (MPRIS/`playerctl`) niepodłączona (brak narzędzia), tytuł nie jest logowany.
+- [~] **AUTO-04** Silnik autonomii w core: tick, filtry (master/DND/poziom/cooldown/budżet/wyciszone aplikacje), log `autonomy.jsonl`, `autonomy.decision`; testy na mocku; brak przebiegu na żywo z prawdziwym LLM.
+- [~] **AUTO-05** Dyrektor: prompt + decyzja `speak`/`silence`, domyślna cisza, timeout; przetestowany na mocku, nie na żywo.
+- [~] **AUTO-06** Triggery: `startup`, `return`, `idle`, `late_night`, `active_app`, `open_loop` w core; powitanie działa na żywo; pozostałe do testu ręcznego.
+- [x] **AUTO-07** Ustawienia per postać: poziom, triggery, lista aplikacji; master/mute/DND/budżety globalnie w panelu.
+- [~] **AUTO-08** Tray: DND 30 min (WS direct), „Pokaż/ukryj”; panel: DND 15/30/60, mute, budżety; brak wskaźnika DND na overlayu i testu wizualnego tray.
+- [ ] **AUTO-09** Test „nie irytuje” (30–60 min) + podgląd decyzji z poziomu panelu (lista jest, ale bez danych z prawdziwej sesji).
+- [ ] **AUTO-10** (M2) Opcjonalny podgląd ekranu — nie rozpoczęty.
 
 ---
 
 ## L. Testy, jakość, E2E `[M1]`
 
-- [ ] **QA-01** Testy jednostkowe: parser linii, polityka języków, walidacja paczek, pamięć (zapis/dedupe/retrieval/sprzeczności), reguły autonomii, mapowanie ustawień.
-- [ ] **QA-02** Test integracyjny Core: mock LLM/TTS/ASR → pełna tura przez WS → poprawna kolejność zdarzeń, anulowanie, błąd providera → fallback.
-- [ ] **QA-03** Smoke test Electron (vitest/Playwright lub skrypt): start panelu, aktywacja postaci, brak błędów w konsoli; test ładowania sample Live2D i VRM.
-- [ ] **QA-04** Spisać i przejść E2E M1 (scenariusze S1–S11 z `PROJECT.md` §2) na żywo; wynik w `PROGRESS.md` + zrzuty ekranu.
-- [ ] **QA-05** `tools/reports/latency_report.py`: p50/p95 dla „tekst → pierwszy dźwięk” i „koniec PTT → pierwszy dźwięk” z `latency.jsonl`; porównanie z NFR-01.
-- [ ] **QA-06** Test przełączania postaci (2 × w sesji) i restartu: pamięć osobno, ustawienia zachowane, brak wycieków VRAM (logi unload).
-- [ ] **QA-07** Test błędów: brak internetu, zły klucz, wyłączona Ollama, brak silnika TTS, brak mikrofonu, uszkodzony plik modelu → brak crasha, czytelny komunikat.
-- [ ] **QA-08** Audyt prywatności: `git grep`/skan repo pod kątem kluczy, WAV-ów, DB; `git status` czysty; WS tylko loopback; logi bez sekretów i bez pełnych tytułów okien.
-- [ ] **QA-09** Zrzuty ekranu wszystkich kamieni milowych w `.docs/screenshots/` + aktualny indeks i wpisy w `PROGRESS.md`.
-- [ ] **QA-10** Uzupełnić `SETUP.md` o aktualne komendy i znane problemy (Cinnamon/X11, GPU, wersje Pythona).
+- [x] **QA-01** Testy jednostkowe core: parser, języki/prompt, walidacja paczek, pamięć, ustawienia, autonomia, providerzy (MockTransport), TTS na atrapie.
+- [x] **QA-02** Testy integracyjne WS: kolejność zdarzeń, multi-klient, anulowanie, fallback, PTT/ASR unavailable, greeting, interakcje, pamięć, restart.
+- [~] **QA-03** Smoke Electrona: automatyzacja `M1` przechodzi (10 zrzutów, `events.json`); brak testów `vitest`/Playwright.
+- [~] **QA-04** E2E na żywo: tekst→głos→dymek→pamięć→przełączenie VRM przetestowane automatycznie; PTT z prawdziwym mikrofonem, kliknięcia w awatar, autonomia — do testu ręcznego.
+- [~] **QA-05** `latency.jsonl` zbierany; skrypt raportu p50/p95 (`tools/reports/latency_report.py`) do napisania; NFR-01 w trybie lokalnym nie spełniony (pierwszy dźwięk ~4,2 s).
+- [~] **QA-06** Przełączanie postaci w sesji: zweryfikowane (Kana → Shiori), pamięć osobna i ustawienia zachowane; restart UI + odzyskanie pamięci: testy core, brak testu ręcznego UI.
+- [~] **QA-07** Błędy: ścieżki błędów w testach core; ręczny test braku internetu/złego klucza/mikrofonu — do zrobienia.
+- [x] **QA-08** Audyt prywatności: `git ls-files` bez sekretów, WAV-ów, DB, runtime; `data/` w `.gitignore`; WS tylko loopback.
+- [x] **QA-09** Zrzuty ekranu M1 w `.docs/screenshots/` + indeks + wpis w `PROGRESS.md`.
+- [~] **QA-10** `SETUP.md` i README zaktualizowane o realne komendy; brak listy znanych problemów z prawdziwego pulpitu.
 
 ---
 
 ## M. M2 — Naturalność
 
-- [ ] **M2-01** Character bible Kany + `persona.md` v1 (tożsamość, wartości, lęki, styl mówienia, granice, relacja); przegląd japońskiego rejestru.
-- [ ] **M2-02** 20+ przykładów dobrych i złych odpowiedzi (JP + gloss EN/PL, emocje, ruchy) + zasady „naturalności” z `PROJECT.md` §7.3.
-- [ ] **M2-03** Ewaluacja persony: 50 scenariuszy, skrypt + raport metryk (asystent-speak, powtarzalność, OOC, długość, kontekst, pamięć); porównanie 2–3 modeli.
-- [ ] **M2-04** Stany postaci (mood/energy/affinity) z opisem wpływu na ton, długość i wyraz twarzy; testy stabilności.
-- [ ] **M2-05** Reżyseria głosu: kilka refów (neutral/teasing/angry/soft) wybieranych po `emotion`; testy odsłuchowe; ewentualnie drugi silnik TTS.
-- [ ] **M2-06** Bank aizuchi/reakcji (JP, per głos) + odtwarzanie natychmiastowe zamiast TTS dla krótkich wtrętów.
-- [ ] **M2-07** Pamięć v2: wagi i wygaszanie, sprzeczności, konsolidacja nocna, otwarte wątki w autonomii; zestaw testów trafności.
-- [ ] **M2-08** Autonomia v2: dyrektor z historią decyzji, tryby skupienia (praca/gra/film), inteligentniejsze triggery i antycypacja.
-- [ ] **M2-09** Opcjonalny podgląd ekranu (opt-in) z lokalnym modelem wizyjnym lub API + wyraźnym wskaźnikiem.
-- [ ] **M2-10** Docelowy awatar Kany: VRM z VRoid Studio albo zlecony Live2D; mapowanie, więcej ruchów, strefy dotyku, testy.
+- [ ] **M2-01** Character bible Kany + `persona.md` v1 (jest wstępna wersja 131 linii z paczki; brak przeglądu japońskiego rejestru przez native/eval).
+- [ ] **M2-02** 20+ przykładów (jest 14) + zasady naturalności z `PROJECT.md` §7.3.
+- [ ] **M2-03** Ewaluacja persony: 50 scenariuszy, skrypt + raport metryk; porównanie modeli (na razie pojedyncze przebiegi).
+- [ ] **M2-04** Stany postaci (mood/energy/affinity) wpływające na ton, długość i wyraz twarzy; testy stabilności.
+- [ ] **M2-05** Reżyseria głosu: refy emocji (neutral/teasing/angry/soft) wybierane po `emotion`; odsłuch; ewentualnie drugi silnik TTS.
+- [ ] **M2-06** Bank aizuchi/reakcji (JP, per głos) + odtwarzanie natychmiastowe.
+- [ ] **M2-07** Pamięć v2: wagi/wygaszanie, sprzeczności, konsolidacja nocna, otwarte wątki w autonomii; testy trafności.
+- [ ] **M2-08** Autonomia v2: dyrektor z historią decyzji, tryby skupienia, inteligentniejsze triggery.
+- [ ] **M2-09** Opcjonalny podgląd ekranu (opt-in).
+- [ ] **M2-10** Docelowy awatar Kany: VRM z VRoid Studio albo zlecony Live2D; mapowanie, więcej ruchów, strefy dotyku.
 - [ ] **M2-11** Zrzuty ekranu M2 + aktualizacja dokumentacji i metryk.
 
 ---

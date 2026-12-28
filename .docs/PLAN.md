@@ -2,10 +2,10 @@
 
 | Pole | Wartość |
 |---|---|
-| Status projektu | **M0 — dokumentacja gotowa, implementacja przed startem** |
-| Ostatnia aktualizacja | 2026-12-28 |
-| Następny krok | M0: szkielet repo → spike overlayu → bake-off TTS |
-| Dokumenty powiązane | [`PROJECT.md`](PROJECT.md) · [`CHECKLIST.md`](CHECKLIST.md) · [`PROGRESS.md`](PROGRESS.md) |
+| Status projektu | **M1 — pionowy wycinek działa**: M1.1 ✅ · M1.2 🟡 · M1.3 🟡 (M0 ✅) |
+| Ostatnia aktualizacja | 2026-12-28 (Sesja 1) |
+| Następny krok | Testy ręczne na pulpicie (kliknięcia w awatar, PTT z mikrofonem, autonomia na żywo), klucz OpenCode Go, wydajność TTS (pierwszy dźwięk ~4,2 s), klip referencyjny użytkownika i bake-off |
+| Dokumenty powiązane | [`PROJECT.md`](PROJECT.md) · [`CHECKLIST.md`](CHECKLIST.md) · [`PROGRESS.md`](PROGRESS.md) · [`screenshots/`](screenshots/README.md) |
 
 ## Jak czytamy i aktualizujemy ten plan
 
@@ -20,13 +20,20 @@
 
 | Etap | Cel | Status | Bramka demo (DoD) |
 |---|---|---|---|
-| **M0** | Fundamenty + spike ryzyka | 🟡 dokumentacja gotowa, kod przed startem | Sample Live2D w przezroczystym overlayu na Cinnamon/X11 + raport bake-offu TTS + wybrany silnik odpowiada przez lokalne API |
-| **M1.1** | Rozmowa tekstem | ⬜ | Panel z 2 postaciami, przełączanie bez restartu; tekst → LLM (Ollama/Go) → dymek EN/PL/JA → japoński głos z klipu → lipsync/emocje na Live2D |
-| **M1.2** | Głos i pamięć | ⬜ | PTT (PL/EN/JA) działa; fakt zapamiętany przed restartem jest odzyskany; podgląd/edycja/usuwanie pamięci w panelu |
-| **M1.3** | VRM, przełączanie LLM, reakcje, autonomia | ⬜ | Sample VRM działa; OpenCode Go ↔ Ollama i modele zmieniane bez restartu; poke/drag/pat/idle; autonomia v1 z cooldownami i DND |
-| **M1** | Cienki plaster wszystkiego | ⬜ | Wszystkie punkty z tabeli §3 przechodzą spisany test E2E; zmierzone p50/p95 latencji |
+| **M0** | Fundamenty + spike ryzyka | ✅ (bake-off tylko Qwen; pełny po klipie użytkownika) | Sample Live2D w przezroczystym overlayu + raport bake-offu TTS + wybrany silnik odpowiada przez lokalne API |
+| **M1.1** | Rozmowa tekstem | ✅ | Panel z 2 postaciami, przełączanie bez restartu; tekst → LLM (Ollama) → dymek EN → japoński głos → lipsync/emocje na Live2D |
+| **M1.2** | Głos i pamięć | 🟡 | PTT/ASR działa (ścieżka `ptt.audio` zweryfikowana WAV-em JA, 1,9 s); pamięć i panel działają; brak testu z fizycznym mikrofonem i hotkeyem hold |
+| **M1.3** | VRM, przełączanie LLM, reakcje, autonomia | 🟡 | VRM 3D + przełączanie działają; OpenCode Go ↔ Ollama w UI (Go nieprzetestowany na żywo — brak klucza); reakcje/autonomia w core + kontekst z Electrona, do testu na żywo |
+| **M1** | Cienki plaster wszystkiego | 🟡 | Automatyczny E2E tekst→głos→dymek→pamięć→VRM przechodzi; zostają testy ręczne (mikrofon, kliknięcia, autonomia) i wydajność TTS |
 | **M2** | Naturalność | ⬜ | Ewaluacja 50 scenariuszy, character bible Kany, refy emocji + aizuchi, pamięć v2, autonomia v2, docelowy awatar |
 | **M3** | Paczki i wygoda | ⬜ | Import/eksport paczek, edytor persony, inspektor mapowań, kreator głosu, AppImage/autostart, diagnostyka |
+
+### Stan po Sesji 1 (2026-12-28)
+
+- **Działa na żywo (zweryfikowane automatyzacją Electrona + prawdziwy rdzeń/Ollama/Qwen3-TTS/faster-whisper):** panel + przełączanie postaci bez restartu, Live2D (sample Haru) i VRM 3D (VRoid AvatarSample_A), japoński głos TTS (`audio.line` WAV 24 kHz), angielski dymek zsynchronizowany z linią, pamięć faktów/epizodów/stanu relacji z podglądem i edycją, ASR dla `ptt.audio`.
+- **Zrzuty ekranu:** 9 plików w [`screenshots/`](screenshots/README.md) (panel, greetings Live2D/VRM, czat, pamięć, ustawienia globalne).
+- **Latencje (lokalnie, gemma e4b + TTS 0.6B):** pierwszy token LLM ~0,31 s · pierwsza linia ~0,63 s · **pierwszy dźwięk ~4,2–4,7 s** (wąskie gardło: TTS 0.6B nie-streamingowy, RTF ~0,75). Cel NFR-01 (≤1,5 s) wymaga optymalizacji TTS (flash-attn / streaming / krótsza pierwsza linia).
+- **Do zrobienia w następnej sesji:** testy ręczne na pulpicie (OVL-02/03/04/06/08, L2D-07, VRM-06, AUTO-01/03…08), OpenCode Go z kluczem, autonomia na żywo, skrypt raportu latencji, skrypty `scripts/`, `CONTRIBUTING.md`, testy PL/EN ASR, pełny bake-off po klipie użytkownika.
 
 ```mermaid
 flowchart LR
@@ -171,3 +178,4 @@ Zakres (CHECKLIST: G/VRM, H/LLM, K, L):
 | Data | Zmiana |
 |---|---|
 | 2026-12-28 | Wersja 1.0: plan M0–M3 na podstawie ustaleń z sesji planowania; dodano M1.1–M1.3, bramki demo, mapowanie DoD, zależności |
+| 2026-12-28 | Sesja 1: M0 ✅, M1.1 ✅, M1.2/M1.3 🟡; dodano sekcję „Stan po Sesji 1” z wynikami E2E, latencjami i listą testów ręcznych |

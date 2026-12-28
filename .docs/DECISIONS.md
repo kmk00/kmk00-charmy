@@ -7,9 +7,9 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 | ADR-001 | Electron + TypeScript/React dla desktopu, Python dla rdzenia | Zaakceptowana | 2026-12-28 |
 | ADR-002 | Monorepo: `apps/desktop`, `services/core`, `services/tts-*`, `packs`, `tools`, `.docs` | Zaakceptowana | 2026-12-28 |
 | ADR-003 | Companion = paczka danych; pamięć i ustawienia osobne per postać | Zaakceptowana | 2026-12-28 |
-| ADR-004 | Głos: zero-shot z jednego klipu, bez fine-tuningu; wybór silnika po bake-offie | Zaakceptowana (silnik: Do weryfikacji) | 2026-12-28 |
-| ADR-005 | Mózg: OpenCode Go + Ollama, wybór per postać, zmiana bez restartu, fallback | Zaakceptowana | 2026-12-28 |
-| ADR-006 | Pamięć: SQLite per companion + FTS5 + lokalne embeddingi (numpy cosine), bez bazy wektorowej | Zaakceptowana | 2026-12-28 |
+| ADR-004 | Głos: zero-shot z jednego klipu, bez fine-tuningu; wybór silnika po bake-offie | Zaakceptowana (silnik tymczasowo: Qwen3-TTS 0.6B — ADR-014) | 2026-12-28 |
+| ADR-005 | Mózg: OpenCode Go + Ollama, wybór per postać, zmiana bez restartu, fallback | Zaakceptowana (domyślny model lokalny: ADR-015) | 2026-12-28 |
+| ADR-006 | Pamięć: SQLite per companion + FTS5 + lokalne embeddingi (numpy cosine), bez bazy wektorowej | Zaakceptowana (FTS5 działa; `fastembed` opcjonalny, niezainstalowany) | 2026-12-28 |
 | ADR-007 | Odpowiedź LLM jako linie JSON (`ja`, `gloss`, `emotion`, `intensity`, `motion`) | Zaakceptowana | 2026-12-28 |
 | ADR-008 | Live2D i VRM pod wspólnym interfejsem `Stage` + `mapping.yaml` per model | Zaakceptowana | 2026-12-28 |
 | ADR-009 | v1 tylko X11/Cinnamon (overlay, autonomia); Wayland poza zakresem | Zaakceptowana | 2026-12-28 |
@@ -17,6 +17,13 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 | ADR-011 | TTS/ASR/pamięć lokalnie; do OpenCode trafia tylko tekst | Zaakceptowana | 2026-12-28 |
 | ADR-012 | Repozytorium GitHub początkowo prywatne | Zaakceptowana | 2026-12-28 |
 | ADR-013 | M1 = cienki plaster wszystkich funkcji w trzech bramkach (M1.1, M1.2, M1.3) | Zaakceptowana | 2026-12-28 |
+| ADR-014 | Tymczasowy domyślny głos: Qwen3-TTS 12Hz 0.6B (CustomVoice „Ono_Anna” + Base do klonu) | Zaakceptowana tymczasowo | 2026-12-28 |
+| ADR-015 | Domyślny lokalny LLM paczek: `huihui_ai/gemma-4-abliterated:e4b` (nie `mistral:latest`) | Zaakceptowana | 2026-12-28 |
+| ADR-016 | Sample awatarów w repo: Live2D Haru + VRM VRoid AvatarSample_A (materiały VRM0 przebudowane na unlit) | Zaakceptowana | 2026-12-28 |
+| ADR-017 | ASR: faster-whisper `small`, CPU int8, dekodowanie WAV przez `wave`+`numpy` (bez PyAV) | Zaakceptowana | 2026-12-28 |
+| ADR-018 | Zrzuty overlayu: prawdziwy `capturePage` z kanałem alfa + kompozycja na tle tylko do dokumentacji | Zaakceptowana | 2026-12-28 |
+| ADR-019 | MVP: mapowania awatarów i profile głosu w kodzie; pliki `avatar.yaml`/`profile.yaml` odłożone | Zaakceptowana | 2026-12-28 |
+| ADR-020 | Placeholderowy klip referencyjny generowany z Ono_Anna i trzymany w `data/voices/` (poza repo) | Zaakceptowana | 2026-12-28 |
 
 ---
 

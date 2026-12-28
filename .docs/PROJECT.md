@@ -2,10 +2,10 @@
 
 | Pole | Wartość |
 |---|---|
-| Wersja dokumentu | 1.0 |
+| Wersja dokumentu | 1.1 (dopiski po Sesji 1: §6.4, §9.1) |
 | Data | 2026-12-28 |
-| Status | Plan zaakceptowany; implementacja przed M0 |
-| Powiązane dokumenty | [`PLAN.md`](PLAN.md), [`CHECKLIST.md`](CHECKLIST.md), [`RESEARCH.md`](RESEARCH.md), [`DECISIONS.md`](DECISIONS.md) |
+| Status | M1 w toku: M1.1 ✅, M1.2 🟡, M1.3 🟡 (szczegóły: [`PLAN.md`](PLAN.md), [`PROGRESS.md`](PROGRESS.md)) |
+| Powiązane dokumenty | [`PLAN.md`](PLAN.md), [`CHECKLIST.md`](CHECKLIST.md), [`RESEARCH.md`](RESEARCH.md), [`DECISIONS.md`](DECISIONS.md), [`CONTRACT.md`](CONTRACT.md) |
 
 ---
 
@@ -263,7 +263,7 @@ data/                           # lokalne, poza repo
 schema: 1
 id: kana
 name: "Arima Kana"
-tagline: "Cięty język, duma aktorska i tsundere z miękkim środkiem."
+tagline: "Cięty język, duma aktorskiej roboty i troska ukryta pod kolczastą skorupą."
 adult: false                      # czy postać jest dorosła (warunek trybu romance)
 relationship:
   mode: friend                    # friend | mentor | romance
@@ -274,23 +274,29 @@ persona:
   examples: examples.jsonl
 avatar:
   type: live2d                    # live2d | vrm
-  model: hiyori                   # identyfikator w data/avatars/ (na start sample)
-  mapping: avatar.yaml
+  model: haru                     # live2d: haru ; vrm: vrm-sample
   scale: 1.0
 voice:
-  profile: kana                   # → data/voices/kana/profile.yaml
+  profile: kana
+  engine: qwen3-tts
+  placeholder_voice: ono_anna     # wbudowany głos japoński Qwen3-TTS CustomVoice
+  ref_audio: null                 # ścieżka do klipu (klon zero-shot) lub null
+  ref_text: null
 llm:
-  provider: opencode-go           # domyślny profil; nadpisywalny w ustawieniach postaci
-  model: null                     # null = wybór z ustawień; testy w M1
+  provider: ollama                # ollama | opencode-go (domyślny profil; nadpisywalny w ustawieniach)
+  model: huihui_ai/gemma-4-abliterated:e4b
 bubble:
   language: en                    # en | pl | ja (globalny default + override)
 autonomy:
   level: gentle                   # off | gentle | active
-  triggers: [startup, return, idle, late_night, active_app, music]
+  triggers: [startup, return, idle, late_night, active_app]
+  apps: []
 greeting:
   ja: "……何よ、やっと来たの？"
   gloss: "...What? Finally decided to show up?"
   emotion: teasing
+  intensity: 0.5
+  motion: greet
 ```
 
 Walidacja (`PACK-01`): unikalne ID, istniejące pliki, dozwolone wartości enum, `relationship.mode: romance` wymaga `adult: true` i `canon: original`, poprawny typ awatara i mapowanie. Błędy pokazywane w panelu z nazwą pola.
@@ -298,6 +304,16 @@ Walidacja (`PACK-01`): unikalne ID, istniejące pliki, dozwolone wartości enum,
 ### 6.3. Scalanie ustawień
 
 Priorytet (od najsłabszego): wartości domyślne w kodzie → `packs/companions/<id>/pack.yaml` → `data/settings.json` (globalne, np. domyślny język dymka) → `data/companions/<id>/settings.json` (per postać). Wynik jest cache'owany w Core i unieważniany przy `settings.update`.
+
+### 6.4. Stan faktyczny formatu (Sesja 1, 2026-12-28)
+
+Powyższy przykład odpowiada temu, co faktycznie czytają paczki `kana` i `shiori`. Różnice względem wcześniejszego planu (ADR-019):
+- **Brak `avatar.yaml` i `profile.yaml`** — mapowania emocji→parametrów Live2D / ekspresji VRM oraz wybór głosu (placeholder vs klon) są w kodzie stage'a i w polach `voice` paczki. `avatar.model` przyjmuje wartości `haru` (Live2D) lub `vrm-sample` (VRM); pliki sample leżą w `apps/desktop/public/avatars/`.
+- **Brak `thumbnail.png`** — karty postaci używają stylowego monogramu; obsługa miniatur odłożona (`PACK-06`).
+- **`greeting`** zawiera pełną linię (ja, gloss, emotion, intensity, motion) i jest wysyłana jako turn `greet-<n>` po pierwszym `stage.ready` danej postaci.
+- **`events.yaml`** zawiera reakcje dla kluczy `poke_head`, `poke_cheek`, `poke_body`, `pat`, `drag_start`, `drag_end` (min. 3 warianty, cooldowny); core losuje bez natychmiastowych powtórzeń.
+- **`examples.jsonl`**: `{"user": "...", "lines": [{ja, gloss, emotion, intensity, motion?}]}` — 14 przykładów na postać.
+- Zmiana języka dymka w panelu nadpisuje `bubble.language` w ustawieniach postaci; język globalny jest wartością domyślną. W E2E zweryfikowano odpowiedzi z glossem EN; tryby PL/JA są obsługiwane w prompcie i UI (testy core), brak osobnego przebiegu na żywo.
 
 ---
 
@@ -447,7 +463,8 @@ W ustawieniach postaci zakładka „Pamięć”: lista faktów (tabela: podmiot,
 
 - Zawsze japoński, niezależnie od języka wejścia i dymka.
 - Klonowanie wyłącznie zero-shot z klipu referencyjnego (bez treningu).
-- Domyślny wybór silnika **po bake-offie** (M0, `TTS-07`/`TTS-08`); faworyt: **Qwen3-TTS-12Hz-1.7B-Base** (Apache 2.0, ~3 s klonu + transkrypt, streaming, japoński), rywale: **VoxCPM2** (styl + jakość, 48 kHz), **Fun-CosyVoice3-0.5B-2512** (lekki, streaming). Szczegóły i źródła w [`RESEARCH.md`](RESEARCH.md).
+- Domyślny wybór silnika **po bake-offie** (`TTS-07`/`TTS-08`); faworyt: **Qwen3-TTS-12Hz** (Apache 2.0, ~3 s klonu + transkrypt, japoński), rywale: **VoxCPM2** (styl + jakość, 48 kHz), **Fun-CosyVoice3-0.5B-2512** (lekki, streaming). Szczegóły i źródła w [`RESEARCH.md`](RESEARCH.md).
+- **Stan tymczasowy (ADR-014):** zaimplementowany i domyślnie używany jest worker Qwen3-TTS 12Hz 0.6B (`CustomVoice` „Ono_Anna” dla placeholdera + `Base` dla klonu; 1.7B przez `CHARMY_TTS_MODEL=1.7B`). Pomiary: RTF ~0,75, pierwszy dźwięk w E2E ~4,2–4,7 s. VoxCPM2 i CosyVoice3 są na razie hookami w `bakeoff.py`.
 - Profil głosu (`data/voices/<id>/profile.yaml`): silnik + klipy referencyjne z transkryptami + opcjonalne mapowanie emocji na klip (neutral/teasing/angry/soft). Wszystkie refy to zero-shot — nadal bez treningu.
 
 ### 9.2. Klip referencyjny

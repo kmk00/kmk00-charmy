@@ -10,8 +10,8 @@ import asyncio
 import importlib.util
 import logging
 import os
-import tempfile
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger("charmy.asr")
 
@@ -85,35 +85,58 @@ class ASRService:
         if self._model is None:
             from faster_whisper import WhisperModel  # type: ignore[import-not-found]
 
-            device = os.environ.get("CHARMY_ASR_DEVICE", "auto")
+            # CPU by default: ctranslate2's CUDA build needs system cuBLAS/cuDNN
+            # libraries that are not guaranteed on a desktop (and ASR is fast
+            # enough on CPU for push-to-talk). Override with CHARMY_ASR_DEVICE=cuda.
+            device = os.environ.get("CHARMY_ASR_DEVICE", "cpu")
             compute_type = os.environ.get("CHARMY_ASR_COMPUTE_TYPE", "int8")
             self._model = WhisperModel(self.model_name, device=device, compute_type=compute_type)
         return self._model
 
+    @staticmethod
+    def _decode_wav(wav_bytes: bytes) -> "Any":
+        """Dekoduje WAV PCM16 do float32 mono 16 kHz (bez PyAV — omija zależność od av).
+
+        faster-whisper 1.2.x potrafi przekazać tablicę numpy bezpośrednio do
+        ``transcribe``, dzięki czemu nie zależy od wersji PyAV.
+        """
+        import io
+        import wave
+
+        import numpy as np  # type: ignore[import-not-found]
+
+        with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
+            channels = wf.getnchannels()
+            width = wf.getsampwidth()
+            rate = wf.getframerate()
+            frames = wf.readframes(wf.getnframes())
+        if width != 2:
+            raise ValueError("obsługiwany jest tylko WAV PCM16")
+        data = np.frombuffer(frames, dtype="<i2").astype("float32") / 32768.0
+        if channels > 1:
+            data = data.reshape(-1, channels).mean(axis=1)
+        if rate != 16000 and len(data) > 1:
+            n = int(round(len(data) * 16000 / rate))
+            old_x = np.linspace(0.0, 1.0, len(data), endpoint=False)
+            new_x = np.linspace(0.0, 1.0, n, endpoint=False)
+            data = np.interp(new_x, old_x, data).astype("float32")
+        return np.ascontiguousarray(data, dtype="float32")
+
     def _transcribe_sync(self, wav_bytes: bytes, language: str) -> tuple[str, str]:
-        tmp_path: Path | None = None
         try:
-            with tempfile.NamedTemporaryFile(prefix="charmy-ptt-", suffix=".wav", delete=False) as fh:
-                fh.write(wav_bytes)
-                tmp_path = Path(fh.name)
+            audio = self._decode_wav(wav_bytes)
             model = self._load_model()
             lang_arg = None if language == "auto" else language
-            segments, info = model.transcribe(str(tmp_path), language=lang_arg, vad_filter=True)
+            segments, info = model.transcribe(audio, language=lang_arg, vad_filter=True)
             text = "".join(getattr(seg, "text", "") for seg in segments).strip()
             detected = language if language != "auto" else getattr(info, "language", None) or "auto"
             return text, str(detected)
         except ASRError:
             raise
         except Exception as exc:  # pragma: no cover - zależne od modelu/sprzętu
-            logger.warning("ASR transcribe failed: %s", exc.__class__.__name__)
+            logger.warning("ASR transcribe failed: %s: %s", exc.__class__.__name__, exc)
             raise ASRError(
                 "asr_error",
                 f"Nie udało się rozpoznać mowy ({exc.__class__.__name__}).",
                 "Sprawdź instalację faster-whisper i model ASR, albo wpisz wiadomość tekstem.",
             ) from exc
-        finally:
-            if tmp_path is not None:
-                try:
-                    tmp_path.unlink(missing_ok=True)
-                except OSError:
-                    pass

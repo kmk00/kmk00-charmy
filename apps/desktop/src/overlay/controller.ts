@@ -127,6 +127,16 @@ export class OverlayController {
     return this.pttActive;
   }
 
+  /** Forwards desktop context (idle time, active app) to the Core autonomy loop. */
+  sendContext(ctx: { idleSeconds: number; activeApp: string | null; activeTitle: string | null; music?: unknown }): void {
+    this.client.send('context.update', {
+      idleSeconds: Math.max(0, Math.round(ctx.idleSeconds || 0)),
+      activeApp: ctx.activeApp ?? null,
+      activeTitle: ctx.activeTitle ?? null,
+      music: ctx.music ?? null,
+    });
+  }
+
   lookAt(x: number, y: number): void {
     this.stage?.lookAt(x, y);
   }

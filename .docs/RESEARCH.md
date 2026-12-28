@@ -104,3 +104,47 @@ Uwagi:
 - [ ] Który model z Go najlepiej trzyma personę i format JSON Lines (testy `LLM-09`).
 - [ ] Czy Ollama poprawnie obsługuje `format`/structured output dla wybranych modeli (dla parsera linii).
 - [ ] Sposób przechowywania klucza: plik 0600 czy keyring systemowy (zależność od libsecret w Electronie).
+
+---
+
+## 8. Wyniki weryfikacji z implementacji (Sesja 1, 2026-12-28)
+
+### 8.1. TTS — pomiary na RTX 5070 Ti (`services/tts-qwen`, Qwen3-TTS)
+
+| Model / tryb | VRAM | RTF (ciepły) | Uwagi |
+|---|---|---|---|
+| 0.6B CustomVoice (Ono_Anna) | ~2,5–3,0 GB | 0,74–0,75 | 5,12 s audio w ~3,84 s; 6 zdań testowych OK; pierwszy request po starcie workera 8,8–19,8 s (ładowanie + rozgrzewka) |
+| 0.6B Base (clone) | ~3,0 GB | 0,75–0,79 | 8/8 zdań bake-offu; prompt klonu cache'owany (0 ms po trafieniu), zimny start ~5,2 s |
+| 0.6B oba modele | ~4,9–5,4 GB | — | `POST /unload` zwalnia do ~358 MiB |
+| 1.7B Base / CustomVoice | ~4,9–5,6 GB (oba ~8,7 GB) | ~0,75 | `instruct` działa tylko na 1.7B (0.6B ignoruje) |
+
+- `flash-attn` nie zainstalowany (używane `sdpa`); brak streamingu w workerze (całe WAV w odpowiedzi) → pierwszy dźwięk w E2E ~4,2–4,7 s.
+- Wyniki nie zostały jeszcze ocenione odsłuchowo przez użytkownika (podobieństwo/naturalność) — to krok `TTS-08` po dostarczeniu klipu.
+- Wnioski: 0.6B jest wystarczające funkcjonalnie, ale zbyt wolne jak na docelowy NFR-01; do rozważenia `flash-attn`, streaming, krótsza pierwsza linia, 1.7B jakość vs 0.6B szybkość.
+
+### 8.2. LLM (Ollama) — test na żywo
+
+- `mistral:latest`: nie stosuje JSON Lines (odpowiada prozą po polsku), słaba persona → **odrzucony jako domyślny**.
+- `huihui_ai/gemma-4-abliterated:e4b`: poprawne linie JSON (`ja`, `gloss`, `emotion`, `intensity`, `motion`), pierwszy token ~0,31 s, pierwsza linia ~0,63 s; w E2E odpowiedzi Kany trafiały w personę („Oh, you were glued to that computer again?”, „……なるほど。Łukasz、か。”). Wymaga `reasoning_effort: "none"` w payloadzie Ollamy (inaczej zużywa limit na reasoning i zwraca pusty content).
+- Dokładna nazwa modelu w Ollama to `huihui_ai/gemma-4-abliterated:e4b` (nie `gemma-4-abliterated:e4b`).
+- OpenCode Go: brak klucza → sprawdzony tylko na mocku HTTP (nagłówki, `x-opencode-session`, User-Agent, mapowanie błędów).
+
+### 8.3. ASR (`faster-whisper`)
+
+- `faster-whisper 1.2.1` z zainstalowanym PyAV (starsza wersja) rzucał `TypeError: open() got an unexpected keyword argument 'metadata_errors'` — obejście: dekodowanie WAV przez `wave` + `numpy` i przekazywanie tablicy float32 do `transcribe`.
+- `ctranslate2` z `device="auto"` próbował CUDA i wymagał systemowego `libcublas.so.12` → domyślnie `device=cpu`, `compute_type=int8`, model `small`.
+- Test japońskiej próbki („……何よ、やっと来たの？” nie — użyto `custom_0.6B_02_teasing.wav`): transkrypcja „また忘れちゃったの? 本当にうっかりさんなんだから” (lang `ja`) w 1,9 s; odpowiedź Kany 2 linie.
+- Do przetestowania: dokładność PL/EN, model `large-v3-turbo` na CPU/GPU.
+
+### 8.4. Awatary
+
+- **Live2D Haru** (pixi-live2d-display `test/assets/haru`, licencja materiałów sample Live2D — użytek prywatny): działa z Cubism Core z `cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js`. Ręczne wywołanie `motion('Idle')` powodowało nakładanie się dwóch idle motionów i „podwójne ręce” — idle musi startować samo. Emocje najlepiej nadpisywać parametrami w `beforeModelUpdate` (zamiast .exp3).
+- **VRM:** `three-vrm 3.7` + VRM 0.x z VRoid (tekstury w `extensions.VRM.materialProperties`, brak `uniforms.map` po konwersji na MToon) → konieczna przebudowa materiałów na unlit `MeshBasicMaterial` z teksturami pobranymi z `bufferViews` GLB. VRM 1.0 `VRM1_Constraint_Twist_Sample.vrm` to manekin testowy (nie nadaje się na showcase), `AvatarSample_B` (VRM1 z ChatVRM) też renderował się bez tekstur. `idle_loop.vrma` z ChatVRM (autorowany pod inny rig) deformował VRM 1.0 → wyłączony.
+- **Wybrane sample:** Haru (Live2D) i VRoid **AvatarSample_A** (VRM 0.x, autor VRoid, `allowedUserName: Everyone`, `commercialUssageName: Allow`, licencja „Other” z odesłaniem do warunków VRoid) — patrz `madjin/vrm-samples` (mirror) i polityka VRoid Studio sample models.
+- Uwaga: sample modele i Cubism Core mają własne licencje — przed jakąkolwiek publikacją komercyjną sprawdzić warunki (projekt prywatny).
+
+### 8.5. Protokół i wydajność
+
+- E2E (Electron + rdzeń + Ollama + Qwen3-TTS + faster-whisper): pełny przebieg ~66 s (2 powitania, 4 linie czatu w 2 turach, zrzuty). Czasy z `data/logs/latency.jsonl`: pierwszy token LLM 307–316 ms, pierwsza linia 626–652 ms, pierwszy dźwięk (po TTS) 4206–9726 ms zależnie od kolejki linii; pierwsza linia odpowiedzi: ~4,2–4,7 s.
+- Wąskie gardło: nie-streamingowy TTS 0.6B (RTF ~0,75). Kandydaci na optymalizacje: `flash-attn`, strumieniowanie chunków audio z workera, synteza krótszych pierwszych linii, równoległa synteza linii 1 i 2 (worker serializuje syntezę lockiem), model 1.7B do jakości.
+- `POST /synthesize` z `instruct` (1.7B) daje inne audio (excited/soft), ale jakość nieoceniona odsłuchowo.

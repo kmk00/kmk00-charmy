@@ -71,7 +71,20 @@ export function Overlay() {
     controller.attachContainer(containerRef.current);
     controller.start();
     window.charmy.ready('overlay');
+
+    // Forward idle time + active application class to the Core autonomy loop.
+    const pushContext = () => {
+      window.charmy
+        .getContext()
+        .then((ctx) => controller.sendContext(ctx))
+        .catch(() => undefined);
+    };
+    const ctxWarmup = window.setTimeout(pushContext, 2500);
+    const ctxTimer = window.setInterval(pushContext, 15000);
+
     return () => {
+      window.clearTimeout(ctxWarmup);
+      window.clearInterval(ctxTimer);
       controller.dispose();
       ctrlRef.current = null;
     };
@@ -233,9 +246,9 @@ export function Overlay() {
   const lineBubbleText = useMemo(() => {
     if (!bubble || bubble.kind !== 'line') return '';
     const chars = Array.from(bubble.text);
-    // Finish the typewriter at ~82% of playback so the whole sentence can be
+    // Finish the typewriter at ~78% of playback so the whole sentence can be
     // read while the last words are still being spoken.
-    const reveal = Math.min(1, bubble.progress / 0.82);
+    const reveal = Math.min(1, bubble.progress / 0.78);
     const n = Math.max(1, Math.min(chars.length, Math.ceil(chars.length * reveal)));
     return chars.slice(0, n).join('');
   }, [bubble]);
