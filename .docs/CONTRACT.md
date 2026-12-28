@@ -1,0 +1,220 @@
+# Kontrakt integracyjny (Core ↔ Desktop ↔ TTS worker ↔ Paczki)
+
+Wersja 0.1 · 2026-12-28 · źródło prawdy dla równoległej implementacji modułów. Jeśli kod musi odejść od kontraktu — zmieniamy ten plik i informujemy w `PROGRESS.md`.
+
+## 1. Katalogi i własność
+
+| Katalog | Zawartość | Właściciel |
+|---|---|---|
+| `services/core/` | Rdzeń Python: WS, orkiestrator, LLM, pamięć, paczki, autonomia, klient TTS/ASR, testy | moduł Core |
+| `services/tts-qwen/` | Worker TTS (Qwen3-TTS), własne env `uv` | moduł TTS |
+| `tools/voice/` | Skrypty bake-offu, prep_ref | moduł TTS |
+| `packs/companions/<id>/` | `pack.yaml`, `persona.md`, `examples.jsonl`, `events.yaml` | moduł Packs |
+| `apps/desktop/` | Electron + React (panel, overlay, sceny, audio) | Desktop |
+| `data/` | lokalne dane (runtime, DB, logi, głosy, modele); **poza git** | runtime |
+| `.docs/` | dokumentacja, plan, checklista, screenshoty | prowadzący |
+
+## 2. Pliki runtime
+
+- `data/runtime.json` — Core zapisuje po starcie: `{"port": <int>, "token": "<hex>", "pid": <int>}` (0600). Usuwa przy czystym zamknięciu.
+- `data/settings.json` — ustawienia globalne.
+- `data/secrets.json` — `{"opencodeApiKey": "..."}` (0600, nigdy do logów).
+- `data/companions/<id>/settings.json` — nadpisania per postać.
+- `data/companions/<id>/memory.db` — pamięć (SQLite).
+- `data/logs/` — `core.log`, `latency.jsonl`, `autonomy.jsonl`.
+- `data/voices/<voice-profile>/` — klipy referencyjne (opcjonalne, poza repo).
+
+Env Core: `CHARMY_DATA_DIR` (domyślnie `<repo>/data`), `CHARMY_REPO_ROOT` (domyślnie katalog 2 poziomy nad `services/core`), `CHARMY_TTS_DISABLE=1` (wyłącza worker TTS), `CHARMY_AUTONOMY_DISABLE=1` (wyłącza pętlę autonomii; do testów).
+
+## 3. WebSocket Core
+
+- Core: HTTP `127.0.0.1:<port>` (losowy port), `GET /health` → `{"ok": true, "name": "charmy-core", "version": "0.1.0"}`; WS `ws://127.0.0.1:<port>/ws`.
+- Koperta: `{"type": "<str>", "payload": { ... }}` (bez `id`).
+- Handshake: klient wysyła `hello` `{"token": "<z runtime.json>"}`. Zły token → zamknięcie kodu 4401. Po poprawnym `hello` Core wysyła `init`. Wielu klientów (panel + overlay) dozwolonych; broadcast do wszystkich.
+- Klient może wysyłać `ping` → Core odpowiada `pong` `{}`.
+
+### 3.1. Komunikaty klient → Core
+
+| type | payload | opis |
+|---|---|---|
+| `hello` | `{token}` | autoryzacja |
+| `user.text` | `{text, companionId?}` | wiadomość tekstowa (companionId opcjonalny = aktywna postać) |
+| `ptt.audio` | `{audioBase64, mime: "audio/wav", companionId?}` | nagranie PTT (WAV PCM16 mono 16 kHz); Core transkrybuje i kontynuuje jak `user.text` |
+| `companion.activate` | `{companionId}` | przełączenie aktywnej postaci (stan, pamięć, LLM — bez restartu) |
+| `settings.update` | `{scope: "global"\|"companion", companionId?, patch}` | częściowy patch; Core scala i broadcastuje `snapshot` |
+| `apikey.set` | `{provider: "opencode", key}` | zapis klucza do `data/secrets.json` |
+| `interaction` | `{companionId?, kind, zone?}` | `kind`: `poke`\|`pat`\|`drag_start`\|`drag_end`; `zone`: `head`\|`cheek`\|`body` |
+| `stage.ready` | `{companionId, renderer, model}` | overlay załadował scenę; Core może wysłać powitanie |
+| `llm.test` | `{provider, model, apiKey?}` | test połączenia (bez zapisu klucza) |
+| `tts.test` | `{companionId?, text?}` | test syntezy głosu aktywnej/podanej postaci |
+| `memory.query` | `{companionId?}` | prosi o `memory.snapshot` |
+| `memory.delete` | `{companionId?, kind, id}` | `kind`: `fact`\|`episode`\|`loop`; usuwa wpis |
+| `memory.edit` | `{companionId?, kind, id, patch}` | edycja pól wpisu (np. `value`, `summary`, `text`) |
+| `memory.reset` | `{companionId?, scope: "state"\|"all"}` | reset stanu relacji albo czyszczenie całej pamięci |
+| `context.update` | `{idleSeconds, activeApp?, activeTitle?, music?}` | kontekst z Electrona (co ~15 s); używany przez autonomię |
+| `autonomy.dnd` | `{minutes}` | DND na N minut (0 = wyłącz) |
+| `autonomy.mute` | `{muted}` | wyciszenie mowy autonomicznej |
+| `playback` | `{companionId, lineId, event}` | informacyjnie (start/end) |
+
+### 3.2. Komunikaty Core → klient
+
+| type | payload | opis |
+|---|---|---|
+| `init` | `{version, snapshot, health}` | odpowiedź na `hello` |
+| `snapshot` | `{activeCompanionId, companions, settings, autonomy}` | pełny stan po każdej zmianie |
+| `state` | `{companionId, state}` | `idle`\|`listening`\|`transcribing`\|`thinking`\|`speaking` |
+| `transcript` | `{companionId, turnId, text, lang}` | wynik ASR (tylko po `ptt.audio`) |
+| `utterance.line` | `{turnId, companionId, lineId, index, ja, gloss, emotion, intensity, motion}` | linia odpowiedzi; `lineId` unikalny w obrębie turnu (np. `<turnId>-0`) |
+| `audio.line` | `{turnId, companionId, lineId, format: "wav", dataBase64}` | WAV (PCM16) dla linii; zawsze po `utterance.line` |
+| `audio.none` | `{turnId, companionId, lineId, reason}` | gdy TTS nie jest dostępny (desktop pokazuje sam dymek) |
+| `utterance.end` | `{turnId, companionId}` | koniec turnu (wszystkie linie wysłane) |
+| `expression` | `{companionId, emotion, intensity, motion?}` | reakcja bez mowy (np. `pat` bez linii) |
+| `error` | `{code, message, hint?, turnId?}` | błąd; desktop pokazuje toast |
+| `toast` | `{level: "info"\|"warn"\|"error", message}` | komunikat informacyjny |
+| `llm.test.result` | `{ok, detail, latencyMs?}` | odpowiedź na `llm.test` |
+| `tts.test.result` | `{ok, detail, latencyMs?}` | odpowiedź na `tts.test`; desktop gra audio, jeśli przyszło jako `utterance.line`/`audio.line` z turnId `tts-test-*` |
+| `memory.snapshot` | `{companionId, facts, episodes, loops, state}` | odpowiedź na `memory.query` i po zmianach pamięci |
+| `autonomy.decision` | `{companionId, trigger, speak, reason, at}` | log decyzji autonomii |
+| `pong` | `{}` | odpowiedź na `ping` |
+
+Uwagi:
+- Turny autonomii, powitania i reakcji używają tego samego formatu `utterance.line` / `audio.line` / `audio.none` / `utterance.end` (z `turnId` np. `greet-1`, `auto-3`, `react-5`). Desktop obsługuje je jednolicie.
+- `state` dotyczy aktywnej postaci (desktop ignoruje stany innych companionów).
+- Powitanie: po `stage.ready` dla aktywnej postaci (raz na aktywację) Core wysyła `greeting` z `pack.yaml` jako turn `greet-<n>` (jeśli autonomia nie jest wyłączona).
+
+### 3.3. Kształt obiektów
+
+**Companion** (w `snapshot.companions[]`):
+
+```json
+{
+  "id": "kana",
+  "name": "Arima Kana",
+  "tagline": "Cięty język, duma aktorska i tsundere z miękkim środkiem.",
+  "adult": false,
+  "relationship": {"mode": "friend", "canon": "arima-kana"},
+  "avatar": {"type": "live2d", "model": "haru", "scale": 1.0},
+  "voice": {"profile": "kana", "engine": "qwen3-tts", "mode": "placeholder", "placeholderVoice": "ono_anna", "refAudio": null, "refText": null},
+  "llm": {"provider": "ollama", "model": "mistral:latest"},
+  "bubble": {"language": "en"},
+  "autonomy": {"level": "gentle", "triggers": ["startup", "return", "idle", "late_night"]},
+  "active": true
+}
+```
+
+**Settings** (`snapshot.settings`):
+
+```json
+{
+  "bubbleLanguage": "en",
+  "pttHotkey": "F9",
+  "asrLanguage": "auto",
+  "llm": {"fallbackEnabled": true},
+  "opencode": {"hasKey": false, "baseUrl": "https://opencode.ai/inference/go", "apiKeyMasked": ""},
+  "autonomy": {"master": true, "dndMinutes": 15},
+  "privacy": {"screenCapture": false}
+}
+```
+
+**Autonomy** (`snapshot.autonomy`): `{"dndUntil": null, "muted": false}`.
+
+**Health** (`init.health`): `{"llm": {"ok": bool, "provider": "...", "model": "...", "detail": "..."}, "tts": {"ok": bool, "detail": "..."}, "asr": {"ok": bool, "detail": "..."}}`.
+
+**Memory snapshot**: `{"companionId": "kana", "facts": [{"id": 1, "subject": "user", "predicate": "name", "value": "Łukasz", "importance": 0.9, "valid_to": null, "created_at": "..."}], "episodes": [{"id": 1, "ts": "...", "summary": "...", "valence": 0.3, "importance": 0.6}], "loops": [{"id": 1, "text": "...", "due_at": null, "status": "open"}], "state": {"affinity": 0.5, "trust": 0.5, "annoyance": 0.1, "energy": 0.7, "valence": 0.1}}`.
+
+### 3.4. Limity i zachowanie
+
+- `user.text` / `ptt.audio` w trakcie trwającej tury: anuluj bieżącą turę (nowy `turnId`) i zacznij nową.
+- Błąd LLM: `error` + `state: idle` + `utterance.end` (jeśli turn był rozpoczęty).
+- Brak TTS: każda linia dostaje `audio.none` z `reason` (np. `"tts_unavailable"`, `"tts_error"`), turn kończy się normalnie.
+- Odpowiedź LLM zawsze przechodzi przez parser linii (`ja`, `gloss`, `emotion`, `intensity`, `motion`); fallback tekstowy gdy model nie zwróci JSON.
+- Prompt zawiera: zasady formatu i języków (odpowiedź po japońsku, gloss w języku `bubble.language`), personę, przykłady, stan, wybrane wspomnienia, historię (ostatnie ≤ 12 tur), kontekst czasu.
+- Pamięć: SQLite per companion; ekstrakcja faktów po turze przez LLM (przy błędzie po prostu pomiń); embeddingi opcjonalne (gdy `fastembed` niedostępny — działa FTS5).
+- Autonomia: pętla co ~20 s (env `CHARMY_AUTONOMY_TICK_S`), domyślna cisza; triggery z cooldownami; budżety z ustawień; NIE odzywa się w trakcie tury użytkownika; log do `data/logs/autonomy.jsonl`.
+
+## 4. Pack companiona
+
+`packs/companions/<id>/pack.yaml` — pola wymagane:
+
+```yaml
+schema: 1
+id: kana
+name: "Arima Kana"
+tagline: "…"
+adult: false
+relationship:
+  mode: friend            # friend | mentor | romance
+  canon: arima-kana       # arima-kana | original
+  boundaries: [no-romance, no-sexual-content]
+persona:
+  file: persona.md
+  examples: examples.jsonl
+avatar:
+  type: live2d            # live2d | vrm
+  model: haru             # live2d: haru ; vrm: vrm-sample
+  scale: 1.0
+voice:
+  profile: kana
+  engine: qwen3-tts
+  placeholder_voice: ono_anna
+  ref_audio: null         # ścieżka względem repo lub null
+  ref_text: null
+llm:
+  provider: ollama        # ollama | opencode-go
+  model: mistral:latest
+bubble:
+  language: en            # en | pl | ja
+autonomy:
+  level: gentle           # off | gentle | active
+  triggers: [startup, return, idle, late_night, active_app]
+  apps: []                # klasy okien dla active_app
+greeting:
+  ja: "……何よ、やっと来たの？"
+  gloss: "...What? Finally decided to show up?"
+  emotion: teasing
+  intensity: 0.5
+  motion: greet
+```
+
+`examples.jsonl` — każda linia: `{"user": "<wypowiedź użytkownika>", "lines": [{"ja": "...", "gloss": "...", "emotion": "teasing", "intensity": 0.6, "motion": "turn_away"}]}` (10–14 przykładów, w tym 2–3 z wejściem po angielsku i 1–2 po japońsku; `gloss` po angielsku — kontekst polski/angielski; bez treści seksualnych).
+
+`events.yaml`:
+
+```yaml
+reactions:
+  poke_head:
+    cooldown_s: 20
+    variants:
+      - {ja: "痛っ……何すんのよ！", gloss: "Ow... What do you think you're doing?!", emotion: angry, intensity: 0.8, motion: shake}
+  poke_cheek: {cooldown_s: 15, variants: [...]}
+  poke_body:  {cooldown_s: 15, variants: [...]}
+  pat:        {cooldown_s: 25, variants: [...]}
+  drag_start: {cooldown_s: 30, variants: [...]}
+  drag_end:   {cooldown_s: 20, variants: [...]}
+```
+
+Cooldowny i warianty (min. 3 na klucz) są wymagane dla wszystkich sześciu kluczy.
+
+## 5. TTS worker (Qwen3-TTS)
+
+- Katalog `services/tts-qwen/` (własne env `uv`, Python 3.12); uruchomienie:
+  `uv run --project services/tts-qwen python worker.py --host 127.0.0.1 --port <port>` (cwd = katalog repo).
+- `GET /health` → `{"ok": true, "engine": "qwen3-tts", "loaded": bool, "models": {...}}`.
+- `POST /synthesize` JSON:
+  `{"text": "...", "language": "Japanese", "mode": "custom"|"clone", "speaker": "Ono_Anna", "instruct": null, "ref_audio": "/abs/path.wav", "ref_text": "..."}`
+  → `200`, `Content-Type: audio/wav` (PCM16 mono, 24 kHz), nagłówek `X-Synth-Ms`.
+  `custom` = Qwen3-TTS CustomVoice (wbudowany głos, np. `Ono_Anna`); `clone` = Qwen3-TTS Base z `ref_audio` + `ref_text` (ścieżka lokalna lub URL; Core podaje ścieżkę).
+- Błędy: `4xx/5xx` z JSON `{"detail": "..."}`; ładowanie modeli lazy (pierwszy request może trwać dłużej); opcjonalnie `POST /unload`.
+- Worker wybiera model 0.6B (szybkość) albo 1.7B (jakość) przez env `CHARMY_TTS_MODEL`; domyślnie 0.6B.
+- Klipy referencyjne i wygenerowane próbki lądują w `data/voices/` (poza repo).
+
+## 6. Desktop (Electron)
+
+- `apps/desktop`: Electron + TypeScript + React + Vite. Dwa okna: panel (`index.html`, ~1040×720) i overlay (`overlay.html`, przezroczysty, always-on-top, click-through poza sylwetką/dymkiem).
+- Overlay renderuje awatar wg `companion.avatar.type`:
+  - `live2d` + `model: "haru"` → `public/avatars/live2d/haru/haru_greeter_t03.model3.json` (`pixi-live2d-display` + Cubism Core),
+  - `vrm` + `model: "vrm-sample"` → `public/avatars/vrm/sample.vrm` (`three.js` + `@pixiv/three-vrm`).
+- Emocje: `neutral, happy, teasing, soft, annoyed, angry, sad, surprised, shy, thinking, pout`. Ruchy: `greet, nod, shake, laugh, tease, turn_away, pout, think` (nieznane ignorowane).
+- Overlay odpowiada za: dymek (`gloss` lub `ja` w trybie `ja`), typewriter zsynchronizowany z audio, wskaźnik stanu, pasek tekstowy, PTT (nagrywanie WAV 16 kHz mono), audio (WebAudio), lipsync, strefy dotyku (wysyła `interaction`), pozycję okna (przeciąganie).
+- Panel: karty postaci, ustawienia globalne i per postać, pamięć, log decyzji autonomii (jeśli przyszły), onboarding (uproszczony).
+- Electron main: spawnuje Core (jeśli nie działa), czyta `data/runtime.json`, udostępnia preload (`window.charmy.getRuntime()`, `window.charmy.openExternal()`), tray, skrót PTT (globalny), synchronizuje `context.update` co ~15 s (idle z `powerMonitor`, aktywna aplikacja przez `xdotool`).
