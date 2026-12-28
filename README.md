@@ -112,6 +112,16 @@ Paczki companionów (M3-01): eksport `kana-20261228-182514.zip` (12.6 KB, tylko 
 
 Edytor persony (M3-02): status „Wczytano personę z paczki: 12724 znaków, 20 przykładów”, edycja persony (12821/20000 znaków) i pierwszego przykładu, podgląd promptu (23208 znaków · ~7736 tok. · persona 12821/12821 · przykłady 20/20), test przez mock LLM (2 linie, JSON OK) i zapis z backupem `data/backups/packs/kana-20261228-184507`.
 
+| Inspektor mapowań awatara (M3-03) — Live2D: Haru, 19 plików · 3.0 MB | Po kliknięciu emocji „przekomarzanie” (teasing) |
+|---|---|
+| ![Inspektor mapowań — Live2D](.docs/screenshots/M3-13-panel-avatar-live2d.png) | ![Inspektor mapowań — aktywny teasing](.docs/screenshots/M3-14-panel-avatar-live2d-active.png) |
+
+| Przewinięte mapowania — 11 emocji, intensywność 0.60, ruchy proceduralne | VRM 3D — Kurose Shiori (VRoid AvatarSample_A, wagi ekspresji) |
+|---|---|
+| ![Inspektor mapowań — tabele i suwak](.docs/screenshots/M3-15-panel-avatar-mappings.png) | ![Inspektor mapowań — VRM 3D](.docs/screenshots/M3-16-panel-avatar-vrm.png) |
+
+Inspektor mapowań awatara (M3-03): podgląd na żywo Live2D/VRM w panelu (ta sama klasa sceny co overlay), 11 emocji, suwak intensywności, mapa parametrów Cubism (np. `teasing · 0.60`: `EyeLSmile = 0.39`, `EyeRSmile = 0.54`, `MouthForm = 0.4`, `Cheek = 0.2`, 42 parametry live) i wagi ekspresji VRM (`happy = 0.578`, `relaxed = 0.082`, 15 parametrów live); mapowania pochodzą z jednego `avatar-mappings.json`.
+
 Więcej (w tym indeks i sposób powstawania zrzutów): [`.docs/screenshots/README.md`](.docs/screenshots/README.md).
 
 ## Co działa teraz
@@ -174,7 +184,7 @@ Cała dokumentacja żyje w [`.docs/`](.docs/README.md):
 | [`.docs/SETUP.md`](.docs/SETUP.md) | Co przygotować, jak uruchomić, testować i rozwiązywać problemy |
 | [`.docs/FAQ.md`](.docs/FAQ.md) | FAQ użytkownika: uruchomienie, klucze, głos, PTT, pamięć/backupy, autonomia, diagnostyka, prywatność |
 | [`CHANGELOG.md`](CHANGELOG.md) | Historia zmian (wersja 0.1.0, kamienie M0–M3, Dodane/Zmienione/Naprawione/Bezpieczeństwo) |
-| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (42 plików, osadzone obrazy) |
+| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (46 plików, osadzone obrazy) |
 | [`tools/evals/`](tools/evals/README.md) | Harness ewaluacji persony, scenariusze, metryki, wyniki i rekomendacje |
 
 ## Stack
