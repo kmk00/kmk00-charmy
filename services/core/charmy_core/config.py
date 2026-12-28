@@ -64,6 +64,8 @@ DEFAULT_GLOBAL_SETTINGS: dict = {
         "idleProbability": 0.35,
         "idleThresholdS": 900,
         "returnThresholdS": 1800,
+        "focusMode": "off",
+        "minGapS": 900,
     },
     "privacy": {"screenCapture": False},
 }

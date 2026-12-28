@@ -113,7 +113,17 @@ export interface Settings {
   asrLanguage: 'auto' | 'pl' | 'en' | 'ja';
   llm: { fallbackEnabled: boolean };
   opencode: { hasKey: boolean; baseUrl: string; apiKeyMasked: string };
-  autonomy: { master: boolean; dndMinutes: number; hourlyBudget?: number; dailyBudget?: number };
+  autonomy: {
+    master: boolean;
+    dndMinutes: number;
+    hourlyBudget?: number;
+    dailyBudget?: number;
+    idleProbability?: number;
+    idleThresholdS?: number;
+    returnThresholdS?: number;
+    focusMode?: 'off' | 'work' | 'study' | 'relax';
+    minGapS?: number;
+  };
   privacy: { screenCapture: boolean };
   [key: string]: unknown;
 }
@@ -129,6 +139,8 @@ export interface AutonomyDecision {
 export interface AutonomyState {
   dndUntil: string | null;
   muted: boolean;
+  focusMode?: string;
+  history?: AutonomyDecision[];
 }
 
 export interface Snapshot {

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import random
 import time
@@ -35,6 +36,27 @@ COOLDOWN_IDLE_S = 1500.0
 COOLDOWN_ACTIVE_APP_S = 900.0
 LATE_NIGHT_START_MIN = 30  # 00:30
 LATE_NIGHT_END_MIN = 5 * 60  # 05:00
+
+#: M2-08: tryby skupienia (globalne ustawienie ``autonomy.focusMode``).
+FOCUS_MODES = ("off", "work", "study", "relax")
+#: Dozwolone triggery w trybie skupienia (None = bez zmian).
+FOCUS_TRIGGERS: dict[str, set[str] | None] = {
+    "work": {"open_loop", "return"},
+    "study": {"open_loop", "return", "late_night"},
+    "relax": None,
+}
+#: Instrukcja trybu skupienia dokładana do promptu dyrektora.
+FOCUS_PROMPTS: dict[str, str] = {
+    "work": "Focus mode WORK — the user is working: be very brief (1 short line), no small talk, no nagging; speak only if it is truly helpful or a due loop really matters.",
+    "study": "Focus mode STUDY — the user is studying: keep it short and encouraging, no distractions.",
+    "relax": "Focus mode RELAX — the user is relaxing: warm, playful tone is welcome and you may be a bit more talkative.",
+}
+RELAX_IDLE_BONUS = 0.15
+#: Nie odzywaj się z triggera ``idle``, jeśli użytkownik pisał w ciągu ostatnich 7 minut.
+IDLE_AFTER_TURN_S = 420.0
+HISTORY_LIMIT = 12
+HISTORY_PROMPT_LIMIT = 6
+HISTORY_SNAPSHOT_LIMIT = 8
 
 
 @dataclass
@@ -110,6 +132,8 @@ class AutonomyManager:
         self._speak_times: list[float] = []
         self._recent_lines: list[str] = []
         self._task: asyncio.Task | None = None
+        self._history: list[dict[str, Any]] = []
+        self._load_history()
 
     # ------------------------------------------------------------- lifecycle
     async def start(self) -> None:
@@ -158,11 +182,85 @@ class AutonomyManager:
     def set_muted(self, muted: bool) -> None:
         self.muted = bool(muted)
 
+    # ------------------------------------------------- historia decyzji (M2-08)
+    def _load_history(self) -> None:
+        """Wczytuje ostatnie decyzje z ``autonomy.jsonl`` (dyrektor z historią decyzji)."""
+        try:
+            if not self.log_path.is_file():
+                self._history = []
+                return
+            entries: list[dict[str, Any]] = []
+            for line in self.log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    raw = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(raw, dict) and raw.get("trigger"):
+                    entries.append(
+                        {
+                            "ts": str(raw.get("ts") or ""),
+                            "companionId": str(raw.get("companionId") or ""),
+                            "trigger": str(raw.get("trigger")),
+                            "speak": bool(raw.get("speak")),
+                            "reason": str(raw.get("reason") or ""),
+                        }
+                    )
+            self._history = entries[-HISTORY_LIMIT:]
+        except Exception:  # pragma: no cover - uszkodzony plik logu nie może psuć autonomii
+            self._history = []
+
+    def focus_mode(self) -> str:
+        """Aktualny tryb skupienia z ustawień globalnych (``off``/``work``/``study``/``relax``)."""
+        try:
+            raw = str((self.orch.settings.global_values.get("autonomy") or {}).get("focusMode") or "off")
+        except Exception:
+            return "off"
+        return raw if raw in FOCUS_MODES else "off"
+
+    def _prompt_history(self, now: float) -> list[dict[str, Any]]:
+        """Ostatnie decyzje w formacie dla promptu dyrektora (z wiekiem w minutach)."""
+        out: list[dict[str, Any]] = []
+        for entry in self._history[-HISTORY_PROMPT_LIMIT:]:
+            minutes_ago: float | None = None
+            try:
+                dt = datetime.fromisoformat(str(entry.get("ts") or "").replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                minutes_ago = max(0.0, round((now - dt.timestamp()) / 60.0, 1))
+            except ValueError:
+                minutes_ago = None
+            out.append(
+                {
+                    "minutesAgo": minutes_ago,
+                    "trigger": entry.get("trigger", ""),
+                    "speak": bool(entry.get("speak")),
+                    "reason": entry.get("reason", ""),
+                }
+            )
+        return out
+
     def snapshot(self) -> dict[str, Any]:
         dnd_iso: str | None = None
         if self.dnd_until is not None and self.clock() < self.dnd_until:
             dnd_iso = datetime.fromtimestamp(self.dnd_until, tz=timezone.utc).isoformat(timespec="seconds")
-        return {"dndUntil": dnd_iso, "muted": self.muted}
+        return {
+            "dndUntil": dnd_iso,
+            "muted": self.muted,
+            "focusMode": self.focus_mode(),
+            "history": [
+                {
+                    "at": entry.get("ts"),
+                    "companionId": entry.get("companionId"),
+                    "trigger": entry.get("trigger"),
+                    "speak": bool(entry.get("speak")),
+                    "reason": entry.get("reason"),
+                }
+                for entry in reversed(self._history[-HISTORY_SNAPSHOT_LIMIT:])
+            ],
+        }
 
     def on_context(self, payload: dict[str, Any]) -> None:
         """Aktualizuje kontekst z ``context.update`` i uzbraja triggery return/active_app."""
@@ -268,6 +366,15 @@ class AutonomyManager:
         daily_budget = int(auto_conf.get("dailyBudget", 12))
         if self._hour_count(now) >= hourly_budget or len(self._speak_times) >= daily_budget:
             return
+        # M2-08: minimalny odstęp między dowolnymi odzywkami autonomicznymi (minGapS, dom. 15 min).
+        min_gap = max(0.0, float(auto_conf.get("minGapS", 900)))
+        if self._speak_times and (now - self._speak_times[-1]) < min_gap:
+            return
+        # M2-08: tryb skupienia zawęża listę triggerów (work/study) albo wzmacnia skłonność do idle (relax).
+        focus = self.focus_mode()
+        focus_allowed = FOCUS_TRIGGERS.get(focus)
+        if focus_allowed is not None:
+            triggers = triggers & focus_allowed
         self._startup_consumed(cid, triggers)
         ctx = self.context
         chosen: tuple[str, dict[str, Any]] | None = None
@@ -326,9 +433,21 @@ class AutonomyManager:
         if chosen is None and "idle" in triggers:
             threshold = float(auto_conf.get("idleThresholdS", 900))
             idle_seconds = float(ctx.get("idleSeconds") or 0.0)
-            if idle_seconds >= threshold and self._cooldown_ok("idle", COOLDOWN_IDLE_S, now):
+            recent_chat = False
+            try:
+                last_ts = self.orch.memory.store(cid).last_user_turn_at()
+                if last_ts:
+                    last_dt = datetime.fromisoformat(last_ts.replace("Z", "+00:00"))
+                    if last_dt.tzinfo is None:
+                        last_dt = last_dt.replace(tzinfo=timezone.utc)
+                    recent_chat = (now - last_dt.timestamp()) < IDLE_AFTER_TURN_S
+            except Exception:
+                recent_chat = False
+            if idle_seconds >= threshold and not recent_chat and self._cooldown_ok("idle", COOLDOWN_IDLE_S, now):
                 self._mark("idle", now)
                 probability = float(auto_conf.get("idleProbability", 0.35))
+                if focus == "relax":
+                    probability = min(1.0, probability + RELAX_IDLE_BONUS)
                 roll = self.random() if callable(self.random) else random.random()
                 if roll <= probability:
                     chosen = ("idle", {"idleSeconds": idle_seconds})
@@ -359,7 +478,16 @@ class AutonomyManager:
             memory_retrieval = {"facts": [], "episodes": [], "loops": meta.get("loops", [])}
 
         messages = build_director_messages(
-            pack, eff, trigger, state, ctx, memory_retrieval, self._recent_lines, now_text
+            pack,
+            eff,
+            trigger,
+            state,
+            ctx,
+            memory_retrieval,
+            self._recent_lines,
+            now_text,
+            history=self._prompt_history(now),
+            focus_instruction=FOCUS_PROMPTS.get(focus),
         )
         opts = ChatOptions(
             temperature=0.6,
@@ -421,6 +549,16 @@ class AutonomyManager:
             "reason": decision.reason,
         }
         append_jsonl(self.log_path, entry)
+        self._history.append(
+            {
+                "ts": at,
+                "companionId": companion_id,
+                "trigger": trigger,
+                "speak": speak,
+                "reason": decision.reason,
+            }
+        )
+        self._history = self._history[-HISTORY_LIMIT:]
         await self.orch.hub.broadcast(
             "autonomy.decision",
             {"companionId": companion_id, "trigger": trigger, "speak": speak, "reason": decision.reason, "at": at},

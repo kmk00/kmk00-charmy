@@ -162,6 +162,12 @@ const RELATION_LABELS: Record<string, string> = {
   mentor: 'mentor / uczeń',
   romance: 'romans (tylko dorosłe, oryginalne postacie)',
 };
+const FOCUS_LABELS: Record<string, string> = {
+  off: 'wyłączony',
+  work: 'praca',
+  study: 'nauka',
+  relax: 'relaks',
+};
 const STATE_LABELS: Record<string, string> = {
   affinity: 'Sympatia',
   trust: 'Zaufanie',
@@ -407,8 +413,12 @@ export function App() {
       const { type, payload } = ev;
       switch (type) {
         case 'init': {
-          setSnapshot(payload.snapshot as Snapshot);
+          const initSnap = payload.snapshot as Snapshot;
+          setSnapshot(initSnap);
           if (payload.health) setHealth(payload.health as Health);
+          // M2-08: dyrektor z historią decyzji — panel startuje z ostatnimi decyzjami z autonomii (nowsze pierwsze)
+          const hist = initSnap?.autonomy?.history;
+          if (Array.isArray(hist)) setAutonomyLog(hist as AutonomyDecision[]);
           break;
         }
         case 'snapshot': {
@@ -832,10 +842,15 @@ export function App() {
             </div>
           </div>
 
-          <div className="panel-card">
+          <div className="panel-card" data-autonomy="card">
             <div className="card-head">
               <h3>Autonomia</h3>
               <div className="btn-row">
+                {autonomy?.focusMode && autonomy.focusMode !== 'off' && (
+                  <span className="mini-badge warn" data-autonomy="focus-badge">
+                    tryb: {FOCUS_LABELS[autonomy.focusMode] ?? autonomy.focusMode}
+                  </span>
+                )}
                 {settings?.autonomy?.master === false ? (
                   <span className="mini-badge off">wyłączona</span>
                 ) : autonomy?.dndUntil ? (
@@ -861,14 +876,15 @@ export function App() {
               )}
             </div>
             {autonomyLog.length === 0 ? (
-              <div className="muted small-note">Brak decyzji w tej sesji. Gdy postać sama zdecyduje się odezwać (albo przemilczeć), zobaczysz to tutaj.</div>
+              <div className="muted small-note">Brak zapisanych decyzji. Gdy postać sama zdecyduje się odezwać (albo przemilczeć), zobaczysz to tutaj — także po restarcie (historia z <span className="mono">autonomy.jsonl</span>).</div>
             ) : (
-              <ul className="decision-list">
-                {autonomyLog.slice(0, 4).map((d, i) => (
-                  <li key={`${d.at}-${i}`}>
+              <ul className="decision-list" data-autonomy="history">
+                {autonomyLog.slice(0, 6).map((d, i) => (
+                  <li key={`${d.at}-${i}`} data-autonomy-decision={i}>
                     <span className={`decision-badge ${d.speak ? 'speak' : 'silent'}`}>{d.speak ? 'odezwała się' : 'milczy'}</span>
                     <span className="decision-trigger">{d.trigger}</span>
                     <span className="decision-reason">{d.reason}</span>
+                    {d.at ? <span className="decision-time">{String(d.at).slice(11, 16)}</span> : null}
                   </li>
                 ))}
               </ul>
@@ -1381,6 +1397,30 @@ function GlobalSettingsModal({
               )}
             </div>
           </div>
+          <div className="setting-line" data-autonomy="focus-setting">
+            <div>
+              <div className="setting-title">Tryb skupienia</div>
+              <div className="field-hint">
+                <strong>Praca</strong> i <strong>nauka</strong> wyciszają start, bezczynność, późną noc i aplikacje (zostają zaległe wątki i powrót po długiej przerwie; nauka dopuszcza też późną noc); <strong>relaks</strong> zwiększa szansę odezwania się z bezczynności (+15%) i pozwala na cieplejszy ton. Dyrektor dostaje instrukcję trybu w prompcie.
+              </div>
+            </div>
+            <div className="btn-row focus-modes">
+              {(['off', 'work', 'study', 'relax'] as const).map((mode) => {
+                const active = (settings.autonomy?.focusMode ?? 'off') === mode;
+                return (
+                  <button
+                    key={mode}
+                    data-autonomy-focus={mode}
+                    className={`btn small ${active ? 'primary' : 'ghost'}`}
+                    aria-pressed={active}
+                    onClick={() => updateGlobal({ autonomy: { focusMode: mode } })}
+                  >
+                    {FOCUS_LABELS[mode]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <div className="field-row">
             <Field label="Budżet odzywek na godzinę">
               <DraftInput
@@ -1403,7 +1443,29 @@ function GlobalSettingsModal({
               />
             </Field>
           </div>
-          <div className="info-box">Domyślnie postać milczy, chyba że ma coś sensownego do powiedzenia. Każda decyzja (również „milczę”) jest logowana w panelu „Autonomia” i w <span className="mono">data/logs/autonomy.jsonl</span>.</div>
+          <div className="field-row">
+            <Field label="Minimalny odstęp między odzywkami (s)" hint="Po każdej autonomicznej wypowiedzi kolejna nie nastąpi wcześniej niż po tym czasie — bez względu na trigger (domyślnie 900 s = 15 min).">
+              <div data-autonomy="min-gap">
+                <DraftInput
+                  value={String(settings.autonomy?.minGapS ?? 900)}
+                  onCommit={(v) => {
+                    const n = Math.max(0, Math.min(86400, Number(v) || 0));
+                    updateGlobal({ autonomy: { minGapS: n } });
+                  }}
+                />
+              </div>
+            </Field>
+            <Field label="Próg bezczynności (s)" hint="Po ilu sekundach bezczynności może zadziałać trigger idle (domyślnie 900 s).">
+              <DraftInput
+                value={String(settings.autonomy?.idleThresholdS ?? 900)}
+                onCommit={(v) => {
+                  const n = Math.max(60, Math.min(86400, Number(v) || 900));
+                  updateGlobal({ autonomy: { idleThresholdS: n } });
+                }}
+              />
+            </Field>
+          </div>
+          <div className="info-box">Domyślnie postać milczy, chyba że ma coś sensownego do powiedzenia. Dyrektor widzi ostatnie decyzje (z <span className="mono">data/logs/autonomy.jsonl</span>), żeby się nie powtarzać; trigger <span className="mono">idle</span> nie odzywa się w ciągu 7 minut po Twojej wiadomości. Każda decyzja (również „milczę”) jest logowana w panelu „Autonomia” i w <span className="mono">data/logs/autonomy.jsonl</span>.</div>
         </>
       )}
 

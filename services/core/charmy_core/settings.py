@@ -151,8 +151,10 @@ def _validate_global_patch(patch: Any) -> dict[str, Any]:
                     res[k] = int(_check_number(v, field, 0, 1000, integer=True))
                 elif k == "idleProbability":
                     res[k] = float(_check_number(v, field, 0, 1))
-                elif k in {"idleThresholdS", "returnThresholdS"}:
+                elif k in {"idleThresholdS", "returnThresholdS", "minGapS"}:
                     res[k] = float(_check_number(v, field, 0, 86400))
+                elif k == "focusMode":
+                    res[k] = _check_enum(v, ("off", "work", "study", "relax"), field)
                 else:
                     raise SettingsError(f"Nieznane pole '{field}'.")
             out[key] = res

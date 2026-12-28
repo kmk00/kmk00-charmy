@@ -2436,6 +2436,104 @@ async function runMemoryV2Scenario(client: AutoCoreClient, dir: string): Promise
   await sleep(400);
 }
 
+async function runAutonomyV2Scenario(client: AutoCoreClient, dir: string): Promise<void> {
+  log('[auto] scenario: autonomyv2');
+  if (!panelWin) return;
+  const js = async (code: string): Promise<any> => {
+    try {
+      return await panelWin!.webContents.executeJavaScript(code, true);
+    } catch (err) {
+      log('[auto] autonomyv2 js error:', String(err), '||', code.replace(/\s+/g, ' ').slice(0, 120));
+      throw err;
+    }
+  };
+  const textOf = async (sel: string): Promise<string> =>
+    String(await js(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); return el ? el.innerText : ''; })()`));
+  const scrollTo = async (sel: string, block: ScrollLogicalPosition = 'center'): Promise<void> => {
+    await js(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (el) el.scrollIntoView({ block: ${JSON.stringify(block)} }); })()`);
+    await sleep(400);
+  };
+
+  // 1) Ustawienia globalne → Autonomia: tryb skupienia + minimalny odstęp
+  panelWin.webContents.send('charmy:automation', { action: 'ui.global', tab: 'autonomy' });
+  await sleep(1000);
+  const deadline = Date.now() + 8000;
+  let ready = false;
+  while (Date.now() < deadline) {
+    ready = Boolean(await js(`!!document.querySelector('[data-autonomy-focus="work"]')`));
+    if (ready) break;
+    await sleep(200);
+  }
+  await sleep(300);
+  const before = {
+    focusText: await textOf('[data-autonomy="focus-setting"]'),
+    active: await js(
+      `(() => Array.from(document.querySelectorAll('[data-autonomy-focus]')).filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('data-autonomy-focus')))()`,
+    ),
+  };
+  const clicked = await js(`(() => {
+    const b = document.querySelector('[data-autonomy-focus="work"]');
+    if (b && !b.disabled) { b.click(); return true; }
+    return false;
+  })()`);
+  let active = '';
+  const d2 = Date.now() + 6000;
+  while (Date.now() < d2) {
+    active = String(
+      await js(
+        `(() => Array.from(document.querySelectorAll('[data-autonomy-focus]')).filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('data-autonomy-focus')).join(','))()`,
+      ),
+    );
+    if (active === 'work') break;
+    await sleep(150);
+  }
+  await sleep(600);
+  await scrollTo('[data-autonomy="focus-setting"]', 'center');
+  await sleep(400);
+  await captureWindow(panelWin, dir, 'autonomyv2-1-focus-settings.png');
+  const settingsInfo = await js(`(() => ({
+    focusText: (document.querySelector('[data-autonomy="focus-setting"]') || {}).innerText || '',
+    minGapValue: (document.querySelector('[data-autonomy="min-gap"] input') || {}).value || '',
+    active: Array.from(document.querySelectorAll('[data-autonomy-focus]')).filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.getAttribute('data-autonomy-focus')),
+  }))()`);
+
+  // 2) Panel główny: karta Autonomia z badge trybu i historią decyzji (z autonomy.jsonl)
+  panelWin.webContents.send('charmy:automation', { action: 'ui.close' });
+  await sleep(800);
+  const cardDeadline = Date.now() + 8000;
+  let cardReady = false;
+  while (Date.now() < cardDeadline) {
+    cardReady = Boolean(await js(`!!document.querySelector('[data-autonomy="card"]')`));
+    if (cardReady) break;
+    await sleep(200);
+  }
+  await sleep(400);
+  await scrollTo('[data-autonomy="card"]', 'center');
+  await sleep(500);
+  await captureWindow(panelWin, dir, 'autonomyv2-2-panel-history.png');
+  const cardInfo = await js(`(() => ({
+    badge: (document.querySelector('[data-autonomy="focus-badge"]') || {}).innerText || '',
+    history: Array.from(document.querySelectorAll('[data-autonomy="history"] li')).map((el) => (el.innerText || '').replace(/\\s+/g, ' ').trim()),
+    cardText: (document.querySelector('[data-autonomy="card"]') || {}).innerText || '',
+  }))()`);
+
+  const snapshot = client.snapshot || {};
+  const summary = {
+    ready,
+    clicked,
+    before,
+    active,
+    settingsInfo,
+    cardReady,
+    cardInfo,
+    snapshotFocusMode: snapshot.autonomy?.focusMode ?? null,
+    snapshotHistoryLen: Array.isArray(snapshot.autonomy?.history) ? snapshot.autonomy.history.length : 0,
+  };
+  log('[auto] autonomyv2 summary:', JSON.stringify({ ...summary, settingsInfo: { ...summary.settingsInfo, focusText: undefined }, cardInfo: { badge: cardInfo.badge, historyCount: cardInfo.history.length } }));
+  fs.writeFileSync(path.join(dir, 'autonomyv2_summary.json'), JSON.stringify(summary, null, 2));
+  fs.writeFileSync(path.join(dir, 'events.json'), JSON.stringify(client.events.map((ev) => ({ type: ev.type, payload: ev.payload })), null, 2));
+}
+
 async function runAutomation(): Promise<void> {
   const dir = process.env.CHARMY_SHOT_DIR;
   if (!dir) return;
@@ -2513,6 +2611,10 @@ async function runAutomation(): Promise<void> {
     }
     if (scenario === 'memoryv2') {
       await runMemoryV2Scenario(client, dir);
+      return;
+    }
+    if (scenario === 'autonomyv2') {
+      await runAutonomyV2Scenario(client, dir);
       return;
     }
 

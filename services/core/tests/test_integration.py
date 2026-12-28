@@ -103,7 +103,7 @@ def test_health_bad_token_and_hello_init(make_config) -> None:
             assert settings["autonomy"]["master"] is True
             assert settings["autonomy"]["dndMinutes"] == 15
             assert settings["privacy"] == {"screenCapture": False}
-            assert snap["autonomy"] == {"dndUntil": None, "muted": False}
+            assert snap["autonomy"] == {"dndUntil": None, "muted": False, "focusMode": "off", "history": []}  # M2-08: focusMode + historia decyzji
             health = payload["health"]
             assert set(health) == {"llm", "tts", "asr"}
             assert health["llm"]["ok"] is True

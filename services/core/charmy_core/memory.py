@@ -1364,6 +1364,12 @@ class MemoryStore:
             history.append({"turn_id": row["turn_id"], "user_text": row["user_text"], "lang": row["lang"], "lines": lines})
         return history
 
+    def last_user_turn_at(self) -> str | None:
+        """ISO timestamp ostatniej wiadomości użytkownika (M2-08: trigger idle nie nagabuje po świeżej rozmowie)."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT ts FROM turns WHERE role = 'user' ORDER BY id DESC LIMIT 1").fetchone()
+        return str(row["ts"]) if row is not None and row["ts"] else None
+
     # ----------------------------------------------------------- backup (M3-08)
     def export_data(self) -> dict[str, Any]:
         """Eksportuje całą pamięć companiona do przenośnego słownika (JSON)."""

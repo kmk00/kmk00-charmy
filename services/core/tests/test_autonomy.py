@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,7 @@ from charmy_core.config import Config
 from charmy_core.llm import LLMService, MockProvider
 from charmy_core.memory import MemoryManager
 from charmy_core.packs import load_packs
-from charmy_core.settings import SettingsManager
+from charmy_core.settings import SettingsError, SettingsManager
 
 from conftest import write_pack
 
@@ -433,3 +434,165 @@ async def test_director_parse_error_and_busy_after_director(tmp_path: Path) -> N
     assert decision2["speak"] is False
     assert decision2["reason"] == "user_turn_active"
     assert orch2.autonomy_turns == []
+
+
+# ------------------------------------------------------------------ M2-08: autonomia v2
+
+
+def _insert_user_turn(orch: FakeOrchestrator, ts_epoch: float) -> None:
+    store = orch.memory.store("kana")
+    ts = datetime.fromtimestamp(ts_epoch, tz=timezone.utc).isoformat(timespec="seconds")
+    conn = sqlite3.connect(store.path)
+    conn.execute("INSERT INTO sessions (id, started_at) VALUES ('s-test', ?) ON CONFLICT(id) DO NOTHING", (ts,))
+    conn.execute(
+        "INSERT INTO turns (session_id, turn_id, ts, role, user_text) VALUES ('s-test', 'turn-x', ?, 'user', 'hej')",
+        (ts,),
+    )
+    conn.commit()
+    conn.close()
+
+
+@pytest.mark.asyncio
+async def test_director_history_loaded_persisted_and_in_prompt(tmp_path: Path) -> None:
+    mgr, orch, clock, _ = _make(tmp_path, speak=False)
+    mgr._startup_done = True
+    clock["now"] = _ts(2026, 12, 28, 0, 40)
+    await mgr.tick()
+    decisions = _decisions(orch)
+    assert len(decisions) == 1 and decisions[0]["trigger"] == "late_night" and decisions[0]["speak"] is False
+    snap = mgr.snapshot()
+    assert snap["focusMode"] == "off"
+    assert len(snap["history"]) == 1
+    assert snap["history"][0]["trigger"] == "late_night" and snap["history"][0]["speak"] is False and snap["history"][0]["at"]
+
+    # nowy menedżer (np. po restarcie) wczytuje historię z autonomy.jsonl
+    cfg = Config(repo_root=tmp_path, data_dir=tmp_path / "data", packs_dir=tmp_path / "packs", token="t")
+    mgr2 = AutonomyManager(orch, cfg, clock=lambda: clock["now"], random_fn=lambda: 0.0)
+    assert len(mgr2.snapshot()["history"]) == 1
+    assert mgr2.snapshot()["history"][0]["trigger"] == "late_night"
+    mgr2._startup_done = True
+
+    # kolejna decyzja: prompt dyrektora zawiera historię, snapshot ma 2 wpisy (najnowszy pierwszy)
+    clock["now"] = _ts(2026, 12, 29, 0, 40)
+    await mgr2.tick()
+    assert len(_decisions(orch)) == 2
+    prompt = orch.mock.last_messages[-1]["content"]
+    assert "RECENT AUTONOMY DECISIONS" in prompt
+    assert "trigger=late_night" in prompt and "silent:" in prompt
+    assert "mock: staying quiet" in prompt  # powód poprzedniej decyzji
+    hist = mgr2.snapshot()["history"]
+    assert len(hist) == 2 and hist[0]["trigger"] == "late_night" and hist[1]["trigger"] == "late_night"
+
+
+@pytest.mark.asyncio
+async def test_focus_mode_work_study_filters_triggers_and_prompt(tmp_path: Path) -> None:
+    mgr, orch, clock, _ = _make(tmp_path, speak=False)
+    orch.settings.update_global({"autonomy": {"focusMode": "work"}})
+    clock["now"] = _ts(2026, 12, 28, 0, 40)  # okno późnej nocy
+    mgr.on_context({"idleSeconds": 2000, "activeApp": "Code"})
+    await mgr.tick()
+    # work: startup, late_night, active_app i idle są wyciszone
+    assert _decisions(orch) == []
+    assert mgr.snapshot()["focusMode"] == "work"
+
+    # zaległy wątek nadal może się przebić i prompt zawiera instrukcję trybu pracy
+    orch.memory.store("kana").add_loop("Zapytać o egzamin", due_at="2026-12-28")
+    await mgr.tick()
+    decisions = _decisions(orch)
+    assert len(decisions) == 1 and decisions[0]["trigger"] == "open_loop"
+    assert "FOCUS: Focus mode WORK" in orch.mock.last_messages[-1]["content"]
+
+    # study: późna noc dozwolona, idle nadal nie
+    orch.settings.update_global({"autonomy": {"focusMode": "study"}})
+    clock["now"] = _ts(2026, 12, 29, 0, 40)
+    await mgr.tick()
+    decisions = _decisions(orch)
+    assert len(decisions) == 2 and decisions[-1]["trigger"] == "late_night"
+    assert "FOCUS: Focus mode STUDY" in orch.mock.last_messages[-1]["content"]
+    # w study idle nie przechodzi nawet przy sprzyjającym losowaniu
+    mgr._startup_done = True
+    mgr._late_night_done = "2026-12-29"
+    mgr._open_loop_done = "2026-12-29"
+    clock["now"] = _ts(2026, 12, 29, 14, 0)
+    mgr.on_context({"idleSeconds": 1000})
+    await mgr.tick()
+    assert len(_decisions(orch)) == 2
+
+
+@pytest.mark.asyncio
+async def test_focus_relax_bonus_and_idle_after_recent_turn(tmp_path: Path) -> None:
+    mgr, orch, clock, rand = _make(
+        tmp_path,
+        speech={"autonomy": {"idleProbability": 0.1, "idleThresholdS": 900}},
+        speak=False,
+        trigger_list=["idle"],
+    )
+    mgr._startup_done = True
+    mgr.on_context({"idleSeconds": 1000})
+    rand["value"] = 0.2  # > 0.10 → bez relaksu cisza
+    await mgr.tick()
+    decisions = _decisions(orch)
+    assert len(decisions) == 1 and decisions[0]["trigger"] == "idle" and decisions[0]["reason"] == "idle_probability"
+
+    # świeża rozmowa (7 min) blokuje trigger idle, mimo minionego cooldownu
+    clock["now"] += 1600
+    rand["value"] = 0.05  # <= 0.10 → normalnie by się odezwała
+    _insert_user_turn(orch, clock["now"] - 60)
+    await mgr.tick()
+    assert len(_decisions(orch)) == 1
+    # po 7+ minutach od ostatniej wiadomości idle znowu działa
+    clock["now"] += 400
+    await mgr.tick()
+    decisions = _decisions(orch)
+    assert len(decisions) == 2 and decisions[-1]["speak"] is False  # mock bez autonomy_speak → dyrektor milczy
+
+    # focus=relax: 0.10 + 0.15 = 0.25 ≥ 0.20 → przechodzi; prompt z instrukcją RELAX
+    orch.settings.update_global({"autonomy": {"focusMode": "relax"}})
+    clock["now"] += 1600
+    rand["value"] = 0.2
+    await mgr.tick()
+    decisions = _decisions(orch)
+    assert len(decisions) == 3 and decisions[-1]["trigger"] == "idle"
+    assert "FOCUS: Focus mode RELAX" in orch.mock.last_messages[-1]["content"]
+
+
+@pytest.mark.asyncio
+async def test_min_gap_between_autonomous_utterances(tmp_path: Path) -> None:
+    mgr, orch, clock, _ = _make(
+        tmp_path,
+        speech={"autonomy": {"hourlyBudget": 5, "dailyBudget": 10}},
+        speak=True,
+        trigger_list=["open_loop", "return"],
+    )
+    mgr._startup_done = True
+    orch.memory.store("kana").add_loop("Zapytać o egzamin", due_at="2026-12-28")
+    await mgr.tick()
+    assert len(orch.autonomy_turns) == 1 and _decisions(orch)[-1]["trigger"] == "open_loop"
+    # powrót po długiej nieobecności 30 s później — minimalny odstęp 900 s blokuje
+    mgr.on_context({"idleSeconds": 2000})
+    mgr.on_context({"idleSeconds": 0})
+    clock["now"] += 30
+    await mgr.tick()
+    assert len(_decisions(orch)) == 1 and len(orch.autonomy_turns) == 1
+    # po 900 s od ostatniej odzywki trigger return przechodzi
+    clock["now"] += 900
+    await mgr.tick()
+    decisions = _decisions(orch)
+    assert len(decisions) == 2 and decisions[-1]["trigger"] == "return" and len(orch.autonomy_turns) == 2
+
+
+def test_settings_focus_mode_and_min_gap_validation(tmp_path: Path) -> None:
+    cfg = Config(repo_root=tmp_path, data_dir=tmp_path / "data", packs_dir=tmp_path / "packs", token="t")
+    mgr = SettingsManager(cfg)
+    assert mgr.global_values["autonomy"]["focusMode"] == "off" and mgr.global_values["autonomy"]["minGapS"] == 900
+    mgr.update_global({"autonomy": {"focusMode": "work", "minGapS": 600}})
+    assert mgr.global_values["autonomy"]["focusMode"] == "work" and mgr.global_values["autonomy"]["minGapS"] == 600.0
+    with pytest.raises(SettingsError):
+        mgr.update_global({"autonomy": {"focusMode": "party"}})
+    with pytest.raises(SettingsError):
+        mgr.update_global({"autonomy": {"minGapS": -1}})
+    with pytest.raises(SettingsError):
+        mgr.update_global({"autonomy": {"minGapS": "szybko"}})
+    for mode in ("off", "study", "relax"):
+        mgr.update_global({"autonomy": {"focusMode": mode}})
+        assert mgr.global_values["autonomy"]["focusMode"] == mode

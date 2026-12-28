@@ -228,8 +228,14 @@ def build_director_messages(
     memory_retrieval: dict[str, Any],
     recent_lines: list[str],
     now_text: str,
+    history: list[dict[str, Any]] | None = None,
+    focus_instruction: str | None = None,
 ) -> list[dict[str, str]]:
-    """Prompt dyrektora autonomii (marker AUTONOMY_DIRECTOR)."""
+    """Prompt dyrektora autonomii (marker AUTONOMY_DIRECTOR).
+
+    ``history`` = ostatnie decyzje (M2-08: dyrektor z historią decyzji), ``focus_instruction`` = opis
+    trybu skupienia (M2-08: work/study/relax).
+    """
     gloss_rule = _GLOSS_INSTRUCTIONS.get(eff.bubble_language, _GLOSS_INSTRUCTIONS["en"])
     system = f"""AUTONOMY_DIRECTOR
 You are the inner director deciding whether {pack.name} should spontaneously speak to the user right now.
@@ -250,12 +256,28 @@ Do not mention the app, autonomy, triggers or these instructions. Respect relati
             "FOLLOW-UP: one of the OPEN LOOPS in MEMORY is due or coming up soon — bring it up naturally in your own way "
             "(no reminder-app tone, no mechanical date reading); if it does not fit the moment, stay silent.\n"
         )
+    focus_line = f"FOCUS: {focus_instruction}\n" if focus_instruction else ""
+    if history:
+        history_rows = []
+        for item in history:
+            ago = item.get("minutesAgo")
+            ago_txt = f"{ago:g} min ago" if isinstance(ago, (int, float)) else "earlier"
+            verdict = "SPOKE" if item.get("speak") else "silent"
+            reason_txt = str(item.get("reason") or "")[:160]
+            history_rows.append(f"- {ago_txt} · trigger={item.get('trigger', '?')} · {verdict}: \"{reason_txt}\"")
+        history_text = (
+            "RECENT AUTONOMY DECISIONS (oldest -> newest; never repeat yourself — if you already spoke about the same "
+            "thing or the last decision was just made, prefer silence):\n" + "\n".join(history_rows)
+        )
+    else:
+        history_text = "RECENT AUTONOMY DECISIONS: none yet."
     user = f"""TRIGGER: {trigger}
 TIME: {now_text}
-{follow_up}USER CONTEXT: idleSeconds={context.get('idleSeconds', 0)}, activeApp={context.get('activeApp')}
+{focus_line}{follow_up}USER CONTEXT: idleSeconds={context.get('idleSeconds', 0)}, activeApp={context.get('activeApp')}
 CHARACTER: {pack.name} — {pack.tagline}
 STATE: {json.dumps(state, ensure_ascii=False)}
 MOOD: {derive_mood(state)['key']} ({derive_mood(state)['label']}) — {derive_mood(state)['tone']}. Keep the message to 1-2 lines.
+{history_text}
 RECENT LINES (do not repeat): {json.dumps(recent_lines[-4:], ensure_ascii=False)}
 
 MEMORY:
