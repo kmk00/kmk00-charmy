@@ -1,0 +1,128 @@
+# Log decyzji architektonicznych (ADR)
+
+Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana** · **Do weryfikacji** (np. czeka na bake-off) · **Zastąpiona**.
+
+| ID | Temat | Status | Data |
+|---|---|---|---|
+| ADR-001 | Electron + TypeScript/React dla desktopu, Python dla rdzenia | Zaakceptowana | 2026-12-28 |
+| ADR-002 | Monorepo: `apps/desktop`, `services/core`, `services/tts-*`, `packs`, `tools`, `.docs` | Zaakceptowana | 2026-12-28 |
+| ADR-003 | Companion = paczka danych; pamięć i ustawienia osobne per postać | Zaakceptowana | 2026-12-28 |
+| ADR-004 | Głos: zero-shot z jednego klipu, bez fine-tuningu; wybór silnika po bake-offie | Zaakceptowana (silnik: Do weryfikacji) | 2026-12-28 |
+| ADR-005 | Mózg: OpenCode Go + Ollama, wybór per postać, zmiana bez restartu, fallback | Zaakceptowana | 2026-12-28 |
+| ADR-006 | Pamięć: SQLite per companion + FTS5 + lokalne embeddingi (numpy cosine), bez bazy wektorowej | Zaakceptowana | 2026-12-28 |
+| ADR-007 | Odpowiedź LLM jako linie JSON (`ja`, `gloss`, `emotion`, `intensity`, `motion`) | Zaakceptowana | 2026-12-28 |
+| ADR-008 | Live2D i VRM pod wspólnym interfejsem `Stage` + `mapping.yaml` per model | Zaakceptowana | 2026-12-28 |
+| ADR-009 | v1 tylko X11/Cinnamon (overlay, autonomia); Wayland poza zakresem | Zaakceptowana | 2026-12-28 |
+| ADR-010 | Autonomia wyłącznie lokalna, domyślna cisza, cooldowny/DND/budżet, podgląd ekranu tylko opt-in | Zaakceptowana | 2026-12-28 |
+| ADR-011 | TTS/ASR/pamięć lokalnie; do OpenCode trafia tylko tekst | Zaakceptowana | 2026-12-28 |
+| ADR-012 | Repozytorium GitHub początkowo prywatne | Zaakceptowana | 2026-12-28 |
+| ADR-013 | M1 = cienki plaster wszystkich funkcji w trzech bramkach (M1.1, M1.2, M1.3) | Zaakceptowana | 2026-12-28 |
+
+---
+
+## ADR-001 — Electron + TypeScript/React dla desktopu, Python dla rdzenia
+
+**Kontekst:** potrzebujemy przezroczystego overlayu z Live2D i VRM 3D, tray, globalnego hotkeya PTT, panelu ustawień oraz warstwy ML (ASR, TTS, embeddingi, LLM).
+
+**Decyzja:** UI i okna w Electronie (TypeScript + React + Vite); cała logika rozmowy, pamięć, LLM, TTS/ASR i autonomia w osobnym procesie Python (FastAPI + WebSocket na loopbacku).
+
+**Konsekwencje:**
+- Dobre biblioteki webowe do Live2D/VRM i sprawdzony model okien przezroczystych; Python bez walki z bindingami Qt/WebEngine.
+- Dwa języki i dwa procesy — konieczna dyscyplina protokołu (`CORE-04`, testy kontraktu) i zarządzanie cyklem życia (`CORE-10`).
+- PTT przez `uiohook-napi` (keydown/keyup) zamiast `globalShortcut`.
+
+## ADR-002 — Monorepo
+
+**Kontekst:** jeden projekt, kilka środowisk Pythona (różne wersje dla silników TTS) i jeden frontend.
+
+**Decyzja:** jedno repozytorium: `apps/desktop`, `services/core`, `services/tts-<engine>`, `services/asr`, `packs/companions`, `tools`, `scripts`, `.docs`; dane lokalne w `data/` (gitignored).
+
+**Konsekwencje:** prosty rozwój i wspólne wersjonowanie; silniki TTS w osobnych env `uv`, żeby nie konfliktować zależności.
+
+## ADR-003 — Companion = paczka danych
+
+**Kontekst:** użytkownik chce listę postaci z różnymi personami, awatarami, głosami i relacjami; przełączanie ma być bez restartu, pamięć osobna.
+
+**Decyzja:** postać opisuje katalog `packs/companions/<id>/` (`pack.yaml`, `persona.md`, `examples.jsonl`, `avatar.yaml`, `events.yaml`); lokalne nadpisania i dane w `data/companions/<id>/`; `memory.db` per postać. Relacja/kanon to pola paczki z walidacją (`romance` tylko dla `adult: true` + `canon: original`).
+
+**Konsekwencje:** dodanie postaci = nowa paczka; brak przecieków pamięci; późniejszy import/eksport paczek (M3) naturalnie wynika z formatu. Prywatne głosy nigdy nie są częścią paczki.
+
+## ADR-004 — Głos zero-shot, bez treningu
+
+**Kontekst:** użytkownik chce klonowania głosu seiyuu z jednego klipu, bez fine-tuningu, prywatnie; japoński TTS lokalnie.
+
+**Decyzja:** tylko modele zero-shot; wybór silnika po bake-offie na klipie użytkownika (kandydaci: Qwen3-TTS-12Hz-1.7B/0.6B-Base, VoxCPM2, Fun-CosyVoice3-0.5B-2512; faworyt Qwen3-TTS). Profil głosu = silnik + klipy referencyjne + transkrypty + opcjonalne mapowanie emocji → ref. Silniki jako wymienne workery TTS.
+
+**Konsekwencje:** brak pętli treningowej; jakość zależy od klipu → narzędzie `prep_ref.py` i kilka refów na emocje; brak eksportu głosu z aplikacji.
+
+## ADR-005 — OpenCode Go + Ollama jako mózg
+
+**Kontekst:** użytkownik chce używać OpenCode Go oraz lokalnej Ollamy, z możliwością wyboru modelu per postać.
+
+**Decyzja:** wspólny interfejs `LLMProvider`; profile `opencode-go` (Bearer key, `x-opencode-session`, własny User-Agent) i `ollama` (`127.0.0.1:11434/v1`). Wybór providera i modelu w ustawieniach postaci, zmiana od następnej tury, opcjonalny fallback.
+
+**Konsekwencje:** Go jest zaprojektowane pod agentów kodujących — ryzyko limitów; zawsze działa fallback do Ollama. Tryb lokalny musi uważać na VRAM (27B nie łączyć z TTS na GPU).
+
+## ADR-006 — Pamięć na SQLite + FTS5 + lokalne embeddingi
+
+**Kontekst:** jeden użytkownik, wiele postaci, wymagana prywatność i prostota instalacji.
+
+**Decyzja:** `data/companions/<id>/memory.db` (SQLite, WAL), FTS5 do wyszukiwania leksykalnego, embeddingi przez `fastembed` na CPU, cosine w numpy. Warstwy: krótkotrwała, epizody, fakty, stan relacji, otwarte wątki. Ekstrakcja po turze pomocniczym LLM; konsolidacja na koniec sesji.
+
+**Konsekwencje:** zero dodatkowych usług; retrievial w pełni lokalny; trzeba pilnować polityki zapisu i jakości promptów (testy `MEM-*`).
+
+## ADR-007 — Protokół linii JSON
+
+**Kontekst:** odpowiedź musi trafić jednocześnie do japońskiego TTS, dymka w innym języku, wyrazu twarzy i ruchu; streaming musi być szybki.
+
+**Decyzja:** LLM zwraca JSON Lines z polami `ja`, `gloss`, `emotion`, `intensity`, `motion`; linia jest jednostką streamingu TTS; parser odporny na usterki z fallbackiem tekstowym.
+
+**Konsekwencje:** dymek jest wierny temu, co faktycznie mówi postać; jedno wywołanie LLM zamiast osobnego tłumaczenia; prompt musi wymuszać format (testy na każdym modelu).
+
+## ADR-008 — Wspólny interfejs `Stage` dla Live2D i VRM
+
+**Kontekst:** użytkownik chce obu typów awatarów; reszta systemu nie powinna wiedzieć, który renderer działa.
+
+**Decyzja:** interfejs `Stage` (ładowanie, emocje, ruchy, viseme/amplituda, lookAt, hitTest, stan) i mapowanie w `mapping.yaml` per model. Backendy: `pixi-live2d-display` i `three.js` + `@pixiv/three-vrm`.
+
+**Konsekwencje:** podwójna praca nad animacjami, ale jedna ścieżka danych z LLM; łatwe dodawanie modeli przez mapowanie.
+
+## ADR-009 — X11/Cinnamon tylko w v1
+
+**Kontekst:** użytkownik pracuje na Cinnamon/X11; overlay, click-through, globalny hotkey i autonomia (aktywne okno, bezczynność, MPRIS) są prostsze na X11.
+
+**Decyzja:** v1 wspiera wyłącznie X11; kod zależny od X11 w jednym module `context/`, wyraźnie oddzielony.
+
+**Konsekwencje:** brak wsparcia Waylanda do osobnego etapu; przenośność na inne systemy później.
+
+## ADR-010 — Autonomia lokalna z domyślną ciszą
+
+**Kontekst:** „lokalny Neuro-sama bez streama”: komentarze do kontekstu, proaktywne odzywanie się, ale bez irytacji i bez inwigilacji.
+
+**Decyzja:** źródła zdarzeń X11/MPRIS; filtr reguł (cooldown, budżet, DND, mute, wyciszone aplikacje); dyrektor LLM zwraca „milcz” albo linię; domyślna cisza; podgląd ekranu tylko opt-in (M2); pełny log decyzji.
+
+**Konsekwencje:** mniej „życia” niż w pełni swobodny agent, ale przewidywalność i zaufanie; łatwe strojenie per postać.
+
+## ADR-011 — Lokalność danych
+
+**Kontekst:** klon głosu, rozmowy i pamięć są wrażliwe.
+
+**Decyzja:** TTS, ASR, embeddingi i pamięć działają lokalnie; do chmury (OpenCode) trafia wyłącznie tekst promptu. Audio i klipy nigdy nie są wysyłane.
+
+**Konsekwencje:** tryb API nie jest w 100% offline (tekst wychodzi) — użytkownik musi o tym wiedzieć; tryb lokalny (Ollama + lokalny TTS) jest w pełni offline poza pobraniem modeli.
+
+## ADR-012 — Repozytorium prywatne na start
+
+**Kontekst:** projekt zawiera personę inspirowaną postacią z anime i plan prywatnego klonu głosu seiyuu; przyszłe paczki i dane mogą być wrażliwe.
+
+**Decyzja:** `kmk00/kmk00-charmy` tworzymy jako repozytorium **private**; upublicznienie wymaga świadomej decyzji użytkownika i audytu (sekrety, głosy, licencje).
+
+**Konsekwencje:** brak przypadkowego wycieku; współpraca/portfolio możliwe po zmianie widoczności lub wydzieleniu części.
+
+## ADR-013 — M1 jako cienki plaster w trzech bramkach
+
+**Kontekst:** użytkownik chce, aby „wszystko działało” w pierwszym milestone; pełne dopracowanie wszystkich funkcji na raz to zbyt duże ryzyko.
+
+**Decyzja:** M1 dzielimy na M1.1 (tekst → LLM → dymek → TTS → Live2D), M1.2 (PTT/ASR + pamięć), M1.3 (VRM + przełączanie LLM + reakcje/autonomia). Każda bramka ma demo i DoD; pełne szlify w M2/M3.
+
+**Konsekwencje:** wcześniej działające demo i szybsze wykrywanie problemów; „wszystko działa” oznacza end-to-end w wersji minimalnej, nie finalnej.

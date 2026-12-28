@@ -1,0 +1,47 @@
+# === Sekrety i dane lokalne ===
+.env
+.env.*
+!.env.example
+data/
+secrets.json
+*.key
+*.pem
+data/voices/
+data/companions/
+data/logs/
+data/models/
+data/evals/
+data/voice-bakeoff/
+
+# === Modele i duże pliki ===
+models/
+*.gguf
+*.safetensors
+*.ckpt
+*.pth
+*.onnx
+*.bin
+
+# === Zależności i build ===
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+out/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.vite/
+coverage/
+
+# === Edytory / system ===
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
