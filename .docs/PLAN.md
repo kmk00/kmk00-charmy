@@ -3,8 +3,8 @@
 | Pole | Wartość |
 |---|---|
 | Status projektu | **M1 — pionowy wycinek działa**: M1.1 ✅ · M1.2 🟡 · M1.3 🟡 (M0 ✅) |
-| Ostatnia aktualizacja | 2026-12-28 (Sesja 11) |
-| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2, refy emocji, aizuchi, próbka z kreatora głosu); M3: pakowanie AppImage/deb + autostart (M3-06), onboarding/diagnostyka UI; M2: pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika); opcjonalnie kolejny przebieg eval (po M2-01 i sekcji nastroju) |
+| Ostatnia aktualizacja | 2026-12-28 (Sesja 12) |
+| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2, refy emocji, aizuchi, próbka z kreatora głosu), ewentualny test `dpkg -i` na czystym systemie; **M3 zamknięte**; M2: pamięć v2 (M2-07), autonomia v2 (M2-08), podgląd ekranu (M2-09, opcjonalny), docelowy awatar (M2-10 — wymaga użytkownika); opcjonalnie kolejny przebieg eval |
 | Dokumenty powiązane | [`PROJECT.md`](PROJECT.md) · [`CHECKLIST.md`](CHECKLIST.md) · [`PROGRESS.md`](PROGRESS.md) · [`screenshots/`](screenshots/README.md) |
 
 ## Jak czytamy i aktualizujemy ten plan
@@ -26,7 +26,14 @@
 | **M1.3** | VRM, przełączanie LLM, reakcje, autonomia | 🟡 | VRM 3D + przełączanie działają; OpenCode Go ↔ Ollama w UI + lista modeli live z `/v1/models` (test czatu z kluczem do wykonania); reakcje na poke/pat/drag i autonomia zweryfikowane automatyzacją na żywo (zrzuty w galerii) |
 | **M1** | Cienki plaster wszystkiego | 🟡 | Automatyczny E2E tekst→głos→dymek→pamięć→VRM przechodzi; streaming VoxCPM2 wpięty; **NFR-01 spełniony** (ciepły E2E 1,23–1,41 s z `deepseek-v4.1-flash`, 0,68–1,00 s z `-fast`); autonomia `active_app`/`idle` potwierdzona na żywo; zostają tylko testy ręczne użytkownika (mikrofon, tray/DND) |
 | **M2** | Naturalność | 🟡 | Sędzia strict-v2 + pełny eval 50 scenariuszy (M2-03 ✅), 20 przykładów few-shot + reguła różnorodnych otwarć + iteracja anty-kopiowania (M2-02 ✅), character bible Kany + przegląd rejestru/otwarć z evalem (M2-01 ✅), **stany postaci — 7 nastrojów wpływających na ton, długość i wyraz twarzy z testami stabilności (M2-04 ✅)**, refy emocji po `emotion`, bank aizuchi + natychmiastowe odtwarzanie (M2-06 ✅); zostają: pamięć v2, autonomia v2, docelowy awatar |
-| **M3** | Paczki i wygoda | 🟡 | Import/eksport paczek (M3-01 ✅), edytor persony (M3-02 ✅), inspektor mapowań awatara z podglądem na żywo (M3-03 ✅), **kreator głosu w panelu — klip → normalizacja + auto-transkrypt → test syntezy → profil (M3-04 ✅)**, diagnostyka + logi/backupy pamięci (M3-07/08 ✅), drugi silnik TTS (M3-05 ✅), CHANGELOG + FAQ + SETUP (M3-09 ✅); zostaje: pakowanie AppImage/deb + autostart (M3-06) |
+| **M3** | Paczki i wygoda | ✅ | Import/eksport paczek (M3-01 ✅), edytor persony (M3-02 ✅), inspektor mapowań awatara z podglądem na żywo (M3-03 ✅), kreator głosu w panelu (M3-04 ✅), drugi silnik TTS (M3-05 ✅), **integracja z pulpitem + AppImage/deb + autostart + skrypty środowisk (M3-06 ✅)**, diagnostyka + logi/backupy pamięci (M3-07/08 ✅), CHANGELOG + FAQ + SETUP (M3-09 ✅) — **wszystkie pozycje M3 domknięte** |
+
+### Stan po Sesji 12 (2026-12-28) — M3 zamknięte
+
+- **M3-06 — integracja z pulpitem i pakowanie (ADR-041, CONTRACT v0.11 §6.1):** `scripts/install-desktop.sh` (wpis menu XDG, ikona, `--autostart`/`--no-autostart`, `--status`, `--uninstall`), IPC Electrona `autostart:get`/`autostart:set` + przełącznik w Ustawieniach globalnych → Ogólne, `scripts/install-envs.sh`, `scripts/package.sh` + `electron-builder.yml` → `release/Charmy-0.1.0-x86_64.AppImage` (145 044 040 B (139 MiB), sha256 `845570d80541cc9f152e7c0befbb7135aad4651f8d56f000c6c32d6350fb6a9a`) i `Charmy-0.1.0-amd64.deb` (119 951 948 B (115 MiB), sha256 `6c4c422cc89e34136301aaa5f8e2cf9f6800c0db01b5890270eb4e6ac9dba85a`). Spakowana aplikacja: runtime i dane w `~/.local/share/charmy/{runtime,data}` (seed z `resources/root` + `resources/seed-data`), rdzeń `uv run --project services/core --extra asr charmyd`. Na żywo: scenariusz `desktop` (autostart on/off + wpis z `Exec="~/.../scripts/run.sh"`), świeże uruchomienie AppImage (seed, `uv` venv 388 MB z ASR, `core ready` ~3 s, overlay Live2D, panel `Core online` + ASR gotowe).
+- **Testy:** `./scripts/check.sh` → `183 passed, 1 skipped` (core, +5 testów `test_desktop_scripts.py`), `tsc --noEmit` OK, build OK.
+- **Zrzuty ekranu:** `M3-21`…`M3-23` (autostart wył./wł., panel spakowanego AppImage) — subagent `docs-screenshots`; razem 55 plików.
+- **M3 ✅** (wszystkie pozycje M3-01…M3-09 domknięte). **Nadal otwarte:** testy ręczne użytkownika (mikrofon/PTT, tray/DND), klip referencyjny + odsłuch, test `dpkg -i` na czystym systemie, M2-07/08/09/10, opcjonalnie kolejny eval.
 
 ### Stan po Sesji 11 (2026-12-28)
 

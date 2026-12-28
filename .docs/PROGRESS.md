@@ -24,6 +24,43 @@ Chronologiczny zapis pracy nad projektem. Każdy wpis: data, zrobione, decyzje, 
 
 ---
 
+## 2026-12-28 — Sesja 12: integracja z pulpitem, autostart i paczki AppImage/deb (M3-06) — M3 zamknięte
+
+**Zrobione:**
+- **M3-06 — integracja z pulpitem (ADR-041, CONTRACT v0.11 §6.1):**
+  - `scripts/install-desktop.sh`: wpis menu XDG `~/.local/share/applications/charmy.desktop` (`Type=Application`, `Name=Charmy`, `Exec="<repo>/scripts/run.sh"`, `Path=<repo>`, `Icon=charmy`, `Terminal=false`, `Categories=AudioVideo;Utility;`, `StartupWMClass=charmy`), ikona `~/.local/share/icons/hicolor/256x256/apps/charmy.png` (kopia `apps/desktop/build/icon.png`), flagi `--autostart`/`--no-autostart` (wpis `~/.config/autostart/charmy.desktop` z `X-GNOME-Autostart-enabled=true` i `X-GNOME-Autostart-Delay=8`), `--status`, `--uninstall`, `--help`; respektuje `XDG_DATA_HOME`/`XDG_CONFIG_HOME`; idempotentny.
+  - Electron: IPC `autostart:get`/`autostart:set` (main.ts), preload `window.charmy.getAutostart/setAutostart`, typ `AutostartInfo` (`protocol.ts`, `api.d.ts`); `Exec` autostartu zależy od trybu (`$APPIMAGE` w AppImage, `process.execPath` w deb, `<repo>/scripts/run.sh` w dev); UI pokazuje ścieżki względem `~`. Panel: Ustawienia globalne → **Ogólne** → karta „Autostart przy logowaniu (XDG)” (przełącznik Toggle, `data-autostart`), stan wpisu menu aplikacji (`.desktop`) i box z poleceniem autostartu + podpowiedzią terminalową.
+  - Automatyzacja: scenariusz `desktop` w `main.ts` — otwiera Ustawienia globalne → Ogólne, czeka na kontrolkę autostartu, robi zrzut „Wyłączony”, klika przełącznik, czeka aż powstanie plik `XDG_CONFIG_HOME/autostart/charmy.desktop`, robi zrzut „Włączony”, potem wyłącza i sprawdza usunięcie pliku; zapisuje `desktop_summary.json`.
+  - **Na żywo (Electron dev, izolowane XDG_DATA_HOME/XDG_CONFIG_HOME, mock LLM, TTS wyłączony):** wpis menu zainstalowany przez `install-desktop.sh` (ikona + `.desktop`), przełącznik: `Wyłączony` → `Włączony`, plik autostartu powstał z `Exec="/home/lukasz/.../scripts/run.sh"` (w UI `"~/Pulpit/Projects/kmk00-charmy/scripts/run.sh"`), `Path`, `Icon=charmy`, `X-GNOME-Autostart-enabled=true`, `X-GNOME-Autostart-Delay=8`; po wyłączeniu plik usunięty. Wszystkie flagi `desktop_summary.json` = true (`ready`, `menuEntryInstalled`, `clickedOn`, `existsAfterOn`, `entryHasExec`, `entryHasAutostartEnabled`, `clickedOff`, `removedAfterOff`).
+- **M3-06 — pakowanie (electron-builder 26.18.0, `apps/desktop/electron-builder.yml`, `scripts/package.sh`):**
+  - `package.json`: devDependency `electron-builder`, skrypty `package` (`npm run build && electron-builder --linux AppImage deb --publish never`), `package:dir`, `homepage`, `author`; `.gitignore`: `release/`.
+  - `electron-builder.yml`: `productName: Charmy`, `artifactName: Charmy-${version}-${arch}.${ext}`, `directories.output: ../../release`; `files`: `dist/**`, `dist-electron/**`, `build/icon.png`, `package.json` z wykluczeniem frontendowych zależności z `node_modules` (pixi/three/react/@fontsource/ws — są zbundlowane w `dist/`); `asarUnpack: node_modules/uiohook-napi/**`; `extraResources`: `services/core` (bez `.venv`, `tests`, `__pycache__`), `services/tts-qwen` i `services/tts-voxcpm` (`pyproject.toml`, `uv.lock`, `worker.py`, `README.md`), `packs/companions`, `tools`, `scripts` → `resources/root/...`, oraz `data/voices/placeholder` → `resources/seed-data/voices/placeholder`. Linux: AppImage + deb, ikona `build/icon.png`, `executableName: charmy`.
+  - `main.ts`: w trybie `app.isPackaged` — `ROOT=~/.local/share/charmy/runtime`, `DATA_DIR=~/.local/share/charmy/data` (z `XDG_DATA_HOME`); `seedPackagedHome()` przy `whenReady` kopiuje brakujące pliki z `resources/root` i `resources/seed-data` (`fs.cpSync` z `force:false`, istniejących nie nadpisuje, `chmod 755` na `scripts/run.sh`), tworzy `data/logs`; rdzeń startuje jako `uv run --project services/core --extra asr charmyd` (świeży runtime od razu dociąga faster-whisper). `mkdirSync(LOGS_DIR)` przed otwarciem `core.log`.
+  - `scripts/package.sh`: `--appimage`, `--deb`, `--dir`, `--print-plan`, `--help`; sprawdza narzędzia (`node`, `npm`, `npx`, `uv`), doinstalowuje `electron-builder` jeśli brak, buduje i wypisuje rozmiary + SHA-256.
+  - `scripts/install-envs.sh`: `uv sync --project services/core --extra asr` + opcjonalnie `--tts` (Qwen3-TTS), `--voxcpm`, `--desktop` (npm install + build), `--all`, `--print-plan`, `--help`; czytelne komunikaty o brakującym `uv`/`npm`.
+  - **Zbudowane artefakty (`release/`, gitignored):** `Charmy-0.1.0-x86_64.AppImage` — 145 044 040 B (139 MiB), sha256 `845570d80541cc9f152e7c0befbb7135aad4651f8d56f000c6c32d6350fb6a9a`; `Charmy-0.1.0-amd64.deb` — 119 951 948 B (115 MiB), sha256 `6c4c422cc89e34136301aaa5f8e2cf9f6800c0db01b5890270eb4e6ac9dba85a`; `linux-unpacked` 305 MB (`app.asar` 24 MB, `app.asar.unpacked` 1,3 MB, `resources/root` 1,6 MB, `resources/seed-data` 3,3 MB).
+  - **Świeże uruchomienie AppImage (realny test):** `APPIMAGE_EXTRACT_AND_RUN=1 release/Charmy-0.1.0-x86_64.AppImage --no-sandbox --user-data-dir=/tmp/...` z izolowanymi `XDG_DATA_HOME`/`XDG_CONFIG_HOME`, `CHARMY_TTS_DISABLE=1`, `CHARMY_AUTONOMY_DISABLE=1`, scenariusz `panel`, `CHARMY_AUTO_QUIT=1`: `seedPackagedHome()` skopiował runtime (packs/scripts/services/tools) i dane (placeholder: `ref_ja.wav`, emocje, aizuchi), `uv` utworzył w runtime `.venv` 388 MB (`ctranslate2`, `faster-whisper` obecne), `spawning core: uv run --project services/core --extra asr charmyd` → `core ready on port 46231` po ~3 s, overlay załadował Live2D (`live2d loaded (2400x4500, scale 0.167)`), panel: `Core online`, `Słuch (ASR): faster-whisper dostępny (model: small). gotowe`; zrzut `panel.png` w 1120x820.
+- **Testy:** `services/core/tests/test_desktop_scripts.py` (5): help/nieznane argumenty, wpis menu + ikona + `--status` (Exec/Path/Icon/brak autostartu), cykl `--autostart` → `--no-autostart` → `--uninstall` → idempotencja, plany `install-envs.sh`, plan `package.sh` + strażniki konfiguracji (`electron-builder.yml`, skrypty w `package.json`, logika packaged w `main.ts`).
+- **Dokumentacja:** `CONTRACT.md` v0.11 (§6.1), ADR-041, PLAN (M3 ✅), CHECKLIST (M3-06 ✅), PROGRESS, RESEARCH §8.21, README, `.docs/README.md`, SETUP §3.9, CHANGELOG.
+
+**Wnioski / problemy:**
+- Pakowanie Electrona bez wciągania 12 GB środowisk TTS działa: paczka to ~140 MB (głównie Electron), a runtime zależnościowy (`.venv` rdzenia z ASR ~388 MB wg uv, workery TTS ~6 GB każdy, modele HF) dociąga się przy pierwszym starcie/użyciu. Dzięki `--extra asr` w spawnie świeża instalacja od razu ma PTT/ASR.
+- Pierwszy start paczki wymaga internetu oraz `uv` i `ffmpeg` w PATH; AppImage w środowisku bez sandboxu wymagał `--no-sandbox`; `dpkg -i` na czystym systemie nie był testowany (brak roota).
+- `fs.cpSync(..., {force:false})` przy seedzie nie nadpisuje danych użytkownika przy aktualizacji paczki; runtime (usługi) też nie jest nadpisywany — przy zmianie kodu runtime w nowej wersji paczki trzeba usunąć `~/.local/share/charmy/runtime` (udokumentowane w SETUP).
+- `desktopName`/`syncDesktopName` w electron-builderze nie było ustawione (ostrzeżenie o skojarzeniu okna z wpisem `.desktop`); `StartupWMClass=charmy` w naszym wpisie i `executableName: charmy` powinny je pokrywać, ale nie było testu na prawdziwym menu.
+
+**Screenshoty (subagent `docs-screenshots`):**
+- `M3-21-panel-autostart-off.png` — Ustawienia globalne → Ogólne: karta „Autostart przy logowaniu (XDG)” — `Wyłączony`, wpis menu `zainstalowany`, box z poleceniem `"~/Pulpit/Projects/kmk00-charmy/scripts/run.sh"`.
+- `M3-22-panel-autostart-on.png` — po włączeniu: przełącznik `Włączony`, toast „Autostart włączony — Charmy wystartuje przy następnym logowaniu.”
+- `M3-23-packaged-appimage-panel.png` — panel spakowanego `Charmy-0.1.0-x86_64.AppImage` po świeżym pierwszym starcie (izolowane `XDG_DATA_HOME`): karty postaci, `Core online`, `Słuch (ASR): faster-whisper dostępny (model: small). gotowe`; `TTS wyłączone` (env testowy), brak klucza OpenCode (świeże dane).
+
+**Następny krok:**
+- M2: pamięć v2 (M2-07), autonomia v2 (M2-08), podgląd ekranu (M2-09, opcjonalny), docelowy awatar (M2-10 — wymaga użytkownika); opcjonalnie kolejny przebieg eval.
+- Testy ręczne użytkownika: fizyczny mikrofon (PTT), tray/DND, odsłuch (klip referencyjny, refy emocji, aizuchi, próbka z kreatora głosu), `dpkg -i` na czystym systemie.
+- Aktualizacja README/FAQ o nowe skrypty i paczki (zrobione w Sesji 12 dla SETUP/CHANGELOG/README).
+
+---
+
 ## 2026-12-28 — Sesja 11: stany postaci — nastrój wpływający na ton, długość i wyraz twarzy (M2-04)
 
 **Zrobione:**

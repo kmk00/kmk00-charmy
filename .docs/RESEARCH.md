@@ -406,3 +406,21 @@ Szczegóły przebiegu Sesji 10: `deepseek-v4.1-flash`, 112/140 wywołań (62 gen
 **Na żywo (Electron, scenariusz `mood`, izolowane data/packs, mock LLM, stan Kany: annoyance 0.65, valence 0.05):** karta Pamięci — `zirytowana`, `limit 2 linie · intensywność ×1.10`, ton `short, clipped and prickly; patience is thin and banter turns sharp instead of playful`, wyraz twarzy `preferowane annoyed, angry, pout, teasing · unikane soft, shy, happy · neutralne linie → annoyed`, ruch `small, tense motions (shake, turn_away); avoid laugh/greet`; podgląd promptu (24936 znaków, ~8312 tok., persona 13685/13685, przykłady 20/20) zawiera sekcję `Current mood: irritated (zirytowana)… never exceed 2 … scale intensity by about 1.10`.
 
 Wnioski: dwutorowy mechanizm (prompt + deterministyczna warstwa) daje gwarantowany wpływ nastroju na długość, intensywność i wyraz twarzy niezależnie od posłuszeństwa modelu, a czysta funkcja `derive_mood` jest łatwa do testowania i strojenia. Sekcja nastroju wchodzi do promptu także w eval (domyślny stan → `calm`), więc przyszłe porównania z wcześniejszymi przebiegami trzeba traktować z ostrożnością.
+
+
+### 8.21. Integracja z pulpitem, autostart i paczki AppImage/deb (M3-06) — Sesja 12, 2026-12-28
+
+**Integracja z pulpitem (XDG, bez roota):** `scripts/install-desktop.sh` tworzy wpis `applications/charmy.desktop` i ikonę `hicolor/256x256/apps/charmy.png`; `--autostart` dokłada `autostart/charmy.desktop` z `X-GNOME-Autostart-enabled=true` i `X-GNOME-Autostart-Delay=8`. Ten sam plik autostartu zapisuje/usuwa aplikacja przez IPC `autostart:set` (przełącznik w Ustawieniach globalnych → Ogólne).
+
+**Przebieg na żywo (Electron dev, scenariusz `desktop`, izolowane XDG):** przełącznik `Wyłączony` → `Włączony` utworzył plik autostartu (`Exec="/home/lukasz/.../scripts/run.sh"` w pliku, `"~/Pulpit/Projects/kmk00-charmy/scripts/run.sh"` w UI, `Path`, `Icon=charmy`, `X-GNOME-Autostart-enabled=true`, `Delay=8`), ponowne kliknięcie usunęło plik; wszystkie flagi `desktop_summary.json` (`ready`, `menuEntryInstalled`, `clickedOn`, `existsAfterOn`, `entryHasExec`, `entryHasAutostartEnabled`, `clickedOff`, `removedAfterOff`) = `true`.
+
+**Paczki (electron-builder 26.18.0):**
+
+| Artefakt | Rozmiar | SHA-256 |
+|---|---:|---|
+| `release/Charmy-0.1.0-x86_64.AppImage` | 145 044 040 B (139 MiB), sha256 `845570d80541cc9f152e7c0befbb7135aad4651f8d56f000c6c32d6350fb6a9a` |
+| `release/Charmy-0.1.0-amd64.deb` | 119 951 948 B (115 MiB), sha256 `6c4c422cc89e34136301aaa5f8e2cf9f6800c0db01b5890270eb4e6ac9dba85a` |
+
+- `release/linux-unpacked` 305 MB: Electron + `app.asar` 24 MB (frontend zbundlowany przez Vite; zależności pixi/three/react wykluczone z `node_modules` paczki) + `app.asar.unpacked` 1,3 MB (`uiohook-napi`) + `resources/root` 1,6 MB (usługi bez `.venv`, paczki, narzędzia, skrypty) + `resources/seed-data` 3,3 MB (placeholder głosu: `ref_ja.wav`, emocje, aizuchi).
+- Pierwsze uruchomienie świeżego AppImage (`APPIMAGE_EXTRACT_AND_RUN=1`, `--no-sandbox`, izolowane `XDG_DATA_HOME`, `--user-data-dir`): `seedPackagedHome()` skopiował runtime i dane; `uv run --project services/core --extra asr charmyd` utworzył `.venv` 388 MB (z `ctranslate2`/`faster-whisper`), `core ready` po ~3 s (ciepły cache `uv`), overlay załadował Live2D (`2400x4500, scale 0.167`), panel pokazał `Core online` i `Słuch (ASR): faster-whisper dostępny (model: small). gotowe` (TTS wyłączony env testowym, brak klucza OpenCode w świeżych danych).
+- Uwagi: pierwszy start paczki wymaga internetu + `uv` i `ffmpeg` w PATH; `dpkg -i` na czystym systemie nie testowany; seed nie nadpisuje istniejących plików runtime (aktualizacja kodu runtime wymaga usunięcia `~/.local/share/charmy/runtime`).

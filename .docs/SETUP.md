@@ -1,6 +1,6 @@
 # Setup — co przygotować i jak uruchomić
 
-Stan na 2026-12-28 (po Sesji 6). M0 ✅, pionowy wycinek M1 działa („tekst/PTT → japoński głos → dymek → pamięć → Live2D/VRM”), M2 i M3 są w toku. Część rzeczy wymaga jeszcze testów ręcznych (patrz [`CHECKLIST.md`](CHECKLIST.md)). Najczęstsze pytania: [`FAQ.md`](FAQ.md); historia zmian: [`../CHANGELOG.md`](../CHANGELOG.md).
+Stan na 2026-12-28 (po Sesji 12). M0 ✅, pionowy wycinek M1 działa („tekst/PTT → japoński głos → dymek → pamięć → Live2D/VRM”), M3 ✅, M2 w toku (zostają pamięć v2, autonomia v2, docelowy awatar). Część rzeczy wymaga jeszcze testów ręcznych (patrz [`CHECKLIST.md`](CHECKLIST.md)). Najczęstsze pytania: [`FAQ.md`](FAQ.md); historia zmian: [`../CHANGELOG.md`](../CHANGELOG.md).
 
 ---
 
@@ -103,7 +103,7 @@ npm run start:fast          # build main + vite build + electron .
 ./scripts/run.sh                                # build + start Electrona (sam startuje rdzeń)
 ./scripts/dev.sh                                # rdzeń + Vite HMR (5273) + Electron (autonomia wyłączona domyślnie)
 ./scripts/check.sh                              # pytest + typecheck + build
-uv run --project services/core pytest -q        # 129 passed, 1 skipped (130 testów, stan 2026-12-28, po Sesji 6)
+uv run --project services/core pytest -q        # 183 passed, 1 skipped (184 testy, stan 2026-12-28, po Sesji 12)
 cd apps/desktop && npx tsc --noEmit -p tsconfig.json
 ```
 
@@ -177,6 +177,34 @@ uv run --project services/core python tools/voice/aizuchi.py --start-worker
 - **Prywatność:** klucz w `data/secrets.json` (0600), dane/klipy/pamięć w `data/` poza gitem; do chmury (OpenCode Go) trafia tylko tekst promptu. Szczegóły: `.docs/PROJECT.md` §15, `.docs/CONTRACT.md` §5.5, [`FAQ.md`](FAQ.md).
 
 ---
+
+### 3.9. Integracja z pulpitem, autostart i paczki (M3-06)
+
+```bash
+# 1) Środowiska (rdzeń + opcjonalnie TTS/Electron) — bez roota
+./scripts/install-envs.sh                 # tylko rdzeń: uv sync --project services/core --extra asr
+./scripts/install-envs.sh --all           # + Qwen3-TTS (~6 GB), VoxCPM2 (~6 GB), npm install + build
+./scripts/install-envs.sh --all --print-plan   # tylko podgląd poleceń
+
+# 2) Wpis w menu + ikona (XDG, bez roota); --autostart włącza też start przy logowaniu
+./scripts/install-desktop.sh              # ~/.local/share/applications/charmy.desktop + ikona
+./scripts/install-desktop.sh --autostart  # + ~/.config/autostart/charmy.desktop
+./scripts/install-desktop.sh --no-autostart   # wyłącza autostart (menu zostaje)
+./scripts/install-desktop.sh --status     # co jest zainstalowane
+./scripts/install-desktop.sh --uninstall  # usuwa wpis, ikonę i autostart
+
+# 3) Paczki dystrybucyjne (electron-builder) → release/
+./scripts/package.sh                      # AppImage + .deb
+./scripts/package.sh --appimage           # tylko AppImage
+./scripts/package.sh --dir                # katalog z binarką (release/linux-unpacked)
+./scripts/package.sh --print-plan         # podgląd bez budowania
+```
+
+- **Autostart w panelu:** Ustawienia globalne → **Ogólne** → „Autostart przy logowaniu (XDG)” (przełącznik zapisuje/usuwa `~/.config/autostart/charmy.desktop`; obok stan wpisu w menu aplikacji i polecenie, które zostanie uruchomione). Skrypt `install-desktop.sh` i panel operują na tych samych plikach.
+- **Co jest w paczce:** aplikacja Electrona (`dist/`, `dist-electron/`, ikona, `uiohook-napi`) + `resources/root` z runtime bez środowisk (`services/{core,tts-qwen,tts-voxcpm}` bez `.venv`, `packs/companions`, `tools`, `scripts`) + `resources/seed-data/voices/placeholder` (placeholder głosu referencyjnego). Paczka ma ~140 MB (AppImage 139 MiB, deb 115 MiB), a nie 12 GB, bo środowiska TTS i modele dociągają się przy pierwszym użyciu.
+- **Pierwszy start spakowanej aplikacji** (`AppImage`: `chmod +x Charmy-*.AppImage && ./Charmy-*.AppImage`; `deb`: `sudo dpkg -i Charmy-*.deb`): aplikacja kopiuje runtime do `~/.local/share/charmy/runtime` i seed danych do `~/.local/share/charmy/data`, a rdzeń startuje jako `uv run --project services/core --extra asr charmyd` — `uv` tworzy `.venv` w runtime (potrzebny internet i `uv` w PATH; `ffmpeg`/`ffprobe` w PATH dla kreatora głosu). Klucz OpenCode i własny klip referencyjny wpisujesz w panelu (świeże dane są puste poza seedem placeholderowym). Workery TTS dociągają swoje zależności (~6 GB każdy) przy pierwszej syntezie.
+- **Aktualizacja paczki:** dane użytkownika w `~/.local/share/charmy/data` zostają (seed nie nadpisuje istniejących plików). Runtime w `~/.local/share/charmy/runtime` też nie jest nadpisywany — po instalacji nowej wersji paczki usuń go, żeby skopiować świeże usługi/paczki: `rm -rf ~/.local/share/charmy/runtime` (dane i klucze zostają).
+- **Uwagi:** AppImage w środowisku bez działającego sandboxu może wymagać `--no-sandbox`; pierwszy start AppImage bez FUSE można odpalić przez `APPIMAGE_EXTRACT_AND_RUN=1 ./Charmy-*.AppImage`. Instalacja deb przez `dpkg -i` na czystym systemie nie była testowana w tym repo.
 
 ## 4. Pierwsze uruchomienie w aplikacji
 
