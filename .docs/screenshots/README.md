@@ -79,6 +79,9 @@ Zrzuty ekranu z kolejnych kamieni milowych i widocznych zmian w UI. Każdy plik 
 | [`M3-20-panel-voice-saved.png`](M3-20-panel-voice-saved.png) | M3 | 2026-12-28 | Kreator głosu po zapisie profilu: status „Zapisano profil kana-voice (qwen3-tts, 8.3 s) · ustawiony dla postaci”, toasty „Próbka głosu gotowa (11049 ms, 1.92 s audio).” i „Profil głosu zapisany: kana-voice (qwen3-tts).”, widoczna próbka z kroku 3 (`OK · 11049 ms · 1.92 s audio · 90.0 KB (qwen3-tts)`) i krok 4 (`kana-voice`, `Arima Kana — mój głos`); na dysku `data/voices/kana-voice/{profile.json, ref_audio.wav, ref_text.txt}`, snapshot głosu `mode: clone`, `profile: kana-voice`, `engine: qwen3-tts` | `M3-04`, `QA-09` |
 | [`M2-08-panel-memory-mood.png`](M2-08-panel-memory-mood.png) | M2 | 2026-12-28 | Ustawienia postaci Arima Kana → **Pamięć**: paski stanu `Sympatia 50%`, `Zaufanie 50%`, `Irytacja 65%`, `Energia 70%`, `Nastrój 5%` (stan pamięci Kany ustawiony przez `MemoryStore.update_state({"annoyance": 0.55, "valence": -0.05})` → `annoyance` 0.65, `valence` 0.05), pod nimi karta nastroju: badge `zirytowana`, `nastrój ze stanu relacji (M2-04) · limit 2 linie · intensywność ×1.10`, `Ton (prompt): short, clipped and prickly; patience is thin and banter turns sharp instead of playful`, `Wyraz twarzy: preferowane annoyed, angry, pout, teasing · unikane soft, shy, happy · neutralne linie → annoyed`, `Ruch: small, tense motions (shake, turn_away); avoid laugh/greet`; niżej `Fakty (0)` / `Epizody (0)` i przyciski „Reset relacji i nastroju” / „Wyczyść całą pamięć tej postaci” | `M2-04`, `QA-09` |
 | [`M2-09-panel-prompt-mood.png`](M2-09-panel-prompt-mood.png) | M2 | 2026-12-28 | Ustawienia postaci Arima Kana → **Persona** → „Podgląd promptu (system)”: nagłówek `24936 znaków · ~8312 tok. · persona 13685/13685 · przykłady 20/20`, widok przewinięty do sekcji nastroju w prompcie: `Current inner state (0..1; never state numbers aloud): affinity=0.50 trust=0.50 annoyance=0.65 energy=0.70 valence=0.05`, `Current mood: irritated (zirytowana). Tone: short, clipped and prickly; patience is thin and banter turns sharp instead of playful.`, `Length in this mood: prefer 1-2 short spoken lines; never exceed 2.`, `Facial expression: lean toward annoyed/angry/pout/teasing; avoid soft/shy/happy; express neutral lines as "annoyed".`, `Intensity and motion: scale intensity by about 1.10; small, tense motions (shake, turn_away); avoid laugh/greet.` oraz początek sekcji `Memory hints` | `M2-04`, `QA-09` |
+| [`M3-21-panel-autostart-off.png`](M3-21-panel-autostart-off.png) | M3 | 2026-12-28 | Ustawienia globalne → **Ogólne**: karta „Autostart przy logowaniu (XDG)” z przełącznikiem `Wyłączony`, opis „Wpis: /tmp/charmy-desktop-run/xdg-config/autostart/charmy.desktop — tworzony i usuwany przez aplikację (XDG_CONFIG_HOME/autostart/charmy.desktop).”, „Wpis w menu aplikacji (.desktop)” = `zainstalowany (/tmp/charmy-desktop-run/xdg-data/applications/charmy.desktop)` z podpowiedzią o `scripts/install-desktop.sh`, box „Polecenie autostartu: `"~/Pulpit/Projects/kmk00-charmy/scripts/run.sh"`” + podpowiedź terminalowa (`scripts/install-desktop.sh --autostart \| --no-autostart \| --uninstall`) | `M3-06`, `QA-09` |
+| [`M3-22-panel-autostart-on.png`](M3-22-panel-autostart-on.png) | M3 | 2026-12-28 | Po kliknięciu przełącznika w Electronie (IPC `autostart:set`): przełącznik `Włączony` (różowy), toast „Autostart włączony — Charmy wystartuje przy następnym logowaniu.”; wpis `/tmp/charmy-desktop-run/xdg-config/autostart/charmy.desktop` utworzony z `Exec="~/…/scripts/run.sh"`, `Path`, `Icon=charmy`, `X-GNOME-Autostart-enabled=true`, `X-GNOME-Autostart-Delay=8` (po ponownym kliknięciu plik zniknął) | `M3-06`, `QA-09` |
+| [`M3-23-packaged-appimage-panel.png`](M3-23-packaged-appimage-panel.png) | M3 | 2026-12-28 | Panel **spakowanego** `Charmy-0.1.0-x86_64.AppImage` po świeżym pierwszym starcie (izolowane `XDG_DATA_HOME`, `--appimage-extract-and-run`, `CHARMY_TTS_DISABLE=1`): karty Arima Kana / Kurose Shiori, badge `Core online`, sekcja „Silniki”: `Mózg (LLM)` OpenCode Go `niedostępne` (świeże dane bez klucza), `Głos (TTS)` `TTS wyłączone (CHARMY_TTS_DISABLE=1).` `niedostępne`, **`Słuch (ASR)` `faster-whisper dostępny (model: small).` `gotowe`** (zielone) — spakowana aplikacja skopiowała runtime, `uv` utworzył `.venv` z `--extra asr`, rdzeń wstał i overlay załadował Live2D | `M3-06`, `QA-09` |
 
 > Uwaga: zrzuty `M1-02`, `M1-03`, `M1-04`, `M1-06`, `M1-13`…`M1-16` oraz `M1-21`…`M1-22` to zrzuty overlayu z kanałem alfa złożone na ciemnym tle. Surowe pliki z automatyzacji (w tym `events.json` z pełnym zapisem zdarzeń WS) są generowane lokalnie do katalogu wskazanego przez `CHARMY_SHOT_DIR` i nie są commitowane (zawierają treści rozmów).
 
@@ -253,3 +256,41 @@ Prawdziwe zrzuty panelu Electron (`capturePage()`, 1120×820, bez obróbki poza 
 | ![Pamięć — karta nastroju](M2-08-panel-memory-mood.png) | ![Podgląd promptu — sekcja nastroju](M2-09-panel-prompt-mood.png) |
 
 Dowód (`mood_summary.json`): `hasMood` = `true`, `moodLabel` = `zirytowana`; paski `bars` = `Sympatia 50%`, `Zaufanie 50%`, `Irytacja 65%`, `Energia 70%`, `Nastrój 5%`; `moodCard` = „zirytowana / nastrój ze stanu relacji (M2-04) · limit 2 linie · intensywność ×1.10 / Ton (prompt): short, clipped and prickly; patience is thin and banter turns sharp instead of playful / Wyraz twarzy: preferowane annoyed, angry, pout, teasing · unikane soft, shy, happy · neutralne linie → annoyed / Ruch: small, tense motions (shake, turn_away); avoid laugh/greet”; `clickedPreview` = `true`, `promptHasMoodSection` = `true`, `promptChars` = **24936**, `promptScroll` = `{ok: true, scrollTop: 7314, topDelta: 2278}`; `promptMoodBlock` = `Current inner state (0..1; never state numbers aloud): affinity=0.50 trust=0.50 annoyance=0.65 energy=0.70 valence=0.05` / `Current mood: irritated (zirytowana). Tone: short, clipped and prickly; patience is thin and banter turns sharp instead of playful.` / `Length in this mood: prefer 1-2 short spoken lines; never exceed 2.` / `Facial expression: lean toward annoyed/angry/pout/teasing; avoid soft/shy/happy; express neutral lines as "annoyed".` / `Intensity and motion: scale intensity by about 1.10; small, tense motions (shake, turn_away); avoid laugh/greet.`
+
+### Integracja z pulpitem, autostart i paczki (M3-06)
+
+Prawdziwe zrzuty panelu Electron (`capturePage()`, 1120×820, bez obróbki poza zmianą nazwy pliku). Dwa pierwsze pochodzą z izolowanego Electrona (scenariusz `desktop`, izolowane `XDG_CONFIG_HOME`/`XDG_DATA_HOME` w `/tmp/charmy-desktop-run`, wpis menu zainstalowany przez `scripts/install-desktop.sh`); przełącznik w Ustawieniach globalnych → **Ogólne** wysyła IPC `autostart:get`/`autostart:set`, a Electron tworzy lub usuwa `XDG_CONFIG_HOME/autostart/charmy.desktop`. Trzeci to panel **spakowanego** `Charmy-0.1.0-x86_64.AppImage` po świeżym pierwszym starcie (`--appimage-extract-and-run`, izolowane `XDG_DATA_HOME`, `CHARMY_TTS_DISABLE=1`). Na zrzutach tylko ścieżki `/tmp/...` i `~/...` (bez nazwy użytkownika) oraz fikcyjne postacie; brak sekretów i danych osobowych.
+
+| Autostart wyłączony — przełącznik `Wyłączony`, wpis menu `zainstalowany`, polecenie autostartu | Po kliknięciu — `Włączony`, toast „Autostart włączony — Charmy wystartuje przy następnym logowaniu.” |
+|---|---|
+| ![Autostart wyłączony](M3-21-panel-autostart-off.png) | ![Autostart włączony](M3-22-panel-autostart-on.png) |
+
+| Spakowany AppImage — świeży pierwszy start: `Core online`, `Słuch (ASR) faster-whisper dostępny (model: small). gotowe`, karty postaci |
+|---|
+| ![Panel spakowanego AppImage](M3-23-packaged-appimage-panel.png) |
+
+Artefakty paczek (electron-builder 26.18.0, `scripts/package.sh`, `release/` poza repo):
+
+| Artefakt | Rozmiar | SHA-256 |
+|---|---|---|
+| `Charmy-0.1.0-x86_64.AppImage` | 145 044 040 B (139 MiB) | `845570d80541cc9f152e7c0befbb7135aad4651f8d56f000c6c32d6350fb6a9a` |
+| `Charmy-0.1.0-amd64.deb` | 119 951 948 B (115 MiB) | `6c4c422cc89e34136301aaa5f8e2cf9f6800c0db01b5890270eb4e6ac9dba85a` |
+
+Świeży start AppImage (`--appimage-extract-and-run`, izolowane `XDG_DATA_HOME`): seed runtime 1,6 MB + danych 3,3 MB, `uv` utworzył `.venv` rdzenia 388 MB z `ctranslate2`/faster-whisper, `core ready` w ~3 s, overlay załadował Live2D; `Mózg (LLM)` i `Głos (TTS)` są `niedostępne` (brak klucza w świeżych danych, TTS wyłączony przez `CHARMY_TTS_DISABLE=1`), a `Słuch (ASR)` — `gotowe`.
+
+Dowód (`desktop_summary.json`, przebieg `desktop` z izolowanymi XDG; ścieżki repozytorium skrócone do `<repo>`):
+
+```json
+{
+  "ready": true,
+  "before": { "checked": false },
+  "menuEntryInstalled": true,
+  "clickedOn": true,
+  "existsAfterOn": true,
+  "entryHasExec": true,
+  "entryHasAutostartEnabled": true,
+  "clickedOff": true,
+  "removedAfterOff": true,
+  "entryText": "[Desktop Entry]\nType=Application\nName=Charmy\nExec=\"<repo>/scripts/run.sh\"\nPath=<repo>\nIcon=charmy\n...\nX-GNOME-Autostart-enabled=true\nX-GNOME-Autostart-Delay=8\n"
+}
+```

@@ -138,6 +138,16 @@ Kreator głosu (M3-04): prawdziwe zrzuty panelu (`capturePage()`, scenariusz `vo
 
 Stany postaci (M2-04): stan relacji Kany (`Sympatia 50%`, `Zaufanie 50%`, `Irytacja 65%`, `Energia 70%`, `Nastrój 5%`, ustawiony przez `MemoryStore.update_state`) daje nastrój **`zirytowana`** — karta w zakładce Pamięć pokazuje `limit 2 linie · intensywność ×1.10`, ton `short, clipped and prickly…`, wyraz twarzy (`preferowane annoyed, angry, pout, teasing · unikane soft, shy, happy · neutralne linie → annoyed`) i ruch `small, tense motions (shake, turn_away); avoid laugh/greet`; ten sam nastrój trafia do promptu (`Current inner state: affinity=0.50 trust=0.50 annoyance=0.65 energy=0.70 valence=0.05`, `Current mood: irritated (zirytowana)…`, `Length in this mood: prefer 1-2 short spoken lines; never exceed 2.`, `Facial expression…`, `Intensity and motion: scale intensity by about 1.10…`).
 
+| Autostart wyłączony (M3-06) — przełącznik, wpis menu `zainstalowany`, polecenie `~/…/scripts/run.sh` | Po kliknięciu — `Włączony` i toast „Autostart włączony — Charmy wystartuje przy następnym logowaniu.” |
+|---|---|
+| ![Autostart wyłączony](.docs/screenshots/M3-21-panel-autostart-off.png) | ![Autostart włączony](.docs/screenshots/M3-22-panel-autostart-on.png) |
+
+| Spakowany AppImage (M3-06) — świeży pierwszy start: `Core online`, `Słuch (ASR) faster-whisper dostępny (model: small). gotowe` |
+|---|
+| ![Panel spakowanego AppImage](.docs/screenshots/M3-23-packaged-appimage-panel.png) |
+
+Integracja z pulpitem i paczki (M3-06): przełącznik w Ustawieniach globalnych → Ogólne (IPC `autostart:get`/`autostart:set`) tworzy i usuwa wpis `XDG_CONFIG_HOME/autostart/charmy.desktop` (`Exec="<repo>/scripts/run.sh"`, `Path`, `Icon=charmy`, `X-GNOME-Autostart-enabled=true`, `X-GNOME-Autostart-Delay=8`) — off → on utworzył plik, off → usunął. `scripts/package.sh` buduje `release/Charmy-0.1.0-x86_64.AppImage` (145 044 040 B, 139 MiB, sha256 `845570d8…0fb6a9a`) i `release/Charmy-0.1.0-amd64.deb` (119 951 948 B, 115 MiB, sha256 `6c4c422c…9dba85a`); spakowana aplikacja po świeżym starcie (izolowane `XDG_DATA_HOME`, `--appimage-extract-and-run`, `CHARMY_TTS_DISABLE=1`) skopiowała seed runtime 1,6 MB + danych 3,3 MB, `uv` utworzył `.venv` rdzenia 388 MB z `ctranslate2`/faster-whisper, `core ready` w ~3 s, overlay załadował Live2D, panel pokazał `Core online` i zielone `Słuch (ASR) … gotowe` (LLM i TTS `niedostępne`: brak klucza w świeżych danych i wyłączony TTS).
+
 Więcej (w tym indeks i sposób powstawania zrzutów): [`.docs/screenshots/README.md`](.docs/screenshots/README.md).
 
 ## Co działa teraz
@@ -203,7 +213,7 @@ Cała dokumentacja żyje w [`.docs/`](.docs/README.md):
 | [`.docs/SETUP.md`](.docs/SETUP.md) | Co przygotować, jak uruchomić, testować i rozwiązywać problemy |
 | [`.docs/FAQ.md`](.docs/FAQ.md) | FAQ użytkownika: uruchomienie, klucze, głos, PTT, pamięć/backupy, autonomia, diagnostyka, prywatność |
 | [`CHANGELOG.md`](CHANGELOG.md) | Historia zmian (wersja 0.1.0, kamienie M0–M3, Dodane/Zmienione/Naprawione/Bezpieczeństwo) |
-| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (52 plików, osadzone obrazy) |
+| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (55 plików, osadzone obrazy) |
 | [`tools/evals/`](tools/evals/README.md) | Harness ewaluacji persony, scenariusze, metryki, wyniki i rekomendacje |
 
 ## Stack
