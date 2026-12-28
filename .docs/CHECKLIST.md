@@ -209,7 +209,7 @@ Zasady: każde zadanie ma ID `OBSZAR-NN`; ID używamy w commitach i w [`PROGRESS
 - [~] **QA-06** Przełączanie postaci w sesji: zweryfikowane (Kana → Shiori), pamięć osobna i ustawienia zachowane; restart UI + odzyskanie pamięci: testy core, brak testu ręcznego UI.
 - [~] **QA-07** Błędy: ścieżki błędów w testach core; na żywo: wygasły klucz Go → 401 z podpowiedzią, model Ollama na OpenCode Go → 404 z podpowiedzią, brak mikrofonu/`NotReadableError` → komunikat w dymku, `asr_empty` → podpowiedź; brak testu braku internetu.
 - [x] **QA-08** Audyt prywatności: `git ls-files` bez sekretów, WAV-ów, DB, runtime; `data/` w `.gitignore`; WS tylko loopback.
-- [x] **QA-09** Zrzuty ekranu implementacji w `.docs/screenshots/` + indeks + galeria osadzona w README i wpis w `PROGRESS.md` (23 pliki M1: 9 z M1 + 10 z Sesji 2 + 3 ze streamingu Sesji 4 + `M1-19`/`M1-20` z domyślnego OpenCode Go, plus 4 z M2: `M2-01`…`M2-04`, w tym 3 z Sesji 5, plus 4 z Sesji 6: `M2-05` (bank aizuchi) i `M3-01`…`M3-03` (diagnostyka/backupy) — łącznie 31 plików; Sesje 2, 4, 5 i 6 przez subagenta `docs-screenshots`).
+- [x] **QA-09** Zrzuty ekranu implementacji w `.docs/screenshots/` + indeks + galeria osadzona w README i wpis w `PROGRESS.md` (23 pliki M1: 9 z M1 + 10 z Sesji 2 + 3 ze streamingu Sesji 4 + `M1-19`/`M1-20` z domyślnego OpenCode Go, plus 4 z M2: `M2-01`…`M2-04`, w tym 3 z Sesji 5, plus 4 z Sesji 6: `M2-05` (bank aizuchi) i `M3-01`…`M3-03` (diagnostyka/backupy), plus 5 z Sesji 7: `M3-04`…`M3-07` (paczki — eksport/import, M3-01) i `M2-06` (pełna ewaluacja 50 scenariuszy) — łącznie 36 plików; Sesje 2, 4, 5, 6 i 7 przez subagenta `docs-screenshots`).
 - [~] **QA-10** `SETUP.md` i README zaktualizowane o realne komendy; brak listy znanych problemów z prawdziwego pulpitu.
 
 ---
@@ -226,7 +226,7 @@ Zasady: każde zadanie ma ID `OBSZAR-NN`; ID używamy w commitach i w [`PROGRESS
 - [ ] **M2-08** Autonomia v2: dyrektor z historią decyzji, tryby skupienia, inteligentniejsze triggery.
 - [ ] **M2-09** Opcjonalny podgląd ekranu (opt-in).
 - [ ] **M2-10** Docelowy awatar Kany: VRM z VRoid Studio albo zlecony Live2D; mapowanie, więcej ruchów, strefy dotyku.
-- [x] **M2-11** Zrzuty ekranu M2 + aktualizacja dokumentacji i metryk: `M2-01` (raport eval), `M2-02` (kalibracja sędziego), `M2-03` (raport strict-v2), `M2-04` (refy emocji), `M2-05-aizuchi-bank.png` (raport banku aizuchi, Sesja 6) — gotowe.
+- [x] **M2-11** Zrzuty ekranu M2 + aktualizacja dokumentacji i metryk: `M2-01` (raport eval), `M2-02` (kalibracja sędziego), `M2-03` (raport strict-v2), `M2-04` (refy emocji), `M2-05-aizuchi-bank.png` (raport banku aizuchi, Sesja 6), `M2-06-persona-eval-50.png` (raport pełnej ewaluacji 50 scenariuszy, Sesja 7) — gotowe.
 
 ---
 

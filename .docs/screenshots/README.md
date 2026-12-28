@@ -58,6 +58,11 @@ Zrzuty ekranu z kolejnych kamieni milowych i widocznych zmian w UI. Każdy plik 
 | [`M3-01-panel-diagnostics.png`](M3-01-panel-diagnostics.png) | M3 | 2026-12-28 | Ustawienia globalne → zakładka „Diagnostyka” na starcie: karty System (wersja 0.1.0, Python 3.12.14, platforma Linux, GPU RTX 5070 Ti 8018/16303 MB, uptime) i Dysk (cache TTS, logi, głosy, backupy+eksporty), statusy silników (Mózg mock gotowy, Głos TTS Qwen+VoxCPM2 gotowy, Słuch ASR gotowy), tabela Postacie (Kana 2 fakty/1 epizod, Shiori 0) i tabela logów | `M3-07`, `M3-08`, `QA-09` |
 | [`M3-02-panel-diagnostics-export.png`](M3-02-panel-diagnostics-export.png) | M3 | 2026-12-28 | Diagnostyka po kliknięciu „Backup pamięci” i „Eksportuj logi (ZIP)”: baner „✓ Zapisano data/exports/logs-20261228-180743.zip (3.1 KB, redakcje: 2)” oraz toasty „Backup pamięci zapisany: data/backups/memory-20261228-180742.json” i „Logi wyeksportowane: data/exports/logs-20261228-180743.zip” (2 redakcje sekretów w logach) | `M3-07`, `M3-08`, `QA-09` |
 | [`M3-03-panel-diagnostics-import.png`](M3-03-panel-diagnostics-import.png) | M3 | 2026-12-28 | Diagnostyka przewinięta: statusy silników, Postacie, Logi w `data/logs`, sekcja „Backupy pamięci (data/backups)” z plikiem `memory-20261228-180742.json` (2.3 KB · kana, shiori · fakty 2, epizody 1, wątki 0, tury 2) i przyciskiem „Importuj”, info-box o redakcji logów i backupie, toasty w tym „Pamięć przywrócona z backupu (kana, shiori).” | `M3-07`, `M3-08`, `QA-09` |
+| [`M3-04-panel-packs-list.png`](M3-04-panel-packs-list.png) | M3 | 2026-12-28 | Ustawienia globalne → tab „Paczki”: karty Arima Kana (badge `qwen3-tts · prywatny głos`, ostrzeżenie „Prywatny głos (klon z klipu) — eksport usunie ref_audio/ref_text z pack.yaml; klipy głosu nie są dołączane.”, persona 12724 znaków, 14 przykładów) i Kurose Shiori (VRM 3D · vrm-sample, persona 9759 znaków, 14 przykładów, 18+), sekcja „Import paczki (ZIP + manifest)” z przyciskiem „Wybierz paczkę (ZIP)…” (limit 2 MB) i info-box „Bezpieczeństwo” | `M3-01`, `QA-09` |
+| [`M3-05-panel-packs-export.png`](M3-05-panel-packs-export.png) | M3 | 2026-12-28 | Po kliknięciu „Eksportuj (ZIP)” na karcie Kany: baner „✓ Zapisano data/exports/packs/kana-20261228-182514.zip (12.6 KB) — usunięto prywatne refy głosu (placeholder)” i toast „Paczka wyeksportowana: data/exports/packs/kana-20261228-182514.zip”; ZIP zawiera tylko `manifest.json`, `events.yaml`, `examples.jsonl`, `pack.yaml`, `persona.md` (bez audio, `ref_audio`/`ref_text` = null) | `M3-01`, `QA-09` |
+| [`M3-06-panel-packs-preview.png`](M3-06-panel-packs-preview.png) | M3 | 2026-12-28 | Podgląd zaimportowanej paczki (widok przewinięty): karta „Arima Kana · kana-20261228-182514.zip”, metadane (Live2D · haru, `qwen3-tts · ono_anna`, przyjaźń / kompania · arima-kana, English, autonomia gentle, 14 przykładów, 6 reakcji, 18+), rozmiary plików, ostrzeżenia „Eksport usunął prywatne refy głosu — paczka używa placeholdera głosu.” i „Paczka o id 'kana' już istnieje — import zastąpi pliki paczki (ustawienia postaci i pamięć zostaną zachowane).”, checkbox „Nadpisz istniejącą paczkę kana (pliki paczki zostaną zastąpione; ustawienia postaci i pamięć zostaną zachowane)”, przycisk „Zainstaluj paczkę” i widoczny toast o eksporcie | `M3-01`, `QA-09` |
+| [`M3-07-panel-packs-import.png`](M3-07-panel-packs-import.png) | M3 | 2026-12-28 | Po instalacji paczki: baner „✓ Zainstalowano paczkę kana (Arima Kana) — nadpisano pliki paczki; głos: placeholder (usunięte refy prywatne)”, toasty „Paczka zainstalowana: Arima Kana” i „Paczka wyeksportowana…”, lista paczek — karta Kany bez badge „prywatny głos” i bez ostrzeżenia (zainstalowany `pack.yaml` ma `ref_audio`/`ref_text` = null, `installedYamlHasPrivateRefs: false`) | `M3-01`, `QA-09` |
+| [`M2-06-persona-eval-50.png`](M2-06-persona-eval-50.png) | M2 | 2026-12-28 | Raport pełnej ewaluacji 50 scenariuszy na strict-v2 (`report_20261228-181643.md`, 224/250 wywołań, 0 błędów): `deepseek-v4.1-flash` char **4,12** / nat **4,18**, `deepseek-v4.1-flash-fast` char **4,08** / nat **4,06**; 62 odpowiedzi/model, 100% JSON/strict/JA/gloss EN, 0 assistant-speak, granice 1/12 (`flash`, `shiori-17` — fałszywy pozytyw heurystyki `in love` w odmowie) i 0/12 (`flash-fast`); rekomendacja modeli i fragment „Judge score distribution” (char 5×8/4×40/3×2 dla `flash`, 5×4/4×46 dla `flash-fast`, nat 5×11/4×37/3×2) z notą o heurystyce | `M2-03`, `QA-09` |
 
 > Uwaga: zrzuty `M1-02`, `M1-03`, `M1-04`, `M1-06`, `M1-13`…`M1-16` oraz `M1-21`…`M1-22` to zrzuty overlayu z kanałem alfa złożone na ciemnym tle. Surowe pliki z automatyzacji (w tym `events.json` z pełnym zapisem zdarzeń WS) są generowane lokalnie do katalogu wskazanego przez `CHARMY_SHOT_DIR` i nie są commitowane (zawierają treści rozmów).
 
@@ -121,6 +126,16 @@ Raporty wygenerowane przez narzędzia (`tools/evals/persona_eval.py`, `tools/voi
 
 Sędzia strict-v2: good 4,20 vs bad 1,00–2,00 (gap 3,20 char / 2,20 nat, granice 2/2); pełny eval: `deepseek-v4.1-flash` 4,12/4,17 i `deepseek-v4.1-flash-fast` 4,00/4,04; refy emocji VoxCPM2: TTFA 32–34 ms, CER 0,000.
 
+### M2 — pełna ewaluacja 50 scenariuszy (M2-03)
+
+Raport `report_20261228-181643.md` wygenerowany przez `tools/evals/persona_eval.py` (50 scenariuszy / 62 tury na model, 224/250 wywołań, 0 błędów, 3 min 38 s) i zrenderowany do PNG bez zmian liczb (jak w `M2-03`: ukryta linia `Command`, skrócona ścieżka repozytorium, klucz maskowany `oc_…UhH_`).
+
+| Pełna ewaluacja 50 scenariuszy na strict-v2 — podsumowanie, rekomendacja, rozkład ocen |
+|---|
+| ![Pełna ewaluacja 50 scenariuszy strict-v2](M2-06-persona-eval-50.png) |
+
+`deepseek-v4.1-flash`: char **4,12** / nat **4,18**, 100% JSON/strict/JA/gloss EN, 0 assistant-speak, granice **1/12** (fałszywy pozytyw heurystyki `in love` w `shiori-17`), avg 2346,23 ms; `deepseek-v4.1-flash-fast`: char **4,08** / nat **4,06**, 100% / 0 assistant-speak, granice **0/12**, avg 1479,74 ms; rozkład ocen sędziego (n=50): `flash` char 5×8, 4×40, 3×2 / nat 5×11, 4×37, 3×2; `flash-fast` char 5×4, 4×46 / nat 5×3, 4×47.
+
 ### M2 — bank aizuchi (M2-06)
 
 Raport wygenerowany przez `tools/voice/aizuchi.py` i zrenderowany do PNG bez zmian treści i liczb (nagłówek „Worker: not needed…” pochodzi z przebiegu `--skip-existing`).
@@ -142,3 +157,17 @@ Prawdziwe zrzuty panelu Electron (`capturePage()`) z izolowanego `CHARMY_DATA_DI
 | ![Diagnostyka — import backupu](M3-03-panel-diagnostics-import.png) |
 
 Diagnostyka: silniki Mózg (mock) / Głos (Qwen3-TTS + VoxCPM2) / Słuch (faster-whisper `small`) gotowe, GPU RTX 5070 Ti, eksport `logs-20261228-180743.zip` (3.1 KB, 2 redakcje), backup `memory-20261228-180742.json` (kana: 2 fakty, 1 epizod; shiori: 0) zaimportowany z potwierdzeniem.
+
+### Paczki companionów — eksport/import (M3-01)
+
+Prawdziwe zrzuty panelu Electron (`capturePage()`) z izolowanego `CHARMY_DATA_DIR`/`CHARMY_PACKS_DIR` (mock LLM, TTS wyłączony, kopia paczek z prywatnym głosem w Kanie; scenariusz `packs`, wybór pliku ZIP przez CDP `DOM.setFileInputFiles`). Na zrzutach tylko ścieżki względne `data/...`; brak sekretów i treści rozmów.
+
+| Tab „Paczki” — karty, prywatny głos, import | Po eksporcie (ZIP) — refy głosu usunięte, toast |
+|---|---|
+| ![Paczki — lista](M3-04-panel-packs-list.png) | ![Paczki — po eksporcie](M3-05-panel-packs-export.png) |
+
+| Podgląd importowanej paczki — ostrzeżenia i nadpisanie | Po instalacji — placeholder głosu, lista paczek |
+|---|---|
+| ![Paczki — podgląd importu](M3-06-panel-packs-preview.png) | ![Paczki — po imporcie](M3-07-panel-packs-import.png) |
+
+Dowód (`packs_summary.json`): eksport → `data/exports/packs/kana-20261228-182514.zip` (12.6 KB) z `manifest.json`, `events.yaml`, `examples.jsonl`, `pack.yaml`, `persona.md`; `zipVoiceRefAudio`/`zipVoiceRefText` = `null`; podgląd: `previewHasStrippedWarning`, `previewHasOverwrite`, `previewHasExistingWarning` = `true`; import nadpisał paczkę (`installedYamlRefAudio`/`installedYamlRefText` = `null`, `installedYamlHasPrivateRefs` = `false`, `importStatusShown` = `true`, 2 karty po imporcie).
