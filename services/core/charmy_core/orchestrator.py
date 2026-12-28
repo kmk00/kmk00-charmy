@@ -7,12 +7,14 @@ import base64
 import contextlib
 import logging
 import logging.handlers
+import os
 import random
 import re
 import sys
 import time
 from typing import Any
 
+from .aizuchi import pick_aizuchi
 from .asr import ASRError, ASRService
 from .autonomy import AutonomyManager
 from .config import Config
@@ -92,6 +94,9 @@ class Orchestrator:
         self._reaction_random = random.Random()
         self._reaction_last_variant: dict[tuple[str, str], int] = {}
         self._reaction_cooldown_until: dict[tuple[str, str], float] = {}
+        # aizuchi (M2-06): ostatnio odtworzony klip per companion (bez powtórki pod rząd)
+        self._aizuchi_last: dict[str, str] = {}
+        self._aizuchi_rng = random.Random()
 
     # =============================================================== lifecycle
     def _setup_logging(self) -> None:
@@ -859,6 +864,43 @@ class Orchestrator:
             self.logger.exception("Błąd obsługi wiadomości %s", msg_type)
             await self._error(client, "internal_error", "Wystąpił nieoczekiwany błąd podczas obsługi wiadomości.")
 
+    async def _maybe_aizuchi(self, companion_id: str, turn_id: str, mode: str) -> None:
+        """Wysyła natychmiastowy aizuchi z banku (M2-06), jeśli istnieje; błędy nie blokują tury."""
+        if os.environ.get("CHARMY_AIZUCHI", "1").strip().lower() in {"0", "false", "no", "off"}:
+            return
+        pack = self.packs.get(companion_id)
+        if pack is None:
+            return
+        try:
+            eff = self.settings.effective(pack)
+            profile = str(eff.voice.get("profile") or companion_id)
+            clip = pick_aizuchi(
+                self.config.data_dir,
+                profile,
+                mode=mode,
+                last_id=self._aizuchi_last.get(companion_id),
+                rng=self._aizuchi_rng,
+            )
+            if clip is None:
+                return
+            wav = clip["path"].read_bytes()
+            self._aizuchi_last[companion_id] = clip["id"]
+            await self.hub.broadcast(
+                "aizuchi",
+                {
+                    "companionId": companion_id,
+                    "turnId": turn_id,
+                    "id": clip["id"],
+                    "category": clip["category"],
+                    "text": clip["text"],
+                    "durationMs": int(round(clip["duration_s"] * 1000)),
+                    "mime": "audio/wav",
+                    "dataBase64": base64.b64encode(wav).decode("ascii"),
+                },
+            )
+        except Exception as exc:  # pragma: no cover - defensywnie
+            self.logger.warning("Aizuchi pominięte: %s", exc.__class__.__name__)
+
     # ------------------------------------------------------------- user input
     async def handle_user_text(self, client: Client, payload: dict[str, Any]) -> None:
         raw_text = payload.get("text")
@@ -871,6 +913,7 @@ class Orchestrator:
             return
         await self.cancel_current_turn()
         turn_id = self._next_turn_id("turn")
+        await self._maybe_aizuchi(cid, turn_id, "text")
         self._spawn_turn("user", turn_id, self._user_text_turn(turn_id, cid, text))
 
     async def handle_ptt_audio(self, client: Client, payload: dict[str, Any]) -> None:
@@ -895,6 +938,7 @@ class Orchestrator:
             return
         await self.cancel_current_turn()
         turn_id = self._next_turn_id("turn")
+        await self._maybe_aizuchi(cid, turn_id, "ptt")
         self._spawn_turn("user", turn_id, self._ptt_turn(turn_id, cid, wav))
 
     # ---------------------------------------------------------- companion/settings

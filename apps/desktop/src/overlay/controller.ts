@@ -68,6 +68,8 @@ export class OverlayController {
   private canvas: HTMLCanvasElement | null = null;
   private player = new VoicePlayer();
   private recorder = new MicRecorder();
+  /** Short pre-rendered backchannel clip (aizuchi) played outside the reply queue. */
+  private aizuchi: HTMLAudioElement | null = null;
 
   private snapshot: Snapshot | null = null;
   private active: Companion | null = null;
@@ -112,6 +114,7 @@ export class OverlayController {
   dispose(): void {
     this.disposed = true;
     this.recorder.cancel();
+    this.stopAizuchi();
     this.player.stop(false);
     this.disposeStage();
     this.client.stop();
@@ -258,6 +261,51 @@ export class OverlayController {
 
   private stateIsIdleish(): boolean {
     return this.coreState === 'idle' || this.coreState === 'speaking';
+  }
+
+  // ------------------------------------------------------------------ aizuchi (M2-06)
+  private stopAizuchi(): void {
+    const audio = this.aizuchi;
+    if (!audio) return;
+    this.aizuchi = null;
+    try {
+      audio.onended = null;
+      audio.onerror = null;
+      audio.pause();
+      audio.src = '';
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /**
+   * Plays a short pre-rendered Japanese backchannel (うん / へえ / そうなの？) immediately
+   * when the core announces a new user turn — no LLM/TTS wait. Skipped while the companion
+   * is still speaking; stopped as soon as the real reply starts.
+   */
+  private playAizuchi(payload: any): void {
+    if (!this.active || (payload?.companionId && payload.companionId !== this.active.id)) return;
+    if (this.playing || this.queue.length > 0 || this.pending.size > 0) return;
+    const b64 = typeof payload?.dataBase64 === 'string' ? payload.dataBase64 : '';
+    if (!b64) return;
+    const mime = typeof payload?.mime === 'string' && payload.mime ? payload.mime : 'audio/wav';
+    this.stopAizuchi();
+    const audio = new Audio(`data:${mime};base64,${b64}`);
+    audio.volume = 0.9;
+    this.aizuchi = audio;
+    audio.onended = () => {
+      if (this.aizuchi === audio) this.aizuchi = null;
+    };
+    audio.onerror = () => {
+      if (this.aizuchi === audio) this.aizuchi = null;
+      this.ui.onLog('aizuchi audio error');
+    };
+    void audio.play()
+      .then(() => this.ui.onLog(`aizuchi play ${String(payload?.id ?? '?')} (${Number(payload?.durationMs ?? 0)} ms)`))
+      .catch((err) => {
+        if (this.aizuchi === audio) this.aizuchi = null;
+        this.ui.onLog(`aizuchi play failed: ${String(err)}`);
+      });
   }
 
   // ------------------------------------------------------------------ websocket events
@@ -409,6 +457,10 @@ export class OverlayController {
         }
         break;
       }
+      case 'aizuchi': {
+        this.playAizuchi(payload);
+        break;
+      }
       case 'expression': {
         if (this.active && payload?.companionId && payload.companionId !== this.active.id) break;
         this.stage?.setEmotion(normalizeEmotion(payload?.emotion), Number(payload?.intensity ?? 0.5));
@@ -480,6 +532,7 @@ export class OverlayController {
   private async loadStage(companion: Companion): Promise<void> {
     const generation = ++this.stageGeneration;
     this.cancelHide();
+    this.stopAizuchi();
     this.player.stop(false);
     this.playing = null;
     this.queue = [];
@@ -555,6 +608,7 @@ export class OverlayController {
     }
     this.cancelHide();
     this.playing = item;
+    this.stopAizuchi();
     const line = item.line;
     this.stage?.setEmotion(line.emotion, line.intensity);
     if (line.motion) this.stage?.playMotion(line.motion);
