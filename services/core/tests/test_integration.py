@@ -859,6 +859,27 @@ def test_llm_test_and_tts_test_disabled(make_config) -> None:
             res3 = ws.receive_json()
             assert res3["type"] == "llm.test.result" and res3["payload"]["ok"] is False
 
+            send(ws, "llm.models", {"provider": "mock"})
+            models_res = ws.receive_json()
+            assert models_res["type"] == "llm.models.result"
+            assert models_res["payload"]["provider"] == "mock"
+            assert models_res["payload"]["ok"] is True
+            assert models_res["payload"]["models"] == ["mock-charmy-1", "mock-charmy-2"]
+
+            send(ws, "llm.models", {"provider": "opencode-go"})
+            models_res2 = ws.receive_json()
+            assert models_res2["type"] == "llm.models.result"
+            assert models_res2["payload"]["ok"] is False
+            assert models_res2["payload"]["models"] == []
+            assert "Brak klucza" in models_res2["payload"]["detail"]
+
+            send(ws, "llm.models", {"provider": "bogus"})
+            models_res3 = ws.receive_json()
+            assert models_res3["type"] == "llm.models.result"
+            assert models_res3["payload"]["ok"] is False
+            assert models_res3["payload"]["models"] == []
+            assert "Nieznany provider" in models_res3["payload"]["detail"]
+
             send(ws, "tts.test", {})
             tts_res = ws.receive_json()
             assert tts_res["type"] == "tts.test.result"
@@ -879,3 +900,26 @@ def test_playback_and_context_update_no_reply(make_config) -> None:
             send(ws, "context.update", {"idleSeconds": 12, "activeApp": "code", "activeTitle": "secret title", "music": None})
             send(ws, "ping")
             assert ws.receive_json() == {"type": "pong", "payload": {}}
+
+
+def test_pat_after_poke_is_delivered_not_dropped(make_config) -> None:
+    """Szybkie 3 kliknięcia: poke startuje reakcję, ale pat (trzecie kliknięcie) ma dojść."""
+    app = create_app(make_config())
+    with TestClient(app) as tc:
+        with tc.websocket_connect("/ws") as ws:
+            hello(ws)
+            send(ws, "interaction", {"kind": "poke", "zone": "head"})
+            send(ws, "interaction", {"kind": "pat"})
+            events = []
+            pat_turn = None
+            for _ in range(80):
+                ev = ws.receive_json()
+                events.append(ev)
+                p = ev.get("payload") or {}
+                if ev["type"] == "utterance.line" and str(p.get("ja", "")).startswith("撫で"):
+                    pat_turn = p.get("turnId")
+                if ev["type"] == "utterance.end" and pat_turn and p.get("turnId") == pat_turn:
+                    break
+            assert pat_turn is not None, "pat nie został dostarczony po poke"
+            assert any(e["type"] == "utterance.end" and (e.get("payload") or {}).get("turnId") == pat_turn for e in events)
+            assert pat_turn == "react-2"

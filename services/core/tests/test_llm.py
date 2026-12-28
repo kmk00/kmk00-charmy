@@ -288,3 +288,18 @@ def test_llm_service_registry_and_injection(tmp_path) -> None:
     with pytest.raises(LLMError) as exc:
         service.get("nope")
     assert exc.value.code == "unknown_provider"
+
+
+def test_map_opencode_expired_key_gives_actionable_hint():
+    body = '{"error":{"type":"authentication_error","code":"api_key_expired","message":"This API key has expired."}}'
+    err = map_opencode_status(401, body)
+    assert err.code == "unauthorized"
+    assert "api_key_expired" in err.message
+    assert "API keys" in (err.hint or "")
+
+
+def test_map_opencode_404_hints_valid_model_ids():
+    err = map_opencode_status(404, '{"error":{"message":"model not found"}}')
+    assert err.code == "model_not_found"
+    assert "deepseek-v4.1-flash" in (err.hint or "")
+    assert "Ollama" in (err.hint or "")

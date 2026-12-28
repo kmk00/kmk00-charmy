@@ -294,3 +294,35 @@ def test_ws_turn_and_tts_test_with_fake_worker(tmp_path: Path, packs_dir: Path, 
     # worker zatrzymany przy shutdownie
     orch = app.state.orchestrator
     assert orch.tts._proc is None
+
+
+@pytest.mark.asyncio
+async def test_tts_disk_cache_serves_repeated_line_without_worker_call(tmp_path: Path, monkeypatch) -> None:
+    repo = make_fake_tts_repo(tmp_path)
+    log_path = tmp_path / "tts_requests.jsonl"
+    monkeypatch.setenv("CHARMY_FAKE_TTS_LOG", str(log_path))
+    monkeypatch.delenv("CHARMY_TTS_CACHE", raising=False)
+    cfg = Config(
+        repo_root=repo,
+        data_dir=tmp_path / "data",
+        packs_dir=tmp_path / "packs",
+        tts_disable=False,
+        tts_start_timeout_s=40.0,
+        tts_timeout_s=15.0,
+        token="t",
+    )
+    voice = {"profile": "kana", "engine": "qwen3-tts", "mode": "placeholder", "placeholderVoice": "ono_anna"}
+    mgr = TTSManager(cfg)
+    try:
+        first = await mgr.synthesize("こんにちは", voice)
+        second = await mgr.synthesize("こんにちは", voice)
+        assert first[:4] == b"RIFF" and second == first
+        entries = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        assert len([e for e in entries if e["path"] == "/synthesize"]) == 1
+        assert len(list((tmp_path / "data" / "tts-cache").glob("*.wav"))) == 1
+        # inny tekst -> nowa synteza
+        await mgr.synthesize("さようなら", voice)
+        entries = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        assert len([e for e in entries if e["path"] == "/synthesize"]) == 2
+    finally:
+        await mgr.stop()

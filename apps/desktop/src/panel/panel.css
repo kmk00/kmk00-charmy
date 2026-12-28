@@ -1463,3 +1463,34 @@ textarea {
     transform: translateY(0);
   }
 }
+
+.model-presets {
+  margin-top: -6px;
+}
+
+.model-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.model-picker select {
+  flex: 1;
+  min-width: 0;
+}
+
+.model-list-status {
+  margin-top: -6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #807d9b;
+}
+
+.model-list-status .ok {
+  color: #8df0ae;
+}
+
+.model-list-status .warn {
+  color: #ffcf9a;
+}

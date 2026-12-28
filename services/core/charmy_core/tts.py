@@ -99,20 +99,49 @@ class TTSManager:
         self._client: httpx.AsyncClient | None = None
         self._start_task: asyncio.Task | None = None
         self._voice_key: tuple | None = None
+        self._engine_project: str | None = None
         self._log_fh = None
         self._synth_lock = asyncio.Lock()
+        # Disk cache for identical (text, voice) lines: greetings, reactions and
+        # repeated test lines start instantly, even before the worker is spawned.
+        cache_enabled = os.environ.get("CHARMY_TTS_CACHE", "1").strip().lower() not in ("0", "false", "no", "off")
+        self.cache_dir: Path | None = None
+        if cache_enabled:
+            self.cache_dir = config.data_dir / "tts-cache"
+            try:
+                self.cache_dir.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                self.cache_dir = None
 
     # --------------------------------------------------------------- state
+    @staticmethod
+    def _engine_for(voice: dict[str, Any]) -> str:
+        raw = str(voice.get("engine") or "qwen3-tts").strip().lower()
+        return "voxcpm2" if "voxcpm" in raw else "qwen3-tts"
+
+    def _project_for_engine(self, engine: str) -> str:
+        if engine == "voxcpm2":
+            return "services/tts-voxcpm"
+        return self.config.tts_worker_project
+
+    def _engine_projects(self) -> list[str]:
+        projects: list[str] = []
+        for project in (self.config.tts_worker_project, "services/tts-voxcpm"):
+            if project not in projects:
+                projects.append(project)
+        return projects
+
+    def _worker_exists(self, project: str) -> bool:
+        return (self.config.repo_root / project / "worker.py").is_file()
+
     @property
     def available(self) -> bool:
-        return (not self.config.tts_disable) and self.worker_path.is_file()
+        return (not self.config.tts_disable) and any(self._worker_exists(p) for p in self._engine_projects())
 
     def unavailable_reason(self) -> str:
         if self.config.tts_disable:
             return "TTS wyłączone (CHARMY_TTS_DISABLE=1)."
-        if not self.worker_path.is_file():
-            return f"Brak workera TTS: {self.worker_path}"
-        return "TTS niedostępne."
+        return f"Brak workera TTS (szukano w: {', '.join(self._engine_projects())})."
 
     def _get_client(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -123,11 +152,18 @@ class TTSManager:
         """Szybki status dla ``init.health.tts`` (nie uruchamia workera)."""
         if self.config.tts_disable:
             return {"ok": False, "detail": self.unavailable_reason()}
-        if not self.worker_path.is_file():
+        engines = [
+            ("qwen3-tts" if project == self.config.tts_worker_project else "voxcpm2")
+            for project in self._engine_projects()
+            if self._worker_exists(project)
+        ]
+        if not engines:
             return {"ok": False, "detail": self.unavailable_reason()}
         if self._base and self._proc is not None and self._proc.returncode is None:
-            return {"ok": True, "detail": "Worker TTS uruchomiony."}
-        return {"ok": True, "detail": "Worker TTS gotowy (uruchamiany leniwie przy pierwszej syntezie)."}
+            return {"ok": True, "detail": f"Worker TTS uruchomiony ({self._engine_project or engines[0]})."}
+        if {"qwen3-tts", "voxcpm2"} <= set(engines):
+            return {"ok": True, "detail": "Workery TTS gotowe: qwen3-tts, voxcpm2 (uruchamiane leniwie przy pierwszej syntezie)."}
+        return {"ok": True, "detail": f"Worker TTS gotowy (silnik: {engines[0]}; uruchamiany leniwie przy pierwszej syntezie)."}
 
     # -------------------------------------------------------------- startup
     @staticmethod
@@ -136,13 +172,13 @@ class TTSManager:
             sock.bind(("127.0.0.1", 0))
             return int(sock.getsockname()[1])
 
-    async def _ensure_started(self) -> None:
-        if self._base and self._proc is not None and self._proc.returncode is None:
+    async def _ensure_started(self, project: str, worker_path: Path) -> None:
+        if self._base and self._proc is not None and self._proc.returncode is None and self._engine_project == project:
             return
         if self._proc is not None and self._proc.returncode is not None:
             await self._stop_process()
         if self._start_task is None or self._start_task.done():
-            self._start_task = asyncio.create_task(self._start_and_wait(), name="tts-start")
+            self._start_task = asyncio.create_task(self._start_and_wait(project, worker_path), name="tts-start")
         task = self._start_task
         try:
             await asyncio.shield(task)
@@ -157,9 +193,9 @@ class TTSManager:
                 self._start_task = None
             raise TTSError("tts_error", f"Nie udało się uruchomić workera TTS: {exc}") from exc
 
-    async def _start_and_wait(self) -> None:
-        if not self.available:
-            raise TTSError("tts_unavailable", self.unavailable_reason())
+    async def _start_and_wait(self, project: str, worker_path: Path) -> None:
+        if not worker_path.is_file():
+            raise TTSError("tts_unavailable", f"Brak workera TTS: {worker_path}")
         port = self._pick_port()
         logs_dir = self.config.logs_dir
         logs_dir.mkdir(parents=True, exist_ok=True)
@@ -170,12 +206,12 @@ class TTSManager:
             log_fh = None
         # Uwaga: ``uv run --project <proj>`` nie zmienia cwd, więc ścieżkę skryptu
         # podajemy względem katalogu repo (cwd = repo root).
-        worker_script = f"{self.config.tts_worker_project.rstrip('/')}/worker.py"
+        worker_script = f"{project.rstrip('/')}/worker.py"
         cmd = [
             "uv",
             "run",
             "--project",
-            self.config.tts_worker_project,
+            project,
             "python",
             worker_script,
             "--host",
@@ -220,7 +256,8 @@ class TTSManager:
                     if resp.status_code == 200:
                         data = resp.json()
                         if isinstance(data, dict) and data.get("ok"):
-                            self.logger.info("Worker TTS gotowy na porcie %s", port)
+                            self._engine_project = project
+                            self.logger.info("Worker TTS gotowy na porcie %s (projekt: %s)", port, project)
                             return
                 except asyncio.CancelledError:
                     raise
@@ -243,6 +280,7 @@ class TTSManager:
         self._base = None
         self._port = None
         self._voice_key = None
+        self._engine_project = None
         if proc is not None and proc.returncode is None:
             try:
                 os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
@@ -271,6 +309,9 @@ class TTSManager:
         if not self._base or self._voice_key is None or self._voice_key == new_key:
             return
         await self._unload()
+        if self._base and self._engine_project != self._project_for_engine(self._engine_for(voice)):
+            # inny silnik TTS → zatrzymaj poprzedni worker, żeby zwolnić VRAM
+            await self._stop_process()
         self._voice_key = new_key
 
     async def _unload(self) -> None:
@@ -288,21 +329,79 @@ class TTSManager:
         finally:
             self._voice_key = None
 
+    def _cache_key(self, payload: dict[str, Any], voice: dict[str, Any]) -> str | None:
+        if self.cache_dir is None:
+            return None
+        import hashlib
+        import json
+
+        meta: dict[str, Any] = {
+            "payload": payload,
+            "engine": str(voice.get("engine") or "qwen3-tts"),
+            "model": os.environ.get("CHARMY_TTS_MODEL", "0.6B"),
+        }
+        # Reference clips are external files: include size+mtime so editing a clip invalidates the cache.
+        ref_audio = payload.get("ref_audio")
+        if isinstance(ref_audio, str) and ref_audio:
+            try:
+                st = Path(ref_audio).stat()
+                meta["ref"] = [ref_audio, st.st_size, int(st.st_mtime)]
+            except OSError:
+                meta["ref"] = [ref_audio, None, None]
+        raw = json.dumps(meta, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+        return hashlib.sha256(raw).hexdigest()[:32]
+
+    def _cache_get(self, key: str | None) -> bytes | None:
+        if not key or self.cache_dir is None:
+            return None
+        try:
+            data = (self.cache_dir / f"{key}.wav").read_bytes()
+        except OSError:
+            return None
+        if len(data) < 44 or data[:4] != b"RIFF":
+            return None
+        return data
+
+    def _cache_put(self, key: str | None, wav: bytes) -> None:
+        if not key or self.cache_dir is None or len(wav) < 44 or wav[:4] != b"RIFF":
+            return
+        try:
+            tmp = self.cache_dir / f".{key}.{os.getpid()}.tmp"
+            tmp.write_bytes(wav)
+            os.replace(tmp, self.cache_dir / f"{key}.wav")
+        except OSError as exc:  # pragma: no cover - cache is best-effort
+            self.logger.debug("Nie udało się zapisać cache TTS: %s", exc)
+
     async def synthesize(self, text: str, voice: dict[str, Any], *, timeout: float | None = None) -> bytes:
-        """Syntezuje linię → bajty WAV. Podnosi :class:`TTSError`."""
+        """Syntetyzuje linię → bajty WAV. Podnosi :class:`TTSError`."""
         if not self.available:
             raise TTSError("tts_unavailable", self.unavailable_reason())
+        payload = build_synthesize_payload(text, voice, self.config.repo_root)
+        cache_key = self._cache_key(payload, voice)
+        cached = self._cache_get(cache_key)
+        if cached is not None:
+            return cached
         async with self._synth_lock:
             if not self.available:
                 raise TTSError("tts_unavailable", self.unavailable_reason())
-            await self._ensure_started()
+            cached = self._cache_get(cache_key)
+            if cached is not None:
+                return cached
+            engine = self._engine_for(voice)
+            project = self._project_for_engine(engine)
+            worker_path = self.config.repo_root / project / "worker.py"
+            if not worker_path.is_file():
+                raise TTSError("tts_unavailable", f"Brak workera TTS dla silnika {engine}: {worker_path}")
+            if self._engine_project is not None and self._engine_project != project and self._base:
+                await self._unload()
+                await self._stop_process()
+            await self._ensure_started(project, worker_path)
             base = self._base
             if not base:  # pragma: no cover - defensywnie
                 raise TTSError("tts_error", "Worker TTS nie jest gotowy.")
             key = voice_key(voice)
             if self._voice_key is not None and key != self._voice_key:
                 await self._unload()
-            payload = build_synthesize_payload(text, voice, self.config.repo_root)
             eff_timeout = timeout if timeout is not None else self.config.tts_timeout_s
             started = time.perf_counter()
             try:
@@ -339,6 +438,7 @@ class TTSManager:
             if len(wav) < 44 or wav[:4] != b"RIFF":
                 raise TTSError("tts_error", "Worker TTS nie zwrócił poprawnego pliku WAV.")
             self._voice_key = key
+            self._cache_put(cache_key, wav)
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             header_ms = resp.headers.get("X-Synth-Ms")
             self.logger.debug("TTS ok: %d ms (X-Synth-Ms=%s, %d B)", elapsed_ms, header_ms, len(wav))

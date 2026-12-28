@@ -730,6 +730,7 @@ class Orchestrator:
             "interaction": self.handle_interaction,
             "stage.ready": self.handle_stage_ready,
             "llm.test": self.handle_llm_test,
+            "llm.models": self.handle_llm_models,
             "tts.test": self.handle_tts_test,
             "memory.query": self.handle_memory_query,
             "memory.delete": self.handle_memory_delete,
@@ -912,6 +913,69 @@ class Orchestrator:
                 "detail": result.detail,
             }
 
+    async def handle_llm_models(self, client: Client, payload: dict[str, Any]) -> None:
+        _pack, eff = self._effective_for_active()
+        provider_name = payload.get("provider") or (eff.llm_provider if eff else None)
+        if not isinstance(provider_name, str) or not provider_name:
+            await self._error(client, "invalid_payload", "Pole 'provider' jest wymagane.")
+            return
+        try:
+            provider = self.llm.get(provider_name)
+        except LLMError as exc:
+            await self.hub.send_to(
+                client,
+                "llm.models.result",
+                {"provider": provider_name, "ok": False, "models": [], "detail": exc.display},
+            )
+            return
+        try:
+            raw_models = await asyncio.wait_for(provider.list_models(), timeout=15.0)
+        except asyncio.TimeoutError:
+            await self.hub.send_to(
+                client,
+                "llm.models.result",
+                {
+                    "provider": provider_name,
+                    "ok": False,
+                    "models": [],
+                    "detail": "Pobieranie listy modeli przekroczyło limit czasu (15 s).",
+                },
+            )
+            return
+        except LLMError as exc:
+            await self.hub.send_to(
+                client,
+                "llm.models.result",
+                {"provider": provider_name, "ok": False, "models": [], "detail": exc.display},
+            )
+            return
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # pragma: no cover - defensywnie
+            self.logger.warning("llm.models: nieoczekiwany błąd (%s)", exc.__class__.__name__)
+            await self.hub.send_to(
+                client,
+                "llm.models.result",
+                {
+                    "provider": provider_name,
+                    "ok": False,
+                    "models": [],
+                    "detail": f"Nieoczekiwany błąd pobierania listy modeli ({exc.__class__.__name__}).",
+                },
+            )
+            return
+        seen: set[str] = set()
+        models: list[str] = []
+        for name in raw_models:
+            if isinstance(name, str) and name.strip() and name not in seen:
+                seen.add(name)
+                models.append(name)
+        await self.hub.send_to(
+            client,
+            "llm.models.result",
+            {"provider": provider_name, "ok": True, "models": models},
+        )
+
     async def handle_tts_test(self, client: Client, payload: dict[str, Any]) -> None:
         cid = await self._require_companion_id(client, payload)
         if cid is None:
@@ -999,8 +1063,12 @@ class Orchestrator:
         if reaction is None:
             await self._error(client, "unknown_reaction", f"Paczka nie definiuje reakcji '{key}'.")
             return
-        # Nie przerywamy aktywnej tury użytkownika (ani innej reakcji).
-        if self.is_turn_active():
+        # Nie przerywamy aktywnej tury użytkownika ani innej reakcji — z jednym
+        # wyjątkiem: ``pat`` (3 szybkie kliknięcia w głowę) ma pierwszeństwo nad
+        # trwającą reakcją na pierwszego ``poke``, żeby głaskanie nie ginęło,
+        # gdy pierwszy klik zdążył już rozpocząć odpowiedź.
+        pat_preempts_react = kind == "pat" and self._turn_kind == "react"
+        if self.is_turn_active() and not pat_preempts_react:
             self.logger.debug("Interakcja %s zignorowana – trwa tura %s", key, self._turn_kind)
             return
         now = self.clock()
@@ -1024,6 +1092,10 @@ class Orchestrator:
         line = normalize_line_dict(variants[choice], gloss_language=eff.bubble_language)
         if line is None:
             return
+        if self.is_turn_active():
+            # pat nadpisuje trwającą reakcję na poke (cooldown sprawdzony wyżej)
+            self.logger.debug("Pat anuluje trwającą reakcję %s", self._turn_id)
+            await self.cancel_current_turn()
         self._reaction_cooldown_until[cd_key] = now
         self._reaction_last_variant[cd_key] = choice
         turn_id = self._next_turn_id("react")

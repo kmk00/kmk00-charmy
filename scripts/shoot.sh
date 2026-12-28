@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Automatyczne zrzuty ekranu M1 (patrz .docs/screenshots/README.md).
-# Użycie: scripts/shoot.sh [katalog_wyjsciowy]   (domyślnie /tmp/charmy-shots)
-# Wymaga: X11, działającej Ollamy z modelem domyślnym paczek, GPU dla TTS.
+# Automatyczne zrzuty ekranu (patrz .docs/screenshots/README.md).
+# Użycie: scripts/shoot.sh [katalog_wyjsciowy] [scenariusz: m1|interact|autonomy]
+#   (domyślnie /tmp/charmy-shots i m1)
+# Wymaga: X11, działającej Ollamy z modelem domyślnym paczek, GPU dla TTS
+# (dla interact dodatkowo xdotool).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${1:-/tmp/charmy-shots}"
+SCENARIO="${2:-m1}"
 cd "$ROOT"
 mkdir -p data/logs
 
@@ -19,7 +22,11 @@ if [[ ! -d apps/desktop/dist ]]; then
   (cd apps/desktop && npm run build:main >/dev/null && npx vite build >/dev/null)
 fi
 
-echo "[shoot] automatyzacja Electrona → $OUT"
+if [[ "$SCENARIO" == "interact" ]]; then
+  export CHARMY_SHOT_INTERACTIVE=1
+fi
+
+echo "[shoot] automatyzacja Electrona (scenariusz: $SCENARIO) → $OUT"
 cd apps/desktop
-CHARMY_NO_SPAWN=1 CHARMY_SHOT_DIR="$OUT" CHARMY_SHOT_SCENARIO=m1 CHARMY_AUTO_QUIT=1 npx electron .
+CHARMY_NO_SPAWN=1 CHARMY_SHOT_DIR="$OUT" CHARMY_SHOT_SCENARIO="$SCENARIO" CHARMY_AUTO_QUIT=1 npx electron .
 echo "[shoot] gotowe: $(ls "$OUT" | tr '\n' ' ')"

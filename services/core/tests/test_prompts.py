@@ -72,13 +72,28 @@ def test_chat_prompt_contains_all_sections(tmp_path: Path, packs_dir: Path) -> N
     assert parsed["ja"].startswith("へんじ")
 
 
-def test_examples_capped_to_six(tmp_path: Path, packs_dir: Path) -> None:
+def test_examples_include_all_pack_examples_and_respect_cap(tmp_path: Path, packs_dir: Path) -> None:
     packs, settings = _load(tmp_path, packs_dir)
     pack = packs["kana"]
     eff = settings.effective(pack)
-    pack.examples = pack.examples * 5  # 15 przykładów
     messages = build_chat_messages(pack, eff, {}, {"facts": [], "episodes": [], "loops": []}, [], "hej")
-    assert messages[0]["content"].count("Example ") == 6
+    assert messages[0]["content"].count("Example ") == min(len(pack.examples), 20)
+    pack.examples = [pack.examples[i % len(pack.examples)] for i in range(70)]
+    messages = build_chat_messages(pack, eff, {}, {"facts": [], "episodes": [], "loops": []}, [], "hej")
+    assert messages[0]["content"].count("Example ") == 20
+
+
+def test_full_persona_bible_is_not_truncated(tmp_path: Path, packs_dir: Path) -> None:
+    packs, settings = _load(tmp_path, packs_dir)
+    pack = packs["kana"]
+    eff = settings.effective(pack)
+    # persony w prawdziwych paczkach mają >12 tys. znaków; kiedyś ucinało je na 9000
+    pack.persona_text = "BIBLE " * 2200 + "OSTATNIA_LINIA_BIBLII"
+    assert len(pack.persona_text) > 12000
+    messages = build_chat_messages(pack, eff, {}, {"facts": [], "episodes": [], "loops": []}, [], "hej")
+    system = messages[0]["content"]
+    assert "OSTATNIA_LINIA_BIBLII" in system
+    assert "BIBLE " in system
 
 
 def test_gloss_language_switch(tmp_path: Path, packs_dir: Path) -> None:

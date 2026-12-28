@@ -1,0 +1,20 @@
+[project]
+name = "charmy-tts-voxcpm"
+version = "0.1.0"
+description = "Local zero-shot Japanese TTS worker for Charmy (VoxCPM2, 2B, 48 kHz, voice cloning + streaming)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "voxcpm==2.0.3",
+    # torch 2.16 removed torch.jit.script (used by voxcpm 2.0.3);
+    # torch/torchaudio 2.11.x is the newest matched pair that still has it.
+    "torch==2.11.0",
+    "torchaudio==2.11.0",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "numpy>=1.26",
+    "soundfile>=0.12",
+]
+
+# torch/torchaudio are pinned to 2.11.0: voxcpm 2.0.3 uses torch.jit.script,
+# which torch 2.16 removed. Resolved wheels in the tested env: 2.11.0+cu130
+# (works on RTX 5070 Ti / Blackwell sm_120).

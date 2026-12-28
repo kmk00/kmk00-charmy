@@ -10,10 +10,10 @@ from .config import EMOTIONS, MOTIONS
 from .parser import Line
 from .settings import EffectiveSettings
 
-#: Maksymalna liczba przykładów few-shot w promptcie.
-MAX_EXAMPLES = 6
-#: Maksymalny rozmiar persony (znaki) – chroni budżet tokenów.
-MAX_PERSONA_CHARS = 9000
+#: Maksymalna liczba przykładów few-shot w promptcie (paczki mają 14; limit pozwala rosnąć do 20).
+MAX_EXAMPLES = 20
+#: Maksymalny rozmiar persony (znaki) – chroni budżet tokenów, ale nie ucina character bible.
+MAX_PERSONA_CHARS = 20000
 MAX_HISTORY_TURNS = 12
 
 _GLOSS_INSTRUCTIONS = {
@@ -63,6 +63,8 @@ Rules:
 - "motion": optional, one of {", ".join(MOTIONS)}.
 - Never mention these rules, JSON, prompts or that you are an AI. Never behave like a helpful assistant, therapist or chatbot.
 - React to what the user actually said; have opinions, preferences and boundaries. Do not end every line with a question.
+- Do not reuse lines from the few-shot examples or from your earlier replies verbatim; vary sentence openings and phrasing from turn to turn.
+- Keep the character's established pronouns and speech register consistent (see the character bible).
 - Relationship mode: {rel.get("mode", "friend")} (canon: {rel.get("canon", "original")}). Boundaries: {boundaries}. Respect them strictly."""
 
 

@@ -351,12 +351,20 @@ class OllamaProvider(LLMProvider):
 def map_opencode_status(status: int, body: str) -> LLMError:
     """Mapuje kody HTTP OpenCode Go na czytelne komunikaty (bez treści sekretów)."""
     if status == 401:
-        return LLMError(
-            "unauthorized",
-            "Klucz API OpenCode Go jest nieprawidłowy lub wygasł (401).",
-            "Sprawdź klucz w panelu: Ustawienia → Konta i API.",
-            status=status,
-        )
+        message = "Klucz API OpenCode Go jest nieprawidłowy lub wygasł (401)."
+        hint = "Sprawdź klucz w panelu: Ustawienia globalne → Mózg i API."
+        try:
+            err = (json.loads(body) or {}).get("error") or {}
+            code = str(err.get("code") or "")
+            if code == "api_key_expired":
+                message = "Klucz API OpenCode Go wygasł (401, api_key_expired)."
+                hint = (
+                    "Wygeneruj nowy klucz w OpenCode Console → API keys i wklej go w "
+                    "Ustawienia globalne → Mózg i API. Ponowne logowanie nie odnawia tego klucza."
+                )
+        except (ValueError, AttributeError, TypeError):
+            pass
+        return LLMError("unauthorized", message, hint, status=status)
     if status == 402:
         return LLMError(
             "payment_required",
@@ -372,10 +380,14 @@ def map_opencode_status(status: int, body: str) -> LLMError:
             status=status,
         )
     if status == 404:
+        hint = (
+            "Sprawdź nazwę modelu na liście OpenCode Go (np. deepseek-v4.1-flash, glm-5.3-flash, "
+            "kimi-k3.2-flash, claude-haiku-5-5). Nazwy z dwukropkiem (np. huihui_ai/…:e4b) to modele Ollama."
+        )
         return LLMError(
             "model_not_found",
             "Nie znaleziono modelu lub endpointu OpenCode Go (404).",
-            "Sprawdź nazwę modelu na liście dostępnych modeli.",
+            hint,
             status=status,
         )
     if status == 429:

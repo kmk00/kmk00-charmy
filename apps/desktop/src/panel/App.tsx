@@ -120,6 +120,15 @@ interface TestResult {
   latencyMs?: number;
 }
 
+interface ModelListState {
+  provider: string;
+  pending: boolean;
+  ok?: boolean;
+  models: string[];
+  detail?: string;
+}
+
+const OPENCODE_MODEL_FALLBACKS = ['deepseek-v4.1-flash', 'glm-5.3-flash', 'kimi-k3.2-flash', 'claude-haiku-5-5'];
 const HOTKEYS = ['F8', 'F9', 'F10', 'F11', 'RightCtrl', 'Space'];
 const ALL_TRIGGERS: { id: string; label: string }[] = [
   { id: 'startup', label: 'Powitanie na starcie' },
@@ -162,6 +171,7 @@ export function App() {
   const [memory, setMemory] = useState<MemorySnapshot | null>(null);
   const [autonomyLog, setAutonomyLog] = useState<AutonomyDecision[]>([]);
   const [llmTest, setLlmTest] = useState<TestResult | null>(null);
+  const [llmModels, setLlmModels] = useState<ModelListState | null>(null);
   const [ttsTest, setTtsTest] = useState<TestResult | null>(null);
 
   const clientRef = useRef<CoreClient | null>(null);
@@ -210,6 +220,19 @@ export function App() {
           pushToast(payload.ok ? `Mózg odpowiada (${payload.latencyMs ?? '?'} ms).` : `Błąd mózgu: ${payload.detail ?? 'nieznany'}`, payload.ok ? 'ok' : 'error');
           break;
         }
+        case 'llm.models.result': {
+          const models = Array.isArray(payload?.models)
+            ? payload.models.filter((m: unknown): m is string => typeof m === 'string')
+            : [];
+          setLlmModels({
+            provider: String(payload?.provider ?? ''),
+            pending: false,
+            ok: !!payload?.ok,
+            models,
+            detail: payload?.detail ? String(payload.detail) : '',
+          });
+          break;
+        }
         case 'tts.test.result': {
           setTtsTest({ pending: false, ok: !!payload.ok, detail: String(payload.detail ?? ''), latencyMs: payload.latencyMs });
           pushToast(payload.ok ? 'Test głosu zlecony — posłuchaj na pulpicie.' : `Błąd głosu: ${payload.detail ?? 'nieznany'}`, payload.ok ? 'ok' : 'error');
@@ -237,6 +260,9 @@ export function App() {
       setConn(status);
       if (status === 'offline') {
         setLlmTest((t) => (t?.pending ? { pending: false, ok: false, detail: 'brak połączenia z rdzeniem' } : t));
+        setLlmModels((m) =>
+          m?.pending ? { ...m, pending: false, ok: false, detail: 'brak połączenia z rdzeniem' } : m,
+        );
       }
     });
     client.start();
@@ -272,6 +298,7 @@ export function App() {
   const openCompanion = (companionId: string, tab: CompanionTab = 'persona') => {
     setMemory(null);
     setLlmTest(null);
+    setLlmModels(null);
     setTtsTest(null);
     setModal({ kind: 'companion', companionId, tab });
     send('memory.query', { companionId });
@@ -475,8 +502,10 @@ export function App() {
           updateGlobal={updateGlobal}
           send={send}
           llmTest={llmTest}
+          llmModels={llmModels}
           ttsTest={ttsTest}
           setLlmTest={setLlmTest}
+          setLlmModels={setLlmModels}
           setTtsTest={setTtsTest}
         />
       )}
@@ -898,8 +927,10 @@ function CompanionSettingsModal({
   updateGlobal,
   send,
   llmTest,
+  llmModels,
   ttsTest,
   setLlmTest,
+  setLlmModels,
   setTtsTest,
 }: {
   companion: Companion;
@@ -912,8 +943,10 @@ function CompanionSettingsModal({
   updateGlobal: (patch: Record<string, unknown>) => void;
   send: (type: string, payload?: Record<string, unknown>) => boolean;
   llmTest: TestResult | null;
+  llmModels: ModelListState | null;
   ttsTest: TestResult | null;
   setLlmTest: (t: TestResult | null) => void;
+  setLlmModels: (next: ModelListState | null | ((prev: ModelListState | null) => ModelListState | null)) => void;
   setTtsTest: (t: TestResult | null) => void;
 }) {
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -966,6 +999,34 @@ function CompanionSettingsModal({
   };
 
   const voiceMode = companion.voice.mode || 'placeholder';
+
+  const opencodeHasKey = settings.opencode?.hasKey === true;
+  const llmModelResult = llmModels?.provider === companion.llm.provider ? llmModels : null;
+  const fetchedOpencodeModels = llmModelResult?.ok ? llmModelResult.models : [];
+  const opencodeModelOptions = (() => {
+    if (companion.llm.provider !== 'opencode-go') return [];
+    const source = fetchedOpencodeModels.length > 0 ? fetchedOpencodeModels : OPENCODE_MODEL_FALLBACKS;
+    const values = new Set<string>(source);
+    if (companion.llm.model) values.add(companion.llm.model);
+    return Array.from(values).sort((a, b) => a.localeCompare(b));
+  })();
+
+  const requestLlmModels = () => {
+    setLlmModels({ provider: 'opencode-go', pending: true, models: [] });
+    if (!send('llm.models', { provider: 'opencode-go' })) {
+      setLlmModels((prev) =>
+        prev?.provider === 'opencode-go'
+          ? { ...prev, pending: false, ok: false, detail: 'brak połączenia z rdzeniem' }
+          : prev,
+      );
+    }
+  };
+
+  useEffect(() => {
+    if (tab !== 'llm' || companion.llm.provider !== 'opencode-go' || !opencodeHasKey) return;
+    requestLlmModels();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, companion.id, companion.llm.provider, opencodeHasKey]);
 
   return (
     <ModalShell
@@ -1048,9 +1109,10 @@ function CompanionSettingsModal({
       {tab === 'voice' && (
         <>
           <div className="field-row">
-            <Field label="Silnik TTS" hint="Lokalny, zero-shot, zawsze po japońsku. Po bake-offie domyślny będzie Qwen3-TTS (0.6B / 1.7B).">
+            <Field label="Silnik TTS" hint="Lokalny, zero-shot, zawsze po japońsku. Qwen3-TTS (0.6B/1.7B) ma wbudowany głos Ono_Anna i klon z klipu; VoxCPM2 klonuje wyłącznie z klipu referencyjnego (placeholder = data/voices/placeholder/ref_ja.wav). Zmiana silnika zwalnia poprzedni worker i ładuje nowy przy następnej linii.">
               <select value={companion.voice.engine} onChange={(e) => patch({ voice: { ...companion.voice, engine: e.target.value } })}>
-                <option value="qwen3-tts">Qwen3-TTS (lokalnie)</option>
+                <option value="qwen3-tts">Qwen3-TTS (lokalnie, 0.6B / 1.7B)</option>
+                <option value="voxcpm2">VoxCPM2 (lokalnie, klon z klipu)</option>
               </select>
             </Field>
             <Field label="Tryb głosu" hint="Placeholder = wbudowany żeński głos japoński. Klon zero-shot = Twój klip referencyjny + transkrypt (bez treningu).">
@@ -1061,7 +1123,14 @@ function CompanionSettingsModal({
             </Field>
           </div>
           {voiceMode === 'placeholder' ? (
-            <Field label="Wbudowany głos (Qwen3-TTS CustomVoice)" hint="Dostępny bez żadnego klipu. Dobre brzmienie japońskie, ale to nie jest jeszcze klon głosu seiyuu.">
+            <Field
+              label={companion.voice.engine === 'voxcpm2' ? 'Głos referencyjny (VoxCPM2)' : 'Wbudowany głos (Qwen3-TTS CustomVoice)'}
+              hint={
+                companion.voice.engine === 'voxcpm2'
+                  ? 'VoxCPM2 nie ma wbudowanych mówców — w trybie placeholder używa data/voices/placeholder/ref_ja.wav (żeński głos japoński).'
+                  : 'Dostępny bez żadnego klipu. Dobre brzmienie japońskie, ale to nie jest jeszcze klon głosu seiyuu.'
+              }
+            >
               <DraftInput value={companion.voice.placeholderVoice || 'Ono_Anna'} onCommit={(v) => patch({ voice: { ...companion.voice, placeholderVoice: v || 'Ono_Anna' } })} placeholder="Ono_Anna" />
             </Field>
           ) : (
@@ -1096,16 +1165,97 @@ function CompanionSettingsModal({
             <Field label="Provider" hint="Ollama działa lokalnie i bezpłatnie. OpenCode Go wymaga klucza w ustawieniach globalnych.">
               <select
                 value={companion.llm.provider}
-                onChange={(e) => patch({ llm: { ...companion.llm, provider: e.target.value } })}
+                onChange={(e) => {
+                  const provider = e.target.value;
+                  // Ollama tags contain a colon (huihui_ai/...:e4b); Go model IDs do not.
+                  // Switching provider swaps an incompatible model for a known-good default.
+                  const looksLikeOllamaTag = companion.llm.model.includes(':') || companion.llm.model.startsWith('huihui');
+                  let model = companion.llm.model;
+                  if (provider === 'opencode-go' && looksLikeOllamaTag) model = 'deepseek-v4.1-flash';
+                  if (provider === 'ollama' && !looksLikeOllamaTag) model = 'huihui_ai/gemma-4-abliterated:e4b';
+                  patch({ llm: { provider, model } });
+                }}
               >
                 <option value="ollama">Ollama (lokalnie)</option>
                 <option value="opencode-go">OpenCode Go (chmura)</option>
               </select>
             </Field>
-            <Field label="Model" hint={companion.llm.provider === 'ollama' ? 'Nazwa modelu z Ollama, np. mistral:latest, gemma-4-abliterated:e4b, qwen3.8:27b.' : 'Identyfikator modelu z OpenCode Console (zakładka Go → Models). Uwaga: modele 27B nie zmieszczą się z TTS w 16 GB VRAM.'}>
-              <DraftInput value={companion.llm.model} onCommit={(v) => v && patch({ llm: { ...companion.llm, model: v } })} placeholder={companion.llm.provider === 'ollama' ? 'mistral:latest' : 'np. kimi-k3'} />
+            <Field label="Model" hint={companion.llm.provider === 'ollama' ? 'Nazwa modelu z Ollama, np. mistral:latest, huihui_ai/gemma-4-abliterated:e4b, qwen3.8:27b.' : 'Lista pobierana z OpenCode Go (/v1/models). Zmiana działa od następnej tury — bez restartu. Uwaga: modele 27B nie zmieszczą się z TTS w 16 GB VRAM.'}>
+              {companion.llm.provider === 'opencode-go' ? (
+                <div className="model-picker">
+                  <select
+                    value={companion.llm.model}
+                    onChange={(e) => patch({ llm: { ...companion.llm, model: e.target.value } })}
+                  >
+                    {!companion.llm.model && (
+                      <option value="" disabled>
+                        Wybierz model…
+                      </option>
+                    )}
+                    {opencodeModelOptions.map((m) => {
+                      const offList = fetchedOpencodeModels.length > 0 && !fetchedOpencodeModels.includes(m);
+                      return (
+                        <option key={m} value={m}>
+                          {m}
+                          {offList ? ' (poza listą)' : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn small ghost"
+                    onClick={requestLlmModels}
+                    disabled={!opencodeHasKey || llmModelResult?.pending}
+                    title={opencodeHasKey ? 'Pobierz aktualną listę modeli z OpenCode Go' : 'Dodaj klucz API OpenCode w ustawieniach globalnych'}
+                  >
+                    {llmModelResult?.pending ? 'Pobieranie…' : '↻ Odśwież'}
+                  </button>
+                </div>
+              ) : (
+                <DraftInput value={companion.llm.model} onCommit={(v) => v && patch({ llm: { ...companion.llm, model: v } })} placeholder="huihui_ai/gemma-4-abliterated:e4b" />
+              )}
             </Field>
           </div>
+          {companion.llm.provider === 'opencode-go' && (
+            <div className="model-list-status">
+              {!opencodeHasKey && (
+                <span>Brak klucza API — pokazuję przykładowe modele. Dodaj klucz w „Ustawienia globalne → Mózg i API”, aby pobrać aktualną listę.</span>
+              )}
+              {opencodeHasKey && llmModelResult?.pending && <span>Pobieranie listy modeli z OpenCode Go…</span>}
+              {opencodeHasKey && llmModelResult && !llmModelResult.pending && llmModelResult.ok && fetchedOpencodeModels.length > 0 && (
+                <span className="ok">Pobrano {fetchedOpencodeModels.length} modeli z OpenCode Go.</span>
+              )}
+              {opencodeHasKey && llmModelResult && !llmModelResult.pending && llmModelResult.ok && fetchedOpencodeModels.length === 0 && (
+                <span className="warn">OpenCode Go zwróciło pustą listę — pokazuję przykładowe modele.</span>
+              )}
+              {opencodeHasKey && llmModelResult && !llmModelResult.pending && llmModelResult.ok === false && (
+                <span className="warn">
+                  Nie udało się pobrać listy: {llmModelResult.detail || 'nieznany błąd'}. Pokazuję przykładowe modele.
+                </span>
+              )}
+            </div>
+          )}
+          {companion.llm.provider === 'ollama' && (
+            <div className="btn-row model-presets">
+              {['huihui_ai/gemma-4-abliterated:e4b', 'mistral:latest', 'qwen3.8:27b'].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`btn small ${companion.llm.model === m ? 'active' : 'ghost'}`}
+                  onClick={() => patch({ llm: { ...companion.llm, model: m } })}
+                  title="Ustaw ten model"
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          )}
+          {companion.llm.provider === 'opencode-go' && (companion.llm.model.includes(':') || companion.llm.model.startsWith('huihui')) && (
+            <div className="info-box warn">
+              <strong>Ten model wygląda na model Ollama</strong> (zawiera dwukropek lub prefiks <span className="mono">huihui</span>), a wybrany jest OpenCode Go. Wybierz model z listy powyżej — inaczej odpowiedzi będą kończyć się błędem 404 (awaryjnie zadziała Ollama z modelem zapasowym).
+            </div>
+          )}
           <div className="setting-line">
             <div>
               <div className="setting-title">Awaryjne przejście na Ollamę</div>
