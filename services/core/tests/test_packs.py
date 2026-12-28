@@ -33,6 +33,25 @@ def test_loads_valid_packs(packs_dir: Path) -> None:
     assert mika.greeting is None
 
 
+def test_repo_packs_default_to_opencode_go() -> None:
+    """Domyślny mózg postaci to OpenCode Go (deepseek-v4.1-flash), nie Ollama."""
+    repo_packs = Path(__file__).resolve().parents[3] / "packs" / "companions"
+    packs, problems = load_packs(repo_packs)
+    assert problems == []
+    assert set(packs) == {"kana", "shiori"}
+    for pack in packs.values():
+        assert pack.llm == {"provider": "opencode-go", "model": "deepseek-v4.1-flash"}
+
+
+def test_missing_llm_defaults_to_opencode_go(tmp_path: Path) -> None:
+    pdir = write_pack(tmp_path, "p1")
+    _patch_yaml(pdir, lambda d: d.update({"llm": {}}))
+    pack, errors = load_pack(pdir)
+    assert errors == []
+    assert pack is not None
+    assert pack.llm == {"provider": "opencode-go", "model": "deepseek-v4.1-flash"}
+
+
 def test_empty_dir_returns_empty_and_problem(tmp_path: Path) -> None:
     packs, problems = load_packs(tmp_path / "missing")
     assert packs == {}

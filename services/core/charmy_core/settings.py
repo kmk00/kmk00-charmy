@@ -343,8 +343,8 @@ class SettingsManager:
         bubble_language = over_bubble.get("language") or glob.get("bubbleLanguage") or pack.bubble.get("language", "en")
         if bubble_language not in BUBBLE_LANGUAGES:
             bubble_language = "en"
-        provider = over_llm.get("provider") or pack.llm.get("provider", "ollama")
-        model = over_llm.get("model") or pack.llm.get("model") or "mistral:latest"
+        provider = over_llm.get("provider") or pack.llm.get("provider", "opencode-go")
+        model = over_llm.get("model") or pack.llm.get("model") or "deepseek-v4.1-flash"
         g_llm = glob.get("llm", {})
         temperature = float(over_llm.get("temperature", g_llm.get("temperature", 0.9)))
         max_lines = int(over_llm.get("maxLines", g_llm.get("maxLines", 3)))

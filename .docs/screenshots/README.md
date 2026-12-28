@@ -45,11 +45,19 @@ Zrzuty ekranu z kolejnych kamieni milowych i widocznych zmian w UI. Każdy plik 
 | [`M1-16-overlay-kana-autonomy.png`](M1-16-overlay-kana-autonomy.png) | M1.3 | 2026-12-28 | Overlay z proaktywną linią autonomii (trigger `return`, prawdziwy LLM + TTS): „You're back? Don't just stare at the screen — rest your eyes for a bit” | `AUTO-04`…`AUTO-06`, `AUTO-08` |
 | [`M1-17-panel-autonomy-live.png`](M1-17-panel-autonomy-live.png) | M1.3 | 2026-12-28 | Panel po przebiegu autonomii — w sekcji Autonomia decyzja „odezwała się” (trigger `return`) z uzasadnieniem dyrektora; statusy silników | `AUTO-04`…`AUTO-06`, `AUTO-08` |
 | [`M1-18-voxcpm-benchmark-report.png`](M1-18-voxcpm-benchmark-report.png) | M1.3 | 2026-12-28 | Raport benchmarku VoxCPM2 (suite `required`, 5/5 ok): podsumowanie RTF ~0,347, 48 kHz, VRAM ~6,9 GB i tabela pomiarów `/synthesize` | `TTS-04`, `TTS-11` |
+| [`M1-19-panel-default-opencode-go.png`](M1-19-panel-default-opencode-go.png) | M1.3 | 2026-12-28 | Panel startowy na świeżym rdzeniu z nowymi paczkami: obie karty (Arima Kana i Kurose Shiori) pokazują domyślny mózg `✦ OpenCode Go · deepseek-v4.1-flash` (bez Ollamy na kartach) | `LLM-05`, `LLM-10`, `PACK-03`, `PACK-04` |
+| [`M1-20-panel-shiori-mozg-opencode-go.png`](M1-20-panel-shiori-mozg-opencode-go.png) | M1.3 | 2026-12-28 | Ustawienia postaci Kurose Shiori → Mózg: provider `OpenCode Go (chmura)`, model `deepseek-v4.1-flash`, lista 42 modeli pobrana z `/v1/models` („Pobrano 42 modeli z OpenCode Go.”) | `LLM-05`, `LLM-10`, `PACK-03`, `PACK-04` |
 | [`M2-01-persona-eval-report.png`](M2-01-persona-eval-report.png) | M2 | 2026-12-28 | Fragment raportu ewaluacji persony (`tools/evals/persona_eval.py`, live run `deepseek-v4.1-flash`, 2 scenariusze `kana-01`/`shiori-01`, `--no-judge`): nagłówek i tabele podsumowania modeli | `M2-03` |
 
 > Uwaga: zrzuty `M1-02`, `M1-03`, `M1-04`, `M1-06` oraz `M1-13`…`M1-16` to zrzuty overlayu z kanałem alfa złożone na ciemnym tle. Surowe pliki z automatyzacji (w tym `events.json` z pełnym zapisem zdarzeń WS) są generowane lokalnie do katalogu wskazanego przez `CHARMY_SHOT_DIR` i nie są commitowane (zawierają treści rozmów).
 
 ## Galeria
+
+### Panel — domyślny mózg OpenCode Go
+
+| Panel startowy — domyślny mózg obu postaci | Kurose Shiori → Mózg (OpenCode Go) |
+|---|---|
+| ![Panel startowy — domyślny OpenCode Go](M1-19-panel-default-opencode-go.png) | ![Shiori — Mózg OpenCode Go](M1-20-panel-shiori-mozg-opencode-go.png) |
 
 ### Panel — mózg (OpenCode Go) i głos (VoxCPM2)
 

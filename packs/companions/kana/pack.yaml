@@ -21,8 +21,8 @@ voice:
   ref_audio: null
   ref_text: null
 llm:
-  provider: ollama
-  model: huihui_ai/gemma-4-abliterated:e4b
+  provider: opencode-go
+  model: deepseek-v4.1-flash
 bubble:
   language: en
 autonomy:

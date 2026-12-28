@@ -38,6 +38,10 @@ Prywatny, lokalny companion na pulpit: postać anime (Live2D lub VRM 3D), która
 |---|---|
 | ![Raport benchmarku VoxCPM2](.docs/screenshots/M1-18-voxcpm-benchmark-report.png) | ![Raport ewaluacji persony](.docs/screenshots/M2-01-persona-eval-report.png) |
 
+| Domyślny mózg: OpenCode Go (`deepseek-v4.1-flash`) — obie postacie | Kurose Shiori → Mózg: OpenCode Go, 42 modele z `/v1/models` |
+|---|---|
+| ![Panel startowy — domyślny OpenCode Go](.docs/screenshots/M1-19-panel-default-opencode-go.png) | ![Shiori — Mózg OpenCode Go](.docs/screenshots/M1-20-panel-shiori-mozg-opencode-go.png) |
+
 Więcej (w tym indeks i sposób powstawania zrzutów): [`.docs/screenshots/README.md`](.docs/screenshots/README.md).
 
 ## Co działa teraz

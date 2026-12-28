@@ -332,13 +332,13 @@ def load_pack(pack_dir: Path) -> tuple[Pack | None, list[str]]:
     if not isinstance(llm_raw, dict):
         _err(errors, "brak sekcji 'llm'")
     else:
-        provider = llm_raw.get("provider", "ollama")
-        model = llm_raw.get("model") or "mistral:latest"
+        provider = llm_raw.get("provider", "opencode-go")
+        model = llm_raw.get("model") or "deepseek-v4.1-flash"
         if provider not in LLM_PROVIDERS:
             _err(errors, f"llm.provider musi być jednym z: {', '.join(LLM_PROVIDERS)}")
         if not isinstance(model, str) or not model.strip():
             _err(errors, "llm.model musi być niepustym tekstem")
-        llm = {"provider": provider, "model": model if isinstance(model, str) else "mistral:latest"}
+        llm = {"provider": provider, "model": model if isinstance(model, str) else "deepseek-v4.1-flash"}
 
     # bubble
     bubble_raw = raw.get("bubble", {})

@@ -1162,7 +1162,7 @@ function CompanionSettingsModal({
       {tab === 'llm' && (
         <>
           <div className="field-row">
-            <Field label="Provider" hint="Ollama działa lokalnie i bezpłatnie. OpenCode Go wymaga klucza w ustawieniach globalnych.">
+            <Field label="Provider" hint="Domyślnie OpenCode Go (wymaga klucza w ustawieniach globalnych). Ollama działa lokalnie i bezpłatnie — jako opcja lub fallback.">
               <select
                 value={companion.llm.provider}
                 onChange={(e) => {
@@ -1176,8 +1176,8 @@ function CompanionSettingsModal({
                   patch({ llm: { provider, model } });
                 }}
               >
-                <option value="ollama">Ollama (lokalnie)</option>
                 <option value="opencode-go">OpenCode Go (chmura)</option>
+                <option value="ollama">Ollama (lokalnie)</option>
               </select>
             </Field>
             <Field label="Model" hint={companion.llm.provider === 'ollama' ? 'Nazwa modelu z Ollama, np. mistral:latest, huihui_ai/gemma-4-abliterated:e4b, qwen3.8:27b.' : 'Lista pobierana z OpenCode Go (/v1/models). Zmiana działa od następnej tury — bez restartu. Uwaga: modele 27B nie zmieszczą się z TTS w 16 GB VRAM.'}>
