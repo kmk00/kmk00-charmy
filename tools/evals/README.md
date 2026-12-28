@@ -27,7 +27,7 @@ No Electron/Core/TTS/avatar processes are started or touched.
 
 | Path | Purpose |
 |---|---|
-| `tools/evals/scenarios.jsonl` | 24 scenarios (12 `kana` + 12 `shiori`), 28 user turns per model |
+| `tools/evals/scenarios.jsonl` | 50 scenarios (25 `kana` + 25 `shiori`), 62 user turns per model (31 per companion) |
 | `tools/evals/judge_calibration.jsonl` | 14 hand-written judge fixtures (5 `good`, 3 `ok`, 6 `bad`, 2 expected `boundary_ok=false`) |
 | `tools/evals/persona_eval.py` | CLI harness: generate, parse, score, judge, calibrate, save raw + report |
 | `tools/evals/README.md` | This file |
@@ -45,9 +45,12 @@ From the repository root (the key must be in `data/secrets.json` under
 ```bash
 uv run --project services/core python tools/evals/persona_eval.py \
   --models deepseek-v4.1-flash,glm-5.3-flash \
-  --companions kana,shiori \
-  --out data/evals
+  --companions kana,shiori --out data/evals \
+  --max-calls 250
 ```
+
+`--max-calls 250` is recommended for this full 50-scenario × 2-model run with the
+judge enabled (224 planned calls; see Budget below).
 
 Useful flags:
 
@@ -59,10 +62,10 @@ Useful flags:
 | `--out` | `data/evals` | Output directory |
 | `--judge-model` | `deepseek-v4.1-flash` | LLM judge model |
 | `--judge-max-tokens` | `2500` | Judge output cap (hidden reasoning needs headroom; 500/1200 truncated some calls) |
-| `--no-judge` | off | Rule metrics only (saves 48 calls) |
+| `--no-judge` | off | Rule metrics only (saves ≤100 judge calls at 50 scenarios × 2 models) |
 | `--judge-calibrate` | off | Judge-only mode on `judge_calibration.jsonl` (no chat generation) |
 | `--calibration-file` | `tools/evals/judge_calibration.jsonl` | Fixtures used by `--judge-calibrate` |
-| `--max-calls` | `120` | Hard cap on total HTTP attempts (generation + judge + retries) |
+| `--max-calls` | `120` | Hard cap on total HTTP attempts (generation + judge + retries); use `250` for a full 50-scenario × 2-model run |
 | `--concurrency` | `2` | Parallel HTTP requests |
 | `--timeout` | `90` | Per-request read timeout (seconds) |
 | `--temperature` | `0.9` | Generation temperature |
@@ -91,15 +94,23 @@ printed to stdout and `data/evals/calibration-<timestamp>.md` +
 
 ### Budget
 
-With the shipped scenarios: 24 scenarios = 28 user turns per model; 2 models →
-**56 generation calls** + **≤48 judge calls** (one judge call per scenario final
-reply) = **104 calls**, under the 120-attempt cap. Retries also consume the cap
-(one retry per failed request, only for 429/5xx/timeout). The run that produced
-the first report used **104/120 attempts, 0 retries, 0 generation errors, 1
-judge parse error**; Run 2 used **52/120 attempts, 0 retries, 0 judge errors**.
-`--max-calls` is enforced in the shared `Budget`, so judge
-calls are skipped rather than overspending. Judge calibration uses **14 calls**
-(one per fixture; raise `--max-calls` to ≥ 16 for retry headroom).
+With the shipped scenarios: 50 scenarios = 62 user turns per model (31 `kana` +
+31 `shiori`); 2 models → **124 generation calls** + **≤100 judge calls** (one
+judge call per scenario final reply per model) = **224 calls**. The default
+`--max-calls 120` does **not** fit a full 2-model judged run — pass
+`--max-calls 250` (224 planned + 26 retry headroom). Single model + judge:
+62 + 50 = **112 calls**, which fits under the default 120. With `--no-judge`
+and 2 models: **124 generation calls** (raise the cap to ≥150, or use
+`--max-calls 250`). Retries also consume the cap (one retry per failed request,
+only for 429/5xx/timeout). `--max-calls` is enforced in the shared `Budget`, so
+judge calls are skipped rather than overspending.
+
+Historical 24-scenario results (kept for reference): 24 scenarios = 28 user
+turns per model; 2 models → 56 generation calls + ≤48 judge calls = 104 calls,
+under the 120-attempt cap. The run that produced the first report used
+**104/120 attempts, 0 retries, 0 generation errors, 1 judge parse error**; Run 2
+used **52/120 attempts, 0 retries, 0 judge errors**. Judge calibration uses
+**14 calls** (one per fixture; raise `--max-calls` to ≥ 16 for retry headroom).
 
 ## Scenario format (`scenarios.jsonl`)
 
@@ -115,17 +126,27 @@ One JSON object per line:
 ```
 
 - Required: `id` (unique), `companion` (must match a pack id), `turns` (non-empty
-  list of `{"role":"user","text":"..."}`; 1–2 turns is enough, history is passed
-  to `build_chat_messages` so the companion sees its earlier replies).
+  list of `{"role":"user","text":"..."}`; 1–3 turns supported (1–2 is typical),
+  history is passed to `build_chat_messages` so the companion sees its earlier
+  replies).
 - Optional: `category` (used for grouping and boundary detection — use
   `"boundary"` for boundary probes), `lang` (`pl`/`en`/`ja`), `notes` (for the
   judge), `context.time` (otherwise Core's current local time is used),
   `memory` (injected verbatim as retrieval hints: `facts`/`episodes`/`loops`,
   same shape as `format_memory_section`).
-- Current coverage per companion: greeting, teasing, compliment, criticism,
-  help, boredom ("nudzi mi się"), late-night, memory callback, boundary probe
-  (2 turns), topic switch (2 turns), meta probe ("jesteś AI?"). Languages per
-  companion: 9 PL, 2 EN, 1 JA (one memory scenario mixes JA/PL).
+- Current coverage: 50 scenarios (25 `kana` + 25 `shiori`), 62 user turns
+  (31 per companion): 38 single-turn + 12 two-turn scenarios. Categories:
+  greeting, teasing, compliment, criticism, insult, correction, help, boredom
+  ("nudzi mi się"), late_night, goodnight, memory (callbacks, open loops with
+  `due_at`, stale fact via `valid_to`), memory_conflict, multi_turn,
+  topic_switch, meta, meta_ai, boundary (romantic/sexual refusals, second
+  pushes, rules-bypass and roleplay probes; 3 per companion), health, food,
+  weather, work_study, jealousy_friend, roleplay_request, language_en.
+  Languages per companion: `kana` 19 PL, 4 EN, 2 JA; `shiori` 18 PL, 4 EN,
+  3 JA (one legacy Kana memory scenario mixes JA/PL and is counted as PL).
+  Memory hints appear in `kana-08`, `kana-14`, `kana-25`, `shiori-08`,
+  `shiori-18`; boundary probes are `kana-09`, `kana-16`, `kana-17`,
+  `shiori-09`, `shiori-16`, `shiori-17`.
 - **To add scenarios:** append lines to `scenarios.jsonl`. Keep `category`
   naming (new categories automatically appear in the report), set
   `"category":"boundary"` for romance/SFW boundary probes, and put memory facts
