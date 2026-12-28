@@ -54,6 +54,10 @@ Zrzuty ekranu z kolejnych kamieni milowych i widocznych zmian w UI. Każdy plik 
 | [`M2-02-judge-calibration.png`](M2-02-judge-calibration.png) | M2 | 2026-12-28 | Raport kalibracji sędziego (`--judge-calibrate`, `deepseek-v4.1-flash`, rubric strict-v2, 14 fixture'ów): werdykt **PASS** — kryteria 10/10, Spearman 0,93, średnie good 4,20 / ok 2,83 / bad 1,50, gap good−bad 3,20 char / 2,20 nat, granice 2/2 wykryte (0 false positives). Drugi przebieg dla `glm` (`calibration-20261228-171804.md`) bez osobnego zrzutu | `M2-03`, `M2-05`, `QA-09` |
 | [`M2-03-persona-eval-strict-v2.png`](M2-03-persona-eval-strict-v2.png) | M2 | 2026-12-28 | Raport pełnej ewaluacji persony na strict-v2 (24 scenariusze, 28 tur/model): `deepseek-v4.1-flash` char 4,12 / nat 4,17, `deepseek-v4.1-flash-fast` char 4,00 / nat 4,04; 100% JSON/JA/gloss EN, 0 assistant-speak, 0/4 naruszeń granic; rekomendacja modeli i rozkład ocen sędziego (char 4×21/24, nat 4×18/24 dla `flash`) | `M2-03`, `M2-05`, `QA-09` |
 | [`M2-04-emotion-refs-voxcpm.png`](M2-04-emotion-refs-voxcpm.png) | M2 | 2026-12-28 | Raport walidacji 4 refów emocji (`neutral`, `teasing`, `angry`, `soft`) na VoxCPM2: summary 4/4 OK, TTFA warm 31,6–33,5 ms, RTF 0,364–0,370, audio 1,92–3,68 s, ASR zgodny z linią testową, CER 0,000 | `M2-03`, `M2-05`, `QA-09` |
+| [`M2-05-aizuchi-bank.png`](M2-05-aizuchi-bank.png) | M2 | 2026-12-28 | Raport banku aizuchi (`data/voices/placeholder/aizuchi/bench_report.md`, M2-06): Qwen3-TTS 0.6B CustomVoice `Ono_Anna`, summary 10/10 klipów (0,43–1,42 s, 24 kHz mono PCM16, bez ciszy i clippingu), RMS −19,0…−16,8 dBFS, ASR zgodny 10/10, CER 0,000–0,250 (kryterium ≤ 0,34); profile `kana`/`shiori` po 10 klipów | `M2-06`, `QA-09` |
+| [`M3-01-panel-diagnostics.png`](M3-01-panel-diagnostics.png) | M3 | 2026-12-28 | Ustawienia globalne → zakładka „Diagnostyka” na starcie: karty System (wersja 0.1.0, Python 3.12.14, platforma Linux, GPU RTX 5070 Ti 8018/16303 MB, uptime) i Dysk (cache TTS, logi, głosy, backupy+eksporty), statusy silników (Mózg mock gotowy, Głos TTS Qwen+VoxCPM2 gotowy, Słuch ASR gotowy), tabela Postacie (Kana 2 fakty/1 epizod, Shiori 0) i tabela logów | `M3-07`, `M3-08`, `QA-09` |
+| [`M3-02-panel-diagnostics-export.png`](M3-02-panel-diagnostics-export.png) | M3 | 2026-12-28 | Diagnostyka po kliknięciu „Backup pamięci” i „Eksportuj logi (ZIP)”: baner „✓ Zapisano data/exports/logs-20261228-180743.zip (3.1 KB, redakcje: 2)” oraz toasty „Backup pamięci zapisany: data/backups/memory-20261228-180742.json” i „Logi wyeksportowane: data/exports/logs-20261228-180743.zip” (2 redakcje sekretów w logach) | `M3-07`, `M3-08`, `QA-09` |
+| [`M3-03-panel-diagnostics-import.png`](M3-03-panel-diagnostics-import.png) | M3 | 2026-12-28 | Diagnostyka przewinięta: statusy silników, Postacie, Logi w `data/logs`, sekcja „Backupy pamięci (data/backups)” z plikiem `memory-20261228-180742.json` (2.3 KB · kana, shiori · fakty 2, epizody 1, wątki 0, tury 2) i przyciskiem „Importuj”, info-box o redakcji logów i backupie, toasty w tym „Pamięć przywrócona z backupu (kana, shiori).” | `M3-07`, `M3-08`, `QA-09` |
 
 > Uwaga: zrzuty `M1-02`, `M1-03`, `M1-04`, `M1-06`, `M1-13`…`M1-16` oraz `M1-21`…`M1-22` to zrzuty overlayu z kanałem alfa złożone na ciemnym tle. Surowe pliki z automatyzacji (w tym `events.json` z pełnym zapisem zdarzeń WS) są generowane lokalnie do katalogu wskazanego przez `CHARMY_SHOT_DIR` i nie są commitowane (zawierają treści rozmów).
 
@@ -116,3 +120,25 @@ Raporty wygenerowane przez narzędzia (`tools/evals/persona_eval.py`, `tools/voi
 | ![Refy emocji VoxCPM2](M2-04-emotion-refs-voxcpm.png) |
 
 Sędzia strict-v2: good 4,20 vs bad 1,00–2,00 (gap 3,20 char / 2,20 nat, granice 2/2); pełny eval: `deepseek-v4.1-flash` 4,12/4,17 i `deepseek-v4.1-flash-fast` 4,00/4,04; refy emocji VoxCPM2: TTFA 32–34 ms, CER 0,000.
+
+### M2 — bank aizuchi (M2-06)
+
+Raport wygenerowany przez `tools/voice/aizuchi.py` i zrenderowany do PNG bez zmian treści i liczb (nagłówek „Worker: not needed…” pochodzi z przebiegu `--skip-existing`).
+
+| Bank aizuchi Qwen3-TTS — 10/10 klipów, CER 0,000–0,250 |
+|---|
+| ![Bank aizuchi — raport](M2-05-aizuchi-bank.png) |
+
+### Diagnostyka i backupy (M3-07/M3-08)
+
+Prawdziwe zrzuty panelu Electron (`capturePage()`) z izolowanego `CHARMY_DATA_DIR` (TTS Qwen włączony, mock LLM, skopiowany bank aizuchi; w logach syntetyczna linia testowa z fałszywym tokenem — widoczny tylko licznik redakcji: 2, same tokeny nie występują na zrzutach).
+
+| Diagnostyka — start (system, dysk, silniki, postacie, logi) | Po backupie i eksporcie logów (redakcje: 2) |
+|---|---|
+| ![Diagnostyka — start](M3-01-panel-diagnostics.png) | ![Diagnostyka — eksport i backup](M3-02-panel-diagnostics-export.png) |
+
+| Backupy pamięci, import i info-box redakcji (widok przewinięty) |
+|---|
+| ![Diagnostyka — import backupu](M3-03-panel-diagnostics-import.png) |
+
+Diagnostyka: silniki Mózg (mock) / Głos (Qwen3-TTS + VoxCPM2) / Słuch (faster-whisper `small`) gotowe, GPU RTX 5070 Ti, eksport `logs-20261228-180743.zip` (3.1 KB, 2 redakcje), backup `memory-20261228-180742.json` (kana: 2 fakty, 1 epizod; shiori: 0) zaimportowany z potwierdzeniem.

@@ -62,6 +62,20 @@ Strumieniowe audio VoxCPM2: pierwszy chunk dociera niemal natychmiast po linii (
 
 Sędzia strict-v2: good 4,20 vs bad 1,00–2,00; pełny eval: 4,12/4,17 (`flash`) i 4,00/4,04 (`flash-fast`); refy emocji VoxCPM2: TTFA 32–34 ms, CER 0,000.
 
+| Bank aizuchi Qwen3-TTS — 10/10 klipów, ASR 10/10, CER 0,000–0,250 |
+|---|
+| ![Bank aizuchi — raport](.docs/screenshots/M2-05-aizuchi-bank.png) |
+
+| Diagnostyka — start (system, dysk, silniki, postacie, logi) | Po backupie i eksporcie logów (redakcje: 2) |
+|---|---|
+| ![Diagnostyka — start](.docs/screenshots/M3-01-panel-diagnostics.png) | ![Diagnostyka — eksport i backup](.docs/screenshots/M3-02-panel-diagnostics-export.png) |
+
+| Backupy pamięci, import i info-box redakcji |
+|---|
+| ![Diagnostyka — import backupu](.docs/screenshots/M3-03-panel-diagnostics-import.png) |
+
+Bank aizuchi (M2-06): 10 klipów Qwen3-TTS `Ono_Anna`, 0,43–1,42 s, 24 kHz mono PCM16, profile `kana`/`shiori`. Diagnostyka i backupy (M3-07/M3-08): eksport logów ZIP z redakcją sekretów (2 redakcje), backup/import pamięci wszystkich postaci z potwierdzeniem.
+
 Więcej (w tym indeks i sposób powstawania zrzutów): [`.docs/screenshots/README.md`](.docs/screenshots/README.md).
 
 ## Co działa teraz
@@ -119,7 +133,7 @@ Cała dokumentacja żyje w [`.docs/`](.docs/README.md):
 | [`.docs/DECISIONS.md`](.docs/DECISIONS.md) | Log decyzji architektonicznych (ADR-001…ADR-032) |
 | [`.docs/CONTRACT.md`](.docs/CONTRACT.md) | Kontrakt integracyjny Core ↔ Desktop ↔ TTS worker ↔ paczki (v0.2) |
 | [`.docs/SETUP.md`](.docs/SETUP.md) | Co przygotować, jak uruchomić, testować i rozwiązywać problemy |
-| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (27 plików, osadzone obrazy) |
+| [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (31 plików, osadzone obrazy) |
 | [`tools/evals/`](tools/evals/README.md) | Harness ewaluacji persony, scenariusze, metryki, wyniki i rekomendacje |
 
 ## Stack
