@@ -11,10 +11,26 @@ export interface MouthFrame {
   vowel: Vowel | null;
 }
 
+export interface StageDebugInfo {
+  kind: RendererKind;
+  model: string;
+  loaded: boolean;
+  /** Live2D: identyfikatory parametrów Cubism; VRM: nazwy ekspresji/visemów. */
+  parameters: string[];
+  activeEmotion: Emotion;
+  activeIntensity: number;
+  /** Aktywne wartości docelowe (parametry Cubism lub wagi ekspresji VRM). */
+  activeTargets: Record<string, number>;
+  motion: string | null;
+  notes: string[];
+}
+
 export interface Stage {
   readonly kind: RendererKind;
   readonly model: string;
   load(): Promise<void>;
+  /** Podgląd aktualnego stanu mapowań (M3-03 — inspektor awatara). */
+  getDebugInfo(): StageDebugInfo;
   setEmotion(emotion: Emotion, intensity: number): void;
   playMotion(motion: string | null | undefined): void;
   setMouth(frame: MouthFrame): void;

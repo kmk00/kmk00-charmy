@@ -16,6 +16,7 @@ from typing import Any
 
 from .aizuchi import pick_aizuchi
 from .asr import ASRError, ASRService
+from .avatar_inspector import AvatarCatalogError, load_avatar_catalog
 from .autonomy import AutonomyManager
 from .config import Config
 from .diagnostics import collect_diagnostics, export_logs, export_memory_backup, import_memory_backup
@@ -865,6 +866,7 @@ class Orchestrator:
             "persona.preview": self.handle_persona_preview,
             "persona.test": self.handle_persona_test,
             "persona.save": self.handle_persona_save,
+            "avatar.models": self.handle_avatar_models,
             "context.update": self.handle_context_update,
             "autonomy.dnd": self.handle_autonomy_dnd,
             "autonomy.mute": self.handle_autonomy_mute,
@@ -1740,6 +1742,19 @@ class Orchestrator:
         )
         await self.hub.broadcast("snapshot", self.build_snapshot())
         await self.hub.send_to(client, "persona.save.result", result)
+
+    # ------------------------------------------------- avatar inspector (M3-03)
+    async def handle_avatar_models(self, client: Client, payload: dict[str, Any]) -> None:
+        try:
+            result = load_avatar_catalog(self.config.repo_root)
+        except AvatarCatalogError as exc:
+            await self.hub.send_to(
+                client,
+                "avatar.models.result",
+                {"ok": False, "kind": "avatar.models", "detail": str(exc), "code": "avatar_catalog_invalid"},
+            )
+            return
+        await self.hub.send_to(client, "avatar.models.result", result)
 
     # ----------------------------------------------------- context / autonomy
     async def handle_context_update(self, client: Client, payload: dict[str, Any]) -> None:

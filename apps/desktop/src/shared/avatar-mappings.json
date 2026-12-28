@@ -1,0 +1,442 @@
+{
+  "schema": 1,
+  "description": "Single source of truth dla mapowań awatarów (M3-03): używane przez renderer (live2d.ts/vrm.ts) i inspektora w panelu.",
+  "models": {
+    "live2d/haru": {
+      "kind": "live2d",
+      "model": "haru",
+      "label": "Haru (sample Live2D, Cubism 4)",
+      "asset": "apps/desktop/public/avatars/live2d/haru/haru_greeter_t03.model3.json",
+      "notes": [
+        "Parametry Cubism są nadpisywane proceduralnie w beforeModelUpdate (bez wbudowanych ekspresji ani ruchów .motion).",
+        "Blink mnoży ParamEyeLOpen/ParamEyeROpen ( własny generator mrugnięcia 2,4–5,6 s).",
+        "Look-at steruje głową, tułowiem i gałkami ocznymi; brak fizycznego śledzenia kursora poza tymi parametrami.",
+        "Ruchy to proceduralne sinusoidy na ParamAngleX/Y/Z, ParamBodyAngleX i ParamEyeBallX (nie klatki animacji)."
+      ],
+      "emotionFormula": "base + (target − base) · clamp(intensity, 0.15, 1)",
+      "neutral": {
+        "ParamBrowLY": 0,
+        "ParamBrowRY": 0,
+        "ParamBrowLAngle": 0,
+        "ParamBrowRAngle": 0,
+        "ParamBrowLForm": 0,
+        "ParamBrowRForm": 0,
+        "ParamEyeLSmile": 0.15,
+        "ParamEyeRSmile": 0.15,
+        "ParamMouthForm": 0.1,
+        "ParamCheek": 0.05,
+        "ParamEyeBallX": 0,
+        "ParamEyeBallY": 0
+      },
+      "emotions": {
+        "neutral": {
+          "description": "Bazowy spokój — delikatny uśmiech oczu (0.15), neutralna mouth forma 0.1.",
+          "params": {}
+        },
+        "happy": {
+          "description": "Radość — szeroki uśmiech oczu i ust, uniesione brwi, rumieńce.",
+          "params": {
+            "ParamEyeLSmile": 0.9,
+            "ParamEyeRSmile": 0.9,
+            "ParamMouthForm": 0.85,
+            "ParamBrowLY": 0.35,
+            "ParamBrowRY": 0.35,
+            "ParamBrowLAngle": 0.1,
+            "ParamBrowRAngle": 0.1,
+            "ParamCheek": 0.45,
+            "ParamEyeBallY": 0.05
+          }
+        },
+        "teasing": {
+          "description": "Przekomarzanie — asymetryczny uśmiech (L 0.55 / R 0.8), lekko uniesiona lewa brew, różowe policzki.",
+          "params": {
+            "ParamEyeLSmile": 0.55,
+            "ParamEyeRSmile": 0.8,
+            "ParamMouthForm": 0.6,
+            "ParamBrowLY": 0.25,
+            "ParamBrowRY": 0.05,
+            "ParamBrowLAngle": 0.4,
+            "ParamBrowRAngle": -0.1,
+            "ParamCheek": 0.3
+          }
+        },
+        "soft": {
+          "description": "Czułość — łagodny, symetryczny uśmiech, miękkie brwi, ciepłe policzki.",
+          "params": {
+            "ParamEyeLSmile": 0.4,
+            "ParamEyeRSmile": 0.4,
+            "ParamMouthForm": 0.4,
+            "ParamBrowLY": 0.25,
+            "ParamBrowRY": 0.25,
+            "ParamBrowLAngle": 0.3,
+            "ParamBrowRAngle": 0.3,
+            "ParamCheek": 0.35
+          }
+        },
+        "annoyed": {
+          "description": "Irytacja — opadnięte kąciki ust, zmarszczone brwi, brak uśmiechu.",
+          "params": {
+            "ParamEyeLSmile": 0,
+            "ParamEyeRSmile": 0,
+            "ParamMouthForm": -0.55,
+            "ParamBrowLAngle": -0.7,
+            "ParamBrowRAngle": -0.7,
+            "ParamBrowLForm": 0.6,
+            "ParamBrowRForm": 0.6,
+            "ParamBrowLY": -0.25,
+            "ParamBrowRY": -0.25,
+            "ParamCheek": 0
+          }
+        },
+        "angry": {
+          "description": "Złość — mocno ściągnięte brwi, mocno opadnięte usta, lekki rumieniec.",
+          "params": {
+            "ParamEyeLSmile": 0,
+            "ParamEyeRSmile": 0,
+            "ParamMouthForm": -0.9,
+            "ParamBrowLAngle": -0.95,
+            "ParamBrowRAngle": -0.95,
+            "ParamBrowLForm": 0.9,
+            "ParamBrowRForm": 0.9,
+            "ParamBrowLY": -0.4,
+            "ParamBrowRY": -0.4,
+            "ParamCheek": 0.1
+          }
+        },
+        "sad": {
+          "description": "Smutek — smutne brwi (kąty w górę), opadnięte usta i wzrok w dół.",
+          "params": {
+            "ParamEyeLSmile": 0.05,
+            "ParamEyeRSmile": 0.05,
+            "ParamMouthForm": -0.55,
+            "ParamBrowLAngle": 0.65,
+            "ParamBrowRAngle": 0.65,
+            "ParamBrowLY": -0.5,
+            "ParamBrowRY": -0.5,
+            "ParamBrowLForm": 0.1,
+            "ParamBrowRForm": 0.1,
+            "ParamEyeBallY": -0.25,
+            "ParamCheek": 0
+          }
+        },
+        "surprised": {
+          "description": "Zaskoczenie — wysoko uniesione brwi, otwarte spojrzenie.",
+          "params": {
+            "ParamEyeLSmile": 0.1,
+            "ParamEyeRSmile": 0.1,
+            "ParamMouthForm": 0.1,
+            "ParamBrowLY": 0.95,
+            "ParamBrowRY": 0.95,
+            "ParamBrowLAngle": 0.2,
+            "ParamBrowRAngle": 0.2,
+            "ParamCheek": 0.1
+          }
+        },
+        "shy": {
+          "description": "Zażenowanie — mocny rumieniec, wzrok ucieka w bok i w dół.",
+          "params": {
+            "ParamEyeLSmile": 0.2,
+            "ParamEyeRSmile": 0.2,
+            "ParamMouthForm": 0.15,
+            "ParamBrowLY": 0.1,
+            "ParamBrowRY": 0.1,
+            "ParamBrowLAngle": 0.35,
+            "ParamBrowRAngle": 0.35,
+            "ParamCheek": 0.95,
+            "ParamEyeBallX": -0.35,
+            "ParamEyeBallY": -0.2
+          }
+        },
+        "thinking": {
+          "description": "Zamyślenie — wzrok w górę i w bok, asymetryczne brwi.",
+          "params": {
+            "ParamEyeLSmile": 0.05,
+            "ParamEyeRSmile": 0.15,
+            "ParamMouthForm": -0.2,
+            "ParamBrowLY": -0.15,
+            "ParamBrowRY": 0.25,
+            "ParamBrowLAngle": 0.3,
+            "ParamBrowRAngle": -0.2,
+            "ParamEyeBallX": 0.5,
+            "ParamEyeBallY": 0.45,
+            "ParamCheek": 0
+          }
+        },
+        "pout": {
+          "description": "Dąsy — nadąsane usta, ściągnięte brwi, rumieniec, wzrok w bok.",
+          "params": {
+            "ParamEyeLSmile": 0,
+            "ParamEyeRSmile": 0,
+            "ParamMouthForm": -0.75,
+            "ParamBrowLAngle": -0.35,
+            "ParamBrowRAngle": -0.35,
+            "ParamBrowLY": -0.1,
+            "ParamBrowRY": -0.1,
+            "ParamCheek": 0.55,
+            "ParamEyeBallX": 0.15,
+            "ParamEyeBallY": -0.1
+          }
+        }
+      },
+      "motions": {
+        "greet": {
+          "durationS": 1.2,
+          "description": "Powitanie — kiwnięcie głową w górę/w dół + skłon w Z.",
+          "mapping": "ParamAngleY −9·sin(2πp); ParamAngleZ +4·env"
+        },
+        "nod": {
+          "durationS": 0.9,
+          "description": "Kiwnięcie głową (tak).",
+          "mapping": "ParamAngleY −11·sin(2πp)"
+        },
+        "shake": {
+          "durationS": 0.85,
+          "description": "Kręcenie głową (nie) — z wygaszaniem amplitudy.",
+          "mapping": "ParamAngleX 13·sin(2πp)·(1−0.25p)"
+        },
+        "laugh": {
+          "durationS": 1.0,
+          "description": "Śmiech — szybkie drgania głowy (2 cykle) i Z.",
+          "mapping": "ParamAngleY −3+4·sin(4πp); ParamAngleZ 3·sin(4πp)"
+        },
+        "tease": {
+          "durationS": 1.2,
+          "description": "Przekomarzanie — pochylenie w Z + lekkie przesunięcie X.",
+          "mapping": "ParamAngleZ +6·env; ParamAngleX +4·env"
+        },
+        "turn_away": {
+          "durationS": 1.4,
+          "description": "Odwrócenie — obrót głowy i tułowia w bok, wzrok ucieka.",
+          "mapping": "ParamAngleX −16·env; ParamBodyAngleX −8·env; ParamEyeBallX −0.6·env"
+        },
+        "pout": {
+          "durationS": 1.2,
+          "description": "Dąsy — lekkie pochylenie w Z i opuszczenie głowy.",
+          "mapping": "ParamAngleZ +5·env; ParamAngleY −3·env"
+        },
+        "think": {
+          "durationS": 1.5,
+          "description": "Zamyślenie — głowa lekko w górę i w Z.",
+          "mapping": "ParamAngleZ +4·env; ParamAngleY +4·env"
+        }
+      },
+      "lipSync": {
+        "description": "Amplituda audio → ParamMouthOpenY; samogłoska z tekstu japońskiego → forma ust (VOWEL_FORM) ważona otwarciem.",
+        "params": [
+          "ParamMouthOpenY ← open",
+          "ParamMouthForm ← base·(1 − 0.3·open) + vowelForm[vowel]·open·0.8"
+        ],
+        "vowelForm": {
+          "a": 0,
+          "i": 0.55,
+          "u": -0.6,
+          "e": 0.25,
+          "o": -0.35
+        }
+      },
+      "lookAt": {
+        "description": "Kursor (lub brak) → wygładzone look.x / look.y w zakresie −1..1.",
+        "params": {
+          "ParamAngleX": "look.x·7",
+          "ParamAngleY": "look.y·5",
+          "ParamBodyAngleX": "look.x·2.5",
+          "ParamEyeBallX": "look.x·0.35",
+          "ParamEyeBallY": "look.y·0.3"
+        }
+      },
+      "hitZones": {
+        "head": {
+          "rule": "relY ≤ 0.34 i nie policzek",
+          "description": "Górna 1/3 sylwetki poza policzkiem → poke_head (3 szybkie kliknięcia = pat)."
+        },
+        "cheek": {
+          "rule": "0.17 < relY ≤ 0.34 i |relX| < 0.55",
+          "description": "Środek twarzy → poke_cheek."
+        },
+        "body": {
+          "rule": "relY > 0.34",
+          "description": "Dolna część sylwetki → poke_body / drag."
+        }
+      }
+    },
+    "vrm/vrm-sample": {
+      "kind": "vrm",
+      "model": "vrm-sample",
+      "label": "VRoid AvatarSample_A (VRM 0.x, unlit)",
+      "asset": "apps/desktop/public/avatars/vrm/sample.vrm",
+      "notes": [
+        "VRM 0.x: materiały z extensions.VRM.materialProperties są odbudowywane jako unlit MeshBasicMaterial (three-vrm 3.7 gubi tekstury).",
+        "Model jest obracany przez VRMUtils.rotateVRM0; VRMA idle jest wyłączone, idle proceduralny.",
+        "Ekspresje ustawiane przez expressionManager (happy/relaxed/angry/sad/surprised + viseme aa/ih/ou/ee/oh).",
+        "Wysokość i szerokość stref dotyku liczone z meta (proporcje ciała) i rzutowane kamerą."
+      ],
+      "emotionFormula": "(0.2 + 0.8 · clamp(intensity, 0.1, 1)) · weight (dla weight > 0), clamp 0..1",
+      "expressionKeys": [
+        "happy",
+        "relaxed",
+        "angry",
+        "sad",
+        "surprised"
+      ],
+      "neutral": {},
+      "emotions": {
+        "neutral": {
+          "description": "Bazowy spokój — minimalny relaxed (0.05).",
+          "weights": {
+            "relaxed": 0.05
+          }
+        },
+        "happy": {
+          "description": "Radość — happy 0.85 z odrobiną relaxed.",
+          "weights": {
+            "happy": 0.85,
+            "relaxed": 0.12
+          }
+        },
+        "teasing": {
+          "description": "Przekomarzanie — mieszanka relaxed, happy i lekkiego angry.",
+          "weights": {
+            "relaxed": 0.2,
+            "happy": 0.35,
+            "angry": 0.08
+          }
+        },
+        "soft": {
+          "description": "Czułość — relaxed 0.28 + happy 0.15.",
+          "weights": {
+            "relaxed": 0.28,
+            "happy": 0.15
+          }
+        },
+        "annoyed": {
+          "description": "Irytacja — angry 0.55.",
+          "weights": {
+            "angry": 0.55
+          }
+        },
+        "angry": {
+          "description": "Złość — angry 0.95.",
+          "weights": {
+            "angry": 0.95
+          }
+        },
+        "sad": {
+          "description": "Smutek — sad 0.8.",
+          "weights": {
+            "sad": 0.8
+          }
+        },
+        "surprised": {
+          "description": "Zaskoczenie — surprised 0.85.",
+          "weights": {
+            "surprised": 0.85
+          }
+        },
+        "shy": {
+          "description": "Zażenowanie — relaxed 0.2 + happy 0.15.",
+          "weights": {
+            "relaxed": 0.2,
+            "happy": 0.15
+          }
+        },
+        "thinking": {
+          "description": "Zamyślenie — relaxed 0.08.",
+          "weights": {
+            "relaxed": 0.08
+          }
+        },
+        "pout": {
+          "description": "Dąsy — angry 0.35 + sad 0.25.",
+          "weights": {
+            "angry": 0.35,
+            "sad": 0.25
+          }
+        }
+      },
+      "motions": {
+        "greet": {
+          "durationS": 1.2,
+          "description": "Powitanie — kiwnięcie głową w X + przechył w Z.",
+          "mapping": "head.rotation.x 0.16·sin(2πp); head.rotation.z 0.08·env"
+        },
+        "nod": {
+          "durationS": 0.9,
+          "description": "Kiwnięcie głową (tak).",
+          "mapping": "head.rotation.x 0.2·sin(2πp)"
+        },
+        "shake": {
+          "durationS": 0.85,
+          "description": "Kręcenie głową (nie).",
+          "mapping": "head.rotation.y 0.28·sin(2πp)·(1−0.25p)"
+        },
+        "laugh": {
+          "durationS": 1.0,
+          "description": "Śmiech — drgania w X/Z + podskok tułowia.",
+          "mapping": "head.rotation.x 0.05+0.06·sin(4πp); z 0.06·sin(4πp); bob 0.02·|sin(2πp)|"
+        },
+        "tease": {
+          "durationS": 1.2,
+          "description": "Przekomarzanie — przechył głowy w Z i Y.",
+          "mapping": "head.rotation.z 0.13·env; y 0.08·env"
+        },
+        "turn_away": {
+          "durationS": 1.4,
+          "description": "Odwrócenie — obrót głowy w Y i lekkie body Z.",
+          "mapping": "head.rotation.y −0.3·env; body z −0.04·env"
+        },
+        "pout": {
+          "durationS": 1.2,
+          "description": "Dąsy — przechył w Z + skinienie w X.",
+          "mapping": "head.rotation.z 0.1·env; x 0.06·env"
+        },
+        "think": {
+          "durationS": 1.5,
+          "description": "Zamyślenie — odchylenie głowy w Z/X/Y.",
+          "mapping": "head.rotation.z 0.08·env; x −0.07·env; y 0.1·env"
+        }
+      },
+      "lipSync": {
+        "description": "Samogłoska → preset viseme (aa/ih/ou/ee/oh); otwarcie amplitudy steruje wagą presetu (lub 0.55 dla nieznanej samogłoski).",
+        "visemes": [
+          "aa",
+          "ih",
+          "ou",
+          "ee",
+          "oh"
+        ],
+        "vowelToPreset": {
+          "a": "aa",
+          "i": "ih",
+          "u": "ou",
+          "e": "ee",
+          "o": "oh"
+        },
+        "params": [
+          "open·1.0 dla presetu bieżącej samogłoski",
+          "open·0.55 dla nieznanej samogłoski",
+          "0 dla pozostałych visemów"
+        ]
+      },
+      "lookAt": {
+        "description": "Look-at przez obrót głowy/oczu do celu (three-vrm lookAt), wygładzane w look.x / look.y.",
+        "params": {
+          "LookAt": "lookTargetObject → vrm.lookAt.target"
+        }
+      },
+      "hitZones": {
+        "head": {
+          "rule": "górna część głowy (y ≤ wysokość policzka − 38% różnicy top–chin)",
+          "description": "Góra głowy → poke_head / pat."
+        },
+        "cheek": {
+          "rule": "dolna 38% obszaru głowy",
+          "description": "Policzek → poke_cheek."
+        },
+        "body": {
+          "rule": "poniżej brody do dołu canvasa w szerokości ramion",
+          "description": "Tułów → poke_body / drag."
+        }
+      }
+    }
+  }
+}

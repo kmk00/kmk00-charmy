@@ -3,30 +3,22 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
 import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from '@pixiv/three-vrm-animation';
 import type { Emotion } from '../../shared/protocol';
-import type { HitZone, MouthFrame, Stage, StageOptions, StageState } from './types';
+import { getAvatarMapping, type AvatarMappingModel } from '../../shared/avatarMappings';
+import type { HitZone, MouthFrame, Stage, StageDebugInfo, StageOptions, StageState } from './types';
 import { resolveAvatarAsset } from './types';
 
 type WeightMap = Record<string, number>;
 
-// Low "relaxed" weights on purpose: in VRM presets `relaxed` often closes the
-// eyes into a smile, which looks wrong for teasing conversations.
-const EMOTION_WEIGHTS: Record<Emotion, WeightMap> = {
-  neutral: { relaxed: 0.05 },
-  happy: { happy: 0.85, relaxed: 0.12 },
-  teasing: { relaxed: 0.2, happy: 0.35, angry: 0.08 },
-  soft: { relaxed: 0.28, happy: 0.15 },
-  annoyed: { angry: 0.55 },
-  angry: { angry: 0.95 },
-  sad: { sad: 0.8 },
-  surprised: { surprised: 0.85 },
-  shy: { relaxed: 0.2, happy: 0.15 },
-  thinking: { relaxed: 0.08 },
-  pout: { angry: 0.35, sad: 0.25 },
-};
-
-const EXPR_KEYS = ['happy', 'relaxed', 'angry', 'sad', 'surprised'];
-const VOWEL_TO_PRESET: Record<string, string> = { a: 'aa', i: 'ih', u: 'ou', e: 'ee', o: 'oh' };
-const VISEMES = ['aa', 'ih', 'ou', 'ee', 'oh'];
+// Mapowania emocji, ekspresji i visemów pochodzą z avatar-mappings.json (M3-03).
+const MAPPING_SRC = getAvatarMapping('vrm', 'vrm-sample');
+if (!MAPPING_SRC) throw new Error('Brak mapowania awatara vrm/vrm-sample w avatar-mappings.json');
+const MAPPING: AvatarMappingModel = MAPPING_SRC;
+const EMOTION_WEIGHTS: Record<Emotion, WeightMap> = Object.fromEntries(
+  Object.entries(MAPPING.emotions).map(([key, value]) => [key, ((value as { weights?: WeightMap }).weights ?? {}) as WeightMap]),
+) as Record<Emotion, WeightMap>;
+const EXPR_KEYS: string[] = MAPPING.expressionKeys ?? ['happy', 'relaxed', 'angry', 'sad', 'surprised'];
+const VOWEL_TO_PRESET: Record<string, string> = MAPPING.lipSync.vowelToPreset ?? { a: 'aa', i: 'ih', u: 'ou', e: 'ee', o: 'oh' };
+const VISEMES: string[] = MAPPING.lipSync.visemes ?? ['aa', 'ih', 'ou', 'ee', 'oh'];
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -334,10 +326,9 @@ export class VrmStage implements Stage {
 
   playMotion(motion: string | null | undefined): void {
     if (!motion) return;
-    const durations: Record<string, number> = { greet: 1.2, nod: 0.9, shake: 0.85, laugh: 1.0, tease: 1.2, turn_away: 1.4, pout: 1.2, think: 1.5 };
-    const dur = durations[motion];
-    if (!dur) return;
-    this.motion = { name: motion, start: performance.now() / 1000, dur };
+    const spec = MAPPING.motions[motion];
+    if (!spec) return;
+    this.motion = { name: motion, start: performance.now() / 1000, dur: spec.durationS };
   }
 
   setMouth(frame: MouthFrame): void {
@@ -551,6 +542,33 @@ export class VrmStage implements Stage {
       return 'body';
     }
     return null;
+  }
+
+  getDebugInfo(): StageDebugInfo {
+    const parameters: string[] = [];
+    try {
+      const mgr: any = this.vrm?.expressionManager;
+      const list = mgr?.expressions ?? [];
+      for (const expr of list) {
+        const name = String(expr?.expressionName ?? expr?.name ?? '');
+        if (name) parameters.push(name);
+      }
+    } catch {
+      /* ignore */
+    }
+    const activeTargets: Record<string, number> = {};
+    for (const [key, value] of Object.entries(this.exprTarget)) activeTargets[key] = Number(value.toFixed(3));
+    return {
+      kind: 'vrm',
+      model: this.model,
+      loaded: this.loaded,
+      parameters,
+      activeEmotion: this.emotion,
+      activeIntensity: Number(this.intensity.toFixed(2)),
+      activeTargets,
+      motion: this.motion?.name ?? null,
+      notes: MAPPING.notes ?? [],
+    };
   }
 
   dispose(): void {

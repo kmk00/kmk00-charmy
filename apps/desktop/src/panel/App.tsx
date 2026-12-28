@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CoreClient, type ConnectionStatus } from '../shared/coreClient';
 import type {
   AutonomyDecision,
+  AvatarModelsResult,
   Companion,
   DiagnosticsInfo,
   Health,
@@ -20,6 +21,7 @@ import type {
   Snapshot,
 } from '../shared/protocol';
 import { EMOTIONS, bubbleLanguageLabel, providerLabel } from '../shared/protocol';
+import { AvatarInspector } from './AvatarInspector';
 
 // ---------------------------------------------------------------------------
 // Small UI primitives
@@ -116,7 +118,7 @@ interface Toast {
 }
 
 type GlobalTab = 'general' | 'api' | 'autonomy' | 'engines' | 'privacy' | 'diagnostics' | 'packs';
-type CompanionTab = 'persona' | 'bubble' | 'voice' | 'llm' | 'autonomy' | 'memory';
+type CompanionTab = 'persona' | 'avatar' | 'bubble' | 'voice' | 'llm' | 'autonomy' | 'memory';
 
 type ModalState =
   | { kind: 'global'; tab: GlobalTab }
@@ -230,6 +232,7 @@ export function App() {
   const [personaPreview, setPersonaPreview] = useState<PersonaPreview | null>(null);
   const [personaTest, setPersonaTest] = useState<PersonaTestResult | null>(null);
   const [personaAction, setPersonaAction] = useState<PersonaAction | null>(null);
+  const [avatarModels, setAvatarModels] = useState<AvatarModelsResult | null>(null);
   const personaCompanionRef = useRef<string>('');
   const personaDraftRef = useRef<PersonaDraft | null>(null);
   personaDraftRef.current = personaDraft;
@@ -380,6 +383,10 @@ export function App() {
     sendPersona('persona.save', {}, 'save', 'Zapisuję personę do paczki…');
   }, [sendPersona]);
 
+  const requestAvatarModels = useCallback(() => {
+    send('avatar.models');
+  }, [send]);
+
   useEffect(() => {
     const client = new CoreClient();
     clientRef.current = client;
@@ -423,6 +430,10 @@ export function App() {
         case 'tts.test.result': {
           setTtsTest({ pending: false, ok: !!payload.ok, detail: String(payload.detail ?? ''), latencyMs: payload.latencyMs });
           pushToast(payload.ok ? 'Test głosu zlecony — posłuchaj na pulpicie.' : `Błąd głosu: ${payload.detail ?? 'nieznany'}`, payload.ok ? 'ok' : 'error');
+          break;
+        }
+        case 'avatar.models.result': {
+          setAvatarModels(payload as AvatarModelsResult);
           break;
         }
         case 'persona.result': {
@@ -869,6 +880,8 @@ export function App() {
           onPersonaPreview={requestPersonaPreview}
           onPersonaTest={requestPersonaTest}
           onPersonaSave={requestPersonaSave}
+          avatarModels={avatarModels}
+          onAvatarModelsRefresh={requestAvatarModels}
         />
       )}
 
@@ -1710,6 +1723,8 @@ function CompanionSettingsModal({
   onPersonaPreview,
   onPersonaTest,
   onPersonaSave,
+  avatarModels,
+  onAvatarModelsRefresh,
 }: {
   companion: Companion;
   settings: Settings;
@@ -1736,12 +1751,17 @@ function CompanionSettingsModal({
   onPersonaPreview: (testText: string) => void;
   onPersonaTest: (testText: string) => void;
   onPersonaSave: () => void;
+  avatarModels: AvatarModelsResult | null;
+  onAvatarModelsRefresh: () => void;
 }) {
   const [confirm, setConfirm] = useState<string | null>(null);
   const [personaTestText, setPersonaTestText] = useState('Hej, co tam? Opowiedz mi coś krótko.');
   useEffect(() => {
     if (tab === 'persona' && companion.id !== personaData?.companionId) onPersonaLoad(companion.id);
   }, [tab, companion.id, personaData?.companionId, onPersonaLoad]);
+  useEffect(() => {
+    if (tab === 'avatar' && !avatarModels) onAvatarModelsRefresh();
+  }, [tab, avatarModels, onAvatarModelsRefresh]);
 
   const personaBusy = !!personaAction?.pending;
   const maxExamples = personaData?.limits?.maxExamples ?? 20;
@@ -1792,6 +1812,7 @@ function CompanionSettingsModal({
   const [editing, setEditing] = useState<{ kind: 'fact' | 'episode' | 'loop'; id: number; value: string } | null>(null);
   const tabs: { id: CompanionTab; label: string }[] = [
     { id: 'persona', label: 'Persona' },
+    { id: 'avatar', label: 'Awatar' },
     { id: 'bubble', label: 'Dymek' },
     { id: 'voice', label: 'Głos' },
     { id: 'llm', label: 'Mózg' },
@@ -2136,6 +2157,8 @@ function CompanionSettingsModal({
           </div>
         </>
       )}
+
+      {tab === 'avatar' && <AvatarInspector companion={companion} avatarModels={avatarModels} onRefresh={onAvatarModelsRefresh} />}
 
       {tab === 'bubble' && (
         <>

@@ -196,6 +196,50 @@ export interface DiagnosticsBackup {
   error?: string;
 }
 
+export interface AvatarModelFileInfo {
+  name: string;
+  path: string;
+  sizeBytes: number;
+}
+
+export interface AvatarModelsResult {
+  ok: boolean;
+  kind?: string;
+  source?: string;
+  detail?: string;
+  code?: string;
+  errors?: string[];
+  models: AvatarModelInfo[];
+}
+
+export interface AvatarModelInfo {
+  key: string;
+  kind: string;
+  model: string;
+  label: string;
+  asset: string;
+  notes: string[];
+  emotionFormula: string;
+  neutral?: Record<string, number>;
+  expressionKeys?: string[];
+  emotions: Record<string, { description?: string; params?: Record<string, number>; weights?: Record<string, number> }>;
+  motions: Record<string, { durationS: number; description: string; mapping: string }>;
+  lipSync: {
+    description: string;
+    params?: string[];
+    vowelForm?: Record<string, number>;
+    visemes?: string[];
+    vowelToPreset?: Record<string, string>;
+  };
+  lookAt: { description: string; params: Record<string, string> };
+  hitZones: Record<string, { rule: string; description: string }>;
+  available: boolean;
+  files: AvatarModelFileInfo[];
+  filesBytes: number;
+  emotionsCount: number;
+  motionsCount: number;
+}
+
 export interface PersonaExampleLine {
   ja: string;
   gloss: string;

@@ -1760,6 +1760,125 @@ async function runPersonaScenario(client: AutoCoreClient, dir: string): Promise<
   await sleep(300);
 }
 
+async function runAvatarScenario(client: AutoCoreClient, dir: string): Promise<void> {
+  log('[auto] scenario: avatar');
+  if (!panelWin) return;
+
+  const js = async (code: string): Promise<any> => {
+    try {
+      return await panelWin!.webContents.executeJavaScript(code, true);
+    } catch (err) {
+      log('[auto] avatar js error:', String(err), '||', code.replace(/\s+/g, ' ').slice(0, 120));
+      throw err;
+    }
+  };
+  const modalText = async (): Promise<string> =>
+    String(await js(`(() => { const m = document.querySelector('.modal-body'); return m ? m.innerText : ''; })()`));
+  const waitForStatus = async (wantReady: boolean, timeoutMs = 45000): Promise<void> => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const text = String(await js(`(() => { const el = document.querySelector('[data-avatar="status"]'); return el ? el.innerText : ''; })()`));
+      if (wantReady ? text.includes('Podgląd gotowy') : text.includes('Ładowanie')) return;
+      await sleep(250);
+    }
+    log(`[auto] avatar waitForStatus timeout (ready=${wantReady})`);
+  };
+  const clickSel = async (selector: string): Promise<boolean> => {
+    const ok = await js(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (el && !el.disabled) { el.click(); return true; } return false; })()`);
+    log(`[auto] avatar click ${selector}: ${ok}`);
+    return Boolean(ok);
+  };
+  const scrollTo = async (selector: string): Promise<void> => {
+    await js(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (el) el.scrollIntoView({ block: 'start' }); })()`);
+    await sleep(500);
+  };
+
+  // 1) Kana -> Live2D (haru)
+  panelWin.webContents.send('charmy:automation', { action: 'ui.companion', companionId: 'kana', tab: 'avatar' });
+  await sleep(900);
+  await waitForStatus(true);
+  await sleep(700);
+  await scrollTo('.modal-body');
+  await js(`(() => { const m = document.querySelector('.modal-body'); if (m) m.scrollTop = 0; })()`);
+  await sleep(300);
+  await captureWindow(panelWin, dir, 'avatar-1-live2d.png');
+  const textL2d = await modalText();
+  const statusL2d = String(await js(`(() => { const el = document.querySelector('[data-avatar="status"]'); return el ? el.innerText : ''; })()`));
+  const paramsL2d = await js(`(() => document.querySelectorAll('[data-avatar="params"] .pack-chip').length)()`);
+
+  const clickedEmotion = await clickSel('[data-avatar-emotion="teasing"]');
+  await sleep(450);
+  const clickedMotion = await clickSel('[data-avatar-motion="nod"]');
+  await sleep(550);
+  await captureWindow(panelWin, dir, 'avatar-2-live2d-active.png');
+  const activeL2d = String(await js(`(() => { const el = document.querySelector('[data-avatar="active"]'); return el ? el.innerText : ''; })()`));
+  const targetsL2d = await js(`(() => Array.from(document.querySelectorAll('[data-avatar-target]')).map((el) => el.textContent))()`);
+
+  // 2) mapping tables
+  await scrollTo('[data-avatar="emotions-table"]');
+  await captureWindow(panelWin, dir, 'avatar-3-mappings.png');
+  const tablesInfo = await js(`(() => ({
+    emotionsRows: document.querySelectorAll('[data-avatar="emotions-table"] tbody tr').length,
+    motionsRows: document.querySelectorAll('[data-avatar="motions-table"] tbody tr').length,
+    zonesRows: document.querySelectorAll('[data-avatar="zones-table"] tbody tr').length,
+    hasLipSync: !!document.body.innerText.match(/Lip sync/i),
+  }))()`);
+
+  // 3) Shiori -> VRM (vrm-sample)
+  panelWin.webContents.send('charmy:automation', { action: 'ui.companion', companionId: 'shiori', tab: 'avatar' });
+  await sleep(1200);
+  const deadline = Date.now() + 45000;
+  let vrmReady = false;
+  while (Date.now() < deadline) {
+    const text = await modalText();
+    const st = String(await js(`(() => { const el = document.querySelector('[data-avatar="status"]'); return el ? el.innerText : ''; })()`));
+    if (text.includes('VRM 3D · vrm-sample') && st.includes('Podgląd gotowy')) {
+      vrmReady = true;
+      break;
+    }
+    await sleep(300);
+  }
+  await sleep(700);
+  await js(`(() => { const m = document.querySelector('.modal-body'); if (m) m.scrollTop = 0; })()`);
+  await sleep(300);
+  await captureWindow(panelWin, dir, 'avatar-4-vrm.png');
+  const textVrm = await modalText();
+  const statusVrm = String(await js(`(() => { const el = document.querySelector('[data-avatar="status"]'); return el ? el.innerText : ''; })()`));
+  const activeVrm = String(await js(`(() => { const el = document.querySelector('[data-avatar="active"]'); return el ? el.innerText : ''; })()`));
+  const paramsVrm = await js(`(() => document.querySelectorAll('[data-avatar="params"] .pack-chip').length)()`);
+  const clickedVrmEmotion = await clickSel('[data-avatar-emotion="happy"]');
+  await sleep(600);
+  const activeVrmHappy = String(await js(`(() => { const el = document.querySelector('[data-avatar="active"]'); return el ? el.innerText : ''; })()`));
+
+  const summary = {
+    statusL2d,
+    loadedL2d: statusL2d.includes('Podgląd gotowy'),
+    textHasLive2D: textL2d.includes('Live2D · haru'),
+    paramsL2d,
+    clickedEmotion,
+    clickedMotion,
+    activeL2d,
+    targetsL2d,
+    mappingTables: tablesInfo,
+    vrmReady,
+    statusVrm,
+    textHasVrm: textVrm.includes('VRM 3D · vrm-sample'),
+    paramsVrm,
+    activeVrm,
+    clickedVrmEmotion,
+    activeVrmHappy,
+    modalTextTail: textVrm.slice(0, 400),
+  };
+  log('[auto] avatar summary:', JSON.stringify({ ...summary, modalTextTail: undefined }));
+  fs.writeFileSync(path.join(dir, 'avatar_summary.json'), JSON.stringify(summary, null, 2));
+  fs.writeFileSync(
+    path.join(dir, 'events.json'),
+    JSON.stringify(client.events.map((ev) => ({ type: ev.type, payload: ev.payload })), null, 2),
+  );
+  panelWin.webContents.send('charmy:automation', { action: 'ui.close' });
+  await sleep(400);
+}
+
 async function runAutomation(): Promise<void> {
   const dir = process.env.CHARMY_SHOT_DIR;
   if (!dir) return;
@@ -1817,6 +1936,10 @@ async function runAutomation(): Promise<void> {
     }
     if (scenario === 'persona') {
       await runPersonaScenario(client, dir);
+      return;
+    }
+    if (scenario === 'avatar') {
+      await runAvatarScenario(client, dir);
       return;
     }
 

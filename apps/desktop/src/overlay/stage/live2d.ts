@@ -1,42 +1,22 @@
 import * as PIXI from 'pixi.js';
 import { Live2DModel } from 'pixi-live2d-display/cubism4';
 import type { Emotion } from '../../shared/protocol';
+import { getAvatarMapping, type AvatarMappingModel } from '../../shared/avatarMappings';
 import { VOWEL_OPEN } from './kana';
-import type { HitZone, MouthFrame, Stage, StageOptions, StageState } from './types';
+import type { HitZone, MouthFrame, Stage, StageDebugInfo, StageOptions, StageState } from './types';
 import { resolveAvatarAsset } from './types';
 
 type ParamMap = Record<string, number>;
 
-const NEUTRAL: ParamMap = {
-  ParamBrowLY: 0,
-  ParamBrowRY: 0,
-  ParamBrowLAngle: 0,
-  ParamBrowRAngle: 0,
-  ParamBrowLForm: 0,
-  ParamBrowRForm: 0,
-  ParamEyeLSmile: 0.15,
-  ParamEyeRSmile: 0.15,
-  ParamMouthForm: 0.1,
-  ParamCheek: 0.05,
-  ParamEyeBallX: 0,
-  ParamEyeBallY: 0,
-};
+const MAPPING_SRC = getAvatarMapping('live2d', 'haru');
+if (!MAPPING_SRC) throw new Error('Brak mapowania awatara live2d/haru w avatar-mappings.json');
+const MAPPING: AvatarMappingModel = MAPPING_SRC;
 
-const MOODS: Record<Emotion, ParamMap> = {
-  neutral: {},
-  happy: { ParamEyeLSmile: 0.9, ParamEyeRSmile: 0.9, ParamMouthForm: 0.85, ParamBrowLY: 0.35, ParamBrowRY: 0.35, ParamBrowLAngle: 0.1, ParamBrowRAngle: 0.1, ParamCheek: 0.45, ParamEyeBallY: 0.05 },
-  teasing: { ParamEyeLSmile: 0.55, ParamEyeRSmile: 0.8, ParamMouthForm: 0.6, ParamBrowLY: 0.25, ParamBrowRY: 0.05, ParamBrowLAngle: 0.4, ParamBrowRAngle: -0.1, ParamCheek: 0.3 },
-  soft: { ParamEyeLSmile: 0.4, ParamEyeRSmile: 0.4, ParamMouthForm: 0.4, ParamBrowLY: 0.25, ParamBrowRY: 0.25, ParamBrowLAngle: 0.3, ParamBrowRAngle: 0.3, ParamCheek: 0.35 },
-  annoyed: { ParamEyeLSmile: 0, ParamEyeRSmile: 0, ParamMouthForm: -0.55, ParamBrowLAngle: -0.7, ParamBrowRAngle: -0.7, ParamBrowLForm: 0.6, ParamBrowRForm: 0.6, ParamBrowLY: -0.25, ParamBrowRY: -0.25, ParamCheek: 0 },
-  angry: { ParamEyeLSmile: 0, ParamEyeRSmile: 0, ParamMouthForm: -0.9, ParamBrowLAngle: -0.95, ParamBrowRAngle: -0.95, ParamBrowLForm: 0.9, ParamBrowRForm: 0.9, ParamBrowLY: -0.4, ParamBrowRY: -0.4, ParamCheek: 0.1 },
-  sad: { ParamEyeLSmile: 0.05, ParamEyeRSmile: 0.05, ParamMouthForm: -0.55, ParamBrowLAngle: 0.65, ParamBrowRAngle: 0.65, ParamBrowLY: -0.5, ParamBrowRY: -0.5, ParamBrowLForm: 0.1, ParamBrowRForm: 0.1, ParamEyeBallY: -0.25, ParamCheek: 0 },
-  surprised: { ParamEyeLSmile: 0.1, ParamEyeRSmile: 0.1, ParamMouthForm: 0.1, ParamBrowLY: 0.95, ParamBrowRY: 0.95, ParamBrowLAngle: 0.2, ParamBrowRAngle: 0.2, ParamCheek: 0.1 },
-  shy: { ParamEyeLSmile: 0.2, ParamEyeRSmile: 0.2, ParamMouthForm: 0.15, ParamBrowLY: 0.1, ParamBrowRY: 0.1, ParamBrowLAngle: 0.35, ParamBrowRAngle: 0.35, ParamCheek: 0.95, ParamEyeBallX: -0.35, ParamEyeBallY: -0.2 },
-  thinking: { ParamEyeLSmile: 0.05, ParamEyeRSmile: 0.15, ParamMouthForm: -0.2, ParamBrowLY: -0.15, ParamBrowRY: 0.25, ParamBrowLAngle: 0.3, ParamBrowRAngle: -0.2, ParamEyeBallX: 0.5, ParamEyeBallY: 0.45, ParamCheek: 0 },
-  pout: { ParamEyeLSmile: 0, ParamEyeRSmile: 0, ParamMouthForm: -0.75, ParamBrowLAngle: -0.35, ParamBrowRAngle: -0.35, ParamBrowLY: -0.1, ParamBrowRY: -0.1, ParamCheek: 0.55, ParamEyeBallX: 0.15, ParamEyeBallY: -0.1 },
-};
-
-const VOWEL_FORM: Record<string, number> = { a: 0, i: 0.55, u: -0.6, e: 0.25, o: -0.35 };
+const NEUTRAL: ParamMap = (MAPPING.neutral ?? {}) as ParamMap;
+const MOODS: Record<Emotion, ParamMap> = Object.fromEntries(
+  Object.entries(MAPPING.emotions).map(([key, value]) => [key, ((value as { params?: ParamMap }).params ?? {}) as ParamMap]),
+) as Record<Emotion, ParamMap>;
+const VOWEL_FORM: Record<string, number> = MAPPING.lipSync.vowelForm ?? { a: 0, i: 0.55, u: -0.6, e: 0.25, o: -0.35 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -191,19 +171,9 @@ export class Live2DStage implements Stage {
 
   playMotion(motion: string | null | undefined): void {
     if (!motion) return;
-    const durations: Record<string, number> = {
-      greet: 1.2,
-      nod: 0.9,
-      shake: 0.85,
-      laugh: 1.0,
-      tease: 1.2,
-      turn_away: 1.4,
-      pout: 1.2,
-      think: 1.5,
-    };
-    const dur = durations[motion];
-    if (!dur) return;
-    this.motion = { name: motion, start: performance.now() / 1000, dur };
+    const spec = MAPPING.motions[motion];
+    if (!spec) return;
+    this.motion = { name: motion, start: performance.now() / 1000, dur: spec.durationS };
   }
 
   setMouth(frame: MouthFrame): void {
@@ -383,6 +353,34 @@ export class Live2DStage implements Stage {
       return 'head';
     }
     return 'body';
+  }
+
+  getDebugInfo(): StageDebugInfo {
+    const parameters: string[] = [];
+    try {
+      const core: any = this.core;
+      const ids = core?._parameterIds ?? core?._model?.parameters?.ids ?? core?.parameters?.ids;
+      if (Array.isArray(ids)) for (const id of ids) parameters.push(String(id));
+    } catch {
+      /* ignore */
+    }
+    const targets = moodTarget(this.emotion, this.intensity);
+    const activeTargets: Record<string, number> = {};
+    for (const [id, value] of Object.entries(targets)) {
+      if (this.hasParam(id)) activeTargets[id] = Number(value.toFixed(3));
+    }
+    if (parameters.length === 0) parameters.push(...Object.keys(targets));
+    return {
+      kind: 'live2d',
+      model: this.model,
+      loaded: this.loaded,
+      parameters,
+      activeEmotion: this.emotion,
+      activeIntensity: Number(this.intensity.toFixed(2)),
+      activeTargets,
+      motion: this.motion?.name ?? null,
+      notes: MAPPING.notes ?? [],
+    };
   }
 
   dispose(): void {
