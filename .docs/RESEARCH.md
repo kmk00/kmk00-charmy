@@ -387,3 +387,22 @@ Normalizacja: te same filtry ffmpeg co `tools/voice/prep_ref.py` (cisza −45 dB
 | Sesja 10 (`report_20261228-194051.md`, po zmianie `persona.md` Kany) | 4,02 | 4,12 | **3/31 (3 otwarcia)** | 3 | 1 (shiori-12) | 0/12 |
 
 Szczegóły przebiegu Sesji 10: `deepseek-v4.1-flash`, 112/140 wywołań (62 generacje + 50 ocen sędziego), 0 błędów, 100% JSON/strict/JA/gloss, 0 assistant-speak, avg 2,56 linii, 2217 ms, 540 784 tokeny; per postać: kana char 4,00 / nat 4,12, shiori char 4,04 / nat 4,12. Wnioski: zmiana `persona.md` (sekcja „Naturalność i otwieracze”, 10 różnych otwarć, `はあ？` 4 → 1) wyraźnie ograniczyła sztandarowe otwarcie Kany (17/31 → 3/31 odpowiedzi z `はあ`), ale ocena sędziego lekko spadła (4,16 → 4,02/4,12) — w granicach szumu pojedynczego przebiegu (sędzia ocenia jedną próbkę na scenariusz); repeat flags nadal łapią `何言ってんのよ` w kana-24/25. Pozostaje opcjonalny przegląd native speakera i ewentualna druga próbka eval.
+
+
+### 8.20. Stany postaci — nastrój wpływający na ton, długość i wyraz twarzy (M2-04) — Sesja 11, 2026-12-28
+
+**Model nastroju (`character_state.py`):** 5 wartości stanu pamięci (0..1, domyślnie affinity 0.50, trust 0.50, annoyance 0.10, energy 0.70, valence 0.10) → 7 nastrojów (pierwszy pasujący): `irritated` (zirytowana), `tired` (zmęczona), `down` (przygaszona), `distant` (zdystansowana), `warm` (ciepła), `cheerful` (ożywiona), `calm` (spokojna — stan domyślny). Każdy nastrój niesie: ton (EN do promptu), limit długości (2 lub 3 linie), emocję dla neutralnych linii, listy emocji preferowanych/unikanych, skalę intensywności (0.80–1.10) i podpowiedź ruchu.
+
+**Weryfikacja automatyczna (27 testów `test_character_state.py`):**
+
+| Obszar | Wynik |
+|---|---|
+| Grid stabilności 11^5 kombinacji (0, 0.35, 0.5, 0.65, 0.75, 1.0, −1, 2, „x”, None, NaN) | zawsze poprawny nastrój z 7, limit linii 1–3, skala 0.75–1.15, brak `nan`/`None` w promptcie, deterministyczny prompt, wszystkie 7 nastrojów osiągalne |
+| Klasyfikacja (17 przypadków) | priorytety: irytacja > zmęczenie > przygaszenie > dystans/ciepło/ożywienie > spokój; domyślny stan → `calm` |
+| E2E WS: irritated + model zwraca 3 neutralne linie ×0.6 | wypuszczone **2 linie** `annoyed` ×**0.66**, prompt z `Current mood: irritated (zirytowana)` i `never exceed 2`, `memory.snapshot.mood.label == "zirytowana"` |
+| E2E WS: calm + te same 3 linie | 3 linie `neutral` ×0.6, `mood.key == "calm"` |
+| E2E WS: ekstrakcja `state_delta {affinity +0.3, trust +0.3, valence +0.3}` | `memory.snapshot` z `mood.key == "warm"` (affinity 0.8, trust 0.8, valence 0.4) |
+
+**Na żywo (Electron, scenariusz `mood`, izolowane data/packs, mock LLM, stan Kany: annoyance 0.65, valence 0.05):** karta Pamięci — `zirytowana`, `limit 2 linie · intensywność ×1.10`, ton `short, clipped and prickly; patience is thin and banter turns sharp instead of playful`, wyraz twarzy `preferowane annoyed, angry, pout, teasing · unikane soft, shy, happy · neutralne linie → annoyed`, ruch `small, tense motions (shake, turn_away); avoid laugh/greet`; podgląd promptu (24936 znaków, ~8312 tok., persona 13685/13685, przykłady 20/20) zawiera sekcję `Current mood: irritated (zirytowana)… never exceed 2 … scale intensity by about 1.10`.
+
+Wnioski: dwutorowy mechanizm (prompt + deterministyczna warstwa) daje gwarantowany wpływ nastroju na długość, intensywność i wyraz twarzy niezależnie od posłuszeństwa modelu, a czysta funkcja `derive_mood` jest łatwa do testowania i strojenia. Sekcja nastroju wchodzi do promptu także w eval (domyślny stan → `calm`), więc przyszłe porównania z wcześniejszymi przebiegami trzeba traktować z ostrożnością.

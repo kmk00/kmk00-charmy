@@ -24,6 +24,38 @@ Chronologiczny zapis pracy nad projektem. Każdy wpis: data, zrobione, decyzje, 
 
 ---
 
+## 2026-12-28 — Sesja 11: stany postaci — nastrój wpływający na ton, długość i wyraz twarzy (M2-04)
+
+**Zrobione:**
+- **M2-04 — stany postaci (ADR-040, CONTRACT v0.10 §5.10):**
+  - Nowy moduł `services/core/charmy_core/character_state.py`: `normalize_state` (bool/NaN/inf/tekst → wartości domyślne, clamp 0..1), `classify_mood`/`derive_mood` — 7 nastrojów z 5 wartości stanu relacji, pierwszy pasujący wygrywa: `irritated` (zirytowana: `annoyance ≥ 0.6` lub `annoyance ≥ 0.45` i `valence ≤ 0.1`), `tired` (zmęczona: `energy ≤ 0.35`), `down` (przygaszona: `valence ≤ 0.05`), `distant` (zdystansowana: `affinity ≤ 0.35`, `trust ≤ 0.4`, `valence ≤ 0.45`), `warm` (ciepła: `affinity ≥ 0.7`, `trust ≥ 0.65`, `valence ≥ 0.35`), `cheerful` (ożywiona: `energy ≥ 0.75`, `valence ≥ 0.35`), `calm` (spokojna — stan domyślny); każdy z `label`, `tone`, `maxLines` (2/3), `neutralEmotion`, `preferEmotions`, `avoidEmotions`, `intensityScale` (0.80–1.10), `motionHint`.
+  - `format_mood_prompt(state, effective_max_lines)` — nowa sekcja promptu: linia stanu (jak dotąd), `Current mood: <key> (<label>). Tone: …`, `Length in this mood: prefer 1-N short spoken lines; never exceed N.`, `Facial expression: lean toward …; avoid …; express neutral lines as "<emotion>".`, `Intensity and motion: scale intensity by about X; <motion hint>.`; `build_chat_messages` używa jej zamiast starej `_state_section` (z `eff.llm_max_lines`), a dyrektor autonomii dostaje `MOOD: <key> (<label>) — <tone>. Keep the message to 1-2 lines.`
+  - Deterministyczny wpływ, gdy model zignoruje prompt: w `_reply_flow` parser dostaje `max_lines = max(1, min(eff.llm_max_lines, mood.maxLines))`, a każda linia przechodzi `apply_mood_to_line` (nowy obiekt `Line`: `intensity = round(clamp(intensity × intensityScale, 0.05, 1.0), 2)`, `emotion: "neutral" → mood.neutralEmotion`; inne emocje nietknięte; `calm` nic nie zmienia). W autonomii `mood_for_lines(state, decision.lines, max_lines=2)` przed publikacją decyzji i wysłaniem do TTS.
+  - `memory.snapshot` dostaje pole `mood` (`mood_summary(state)` — bez zagnieżdżonego `state`), więc panel i testy widzą nastrój na bieżąco (także po ekstrakcji, która broadcastuje `memory.snapshot`).
+  - Testy `services/core/tests/test_character_state.py` (27): normalizacja śmieci, stan domyślny → `calm`, tabela 17 przypadków klasyfikacji (priorytety: irytacja > zmęczenie > przygaszenie > dystans/ciepło/ożywienie > spokój), **grid stabilności 11^5 kombinacji** (zawsze poprawny nastrój, limit linii 1–3, skala 0.75–1.15, brak `nan`/`None` w promptcie, deterministyczność, wszystkie 7 nastrojów osiągalne), prompt nastroju (irritated/tired/limity), `mood_summary`, prompt czatu i dyrektora, `apply_mood_to_line(s)` (podmiana `neutral`, skalowanie, przycięcie, `calm` bez zmian), 3 testy WS end-to-end: (1) irritated + model zwraca 3 neutralne linie ×0.6 → wypuszczone 2 linie `annoyed` ×0.66, prompt zawiera `Current mood: irritated (zirytowana)` i `never exceed 2`, `memory.query.mood.label == "zirytowana"`; (2) calm → 3 linie `neutral` ×0.6, `mood.key == "calm"`; (3) ekstrakcja z `state_delta {affinity +0.3, trust +0.3, valence +0.3}` → `memory.snapshot` z `mood.key == "warm"` (affinity 0.8, trust 0.8, valence 0.4).
+  - Panel: w zakładce **Pamięć** pod paskami stanu nowa karta (`.mood-card`, `data-memory="mood"`) — badge z etykietą nastroju (kolory per nastrój), `limit N linie · intensywność ×X.XX`, `Ton (prompt)`, `Wyraz twarzy` (preferowane/unikane/neutralne → emocja), `Ruch`; typy `MoodInfo` w `protocol.ts`; style w `panel.css`. Podgląd promptu w Personie pokazuje sekcję nastroju z bieżącego stanu (bez zmian w kodzie — `persona.preview` używa `build_chat_messages`).
+  - Automatyzacja: scenariusz `mood` w `main.ts` (zakładka Pamięć → karta nastroju, potem Persona → „Podgląd promptu” → przewinięcie `<pre>` do linii `Current mood:` przez `Range.getBoundingClientRect()`).
+  - **Na żywo (Electron, izolowane data/packs, mock LLM, stan pamięci Kany ustawiony przez `MemoryStore.update_state({"annoyance": 0.55, "valence": -0.05})` → `annoyance 0.65, valence 0.05`):** karta w Pamięci — `zirytowana · nastrój ze stanu relacji (M2-04) · limit 2 linie · intensywność ×1.10`, paski `Irytacja 65%`, `Nastrój 5%`, `Energia 70%`, `Sympatia 50%`, `Zaufanie 50%`; ton: `short, clipped and prickly; patience is thin and banter turns sharp instead of playful`; wyraz twarzy: `preferowane annoyed, angry, pout, teasing · unikane soft, shy, happy · neutralne linie → annoyed`; ruch: `small, tense motions (shake, turn_away); avoid laugh/greet`. Podgląd promptu (24936 znaków, ~8312 tok., persona 13685/13685, przykłady 20/20): `Current mood: irritated (zirytowana). Tone: …` / `Length in this mood: prefer 1-2 short spoken lines; never exceed 2.` / `Facial expression: lean toward annoyed/angry/pout/teasing; avoid soft/shy/happy; express neutral lines as "annoyed".` / `Intensity and motion: scale intensity by about 1.10; small, tense motions (shake, turn_away); avoid laugh/greet.`
+- **Dokumentacja:** `CONTRACT.md` v0.10 (`memory.snapshot.mood` + §5.10), ADR-040, PLAN (M2-04 ✅), CHECKLIST, PROGRESS, RESEARCH §8.20, README, `.docs/README.md`.
+- **Testy:** `./scripts/check.sh` → **`178 passed, 1 skipped`** (core: +27 testów `test_character_state.py`), `tsc --noEmit` OK, build OK.
+
+**Wnioski / problemy:**
+- Nastrój działa dwutorowo: prompt prosi model o ton/długość/wyraz twarzy, a deterministyczna warstwa gwarantuje limit linii, skalę intensywności i emocję dla neutralnych linii — dzięki temu „nigdy więcej niż N linii” jest prawdą także przy modelu, który ignoruje instrukcje; nie-neutralne emocje modelu zostają nietknięte.
+- Progi są względne wobec stanu domyślnego (`calm`), a ekstrakcja ogranicza delty do ±0.3/turę — wejście w `irritated`/`warm` wymaga kilku tur z odpowiednim ładunkiem.
+- Sekcja nastroju wchodzi do promptu również w harnessie eval (domyślny stan → `calm`), więc przyszłe wyniki eval nie będą w 100% porównywalne z wcześniejszymi (na razie brak nowego przebiegu po M2-04).
+- Znane ograniczenia: wspólny nastrój dla wszystkich scenariuszy, ruch tylko podpowiadany w promptcie (nie wymuszany), progi heurystyczne w jednym miejscu (`MOODS`).
+
+**Screenshoty (subagent `docs-screenshots`):**
+- `M2-08-panel-memory-mood.png` — zakładka Pamięć Kany: paski stanu (Irytacja 65%, Nastrój 5%…) i karta nastroju „zirytowana · limit 2 linie · intensywność ×1.10” z tonem, wyrazem twarzy i ruchem.
+- `M2-09-panel-prompt-mood.png` — Persona → Podgląd promptu (24936 znaków · ~8312 tok. · persona 13685/13685 · przykłady 20/20) przewinięty do sekcji nastroju: `Current mood: irritated (zirytowana)… never exceed 2 … scale intensity by about 1.10`.
+
+**Następny krok:**
+- M3: pakowanie AppImage/deb + desktop entry + autostart (M3-06), onboarding/diagnostyka UI.
+- M2: pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika); opcjonalnie kolejny przebieg eval (po M2-01 i sekcji nastroju).
+- Testy ręczne użytkownika: fizyczny mikrofon (PTT), tray/DND, odsłuch (klip referencyjny, refy emocji, aizuchi, próbka z kreatora głosu).
+
+---
+
 ## 2026-12-28 — Sesja 10: kreator głosu w panelu (M3-04) i przegląd rejestru Kany z pełnym evalem (M2-01)
 
 **Zrobione:**

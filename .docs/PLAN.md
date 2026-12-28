@@ -3,8 +3,8 @@
 | Pole | Wartość |
 |---|---|
 | Status projektu | **M1 — pionowy wycinek działa**: M1.1 ✅ · M1.2 🟡 · M1.3 🟡 (M0 ✅) |
-| Ostatnia aktualizacja | 2026-12-28 (Sesja 10) |
-| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2, refy emocji, aizuchi, próbka z kreatora głosu); M3: pakowanie AppImage/deb + autostart (M3-06), onboarding/diagnostyka UI; M2: stany postaci (M2-04), pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika); opcjonalnie kolejny przebieg eval Kany |
+| Ostatnia aktualizacja | 2026-12-28 (Sesja 11) |
+| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2, refy emocji, aizuchi, próbka z kreatora głosu); M3: pakowanie AppImage/deb + autostart (M3-06), onboarding/diagnostyka UI; M2: pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika); opcjonalnie kolejny przebieg eval (po M2-01 i sekcji nastroju) |
 | Dokumenty powiązane | [`PROJECT.md`](PROJECT.md) · [`CHECKLIST.md`](CHECKLIST.md) · [`PROGRESS.md`](PROGRESS.md) · [`screenshots/`](screenshots/README.md) |
 
 ## Jak czytamy i aktualizujemy ten plan
@@ -25,8 +25,15 @@
 | **M1.2** | Głos i pamięć | 🟡 | PTT/ASR działa (ścieżka `ptt.audio` zweryfikowana WAV-em JA, 1,9 s); pamięć i panel działają; brak testu z fizycznym mikrofonem i hotkeyem hold |
 | **M1.3** | VRM, przełączanie LLM, reakcje, autonomia | 🟡 | VRM 3D + przełączanie działają; OpenCode Go ↔ Ollama w UI + lista modeli live z `/v1/models` (test czatu z kluczem do wykonania); reakcje na poke/pat/drag i autonomia zweryfikowane automatyzacją na żywo (zrzuty w galerii) |
 | **M1** | Cienki plaster wszystkiego | 🟡 | Automatyczny E2E tekst→głos→dymek→pamięć→VRM przechodzi; streaming VoxCPM2 wpięty; **NFR-01 spełniony** (ciepły E2E 1,23–1,41 s z `deepseek-v4.1-flash`, 0,68–1,00 s z `-fast`); autonomia `active_app`/`idle` potwierdzona na żywo; zostają tylko testy ręczne użytkownika (mikrofon, tray/DND) |
-| **M2** | Naturalność | 🟡 | Sędzia strict-v2 + pełny eval 50 scenariuszy (M2-03 ✅), 20 przykładów few-shot + reguła różnorodnych otwarć + iteracja anty-kopiowania (M2-02 ✅), **character bible Kany + przegląd rejestru/otwarć z evalem (M2-01 ✅; `はあ` w 3/31 odpowiedzi zamiast 17/31, char 4,02 / nat 4,12)**, refy emocji po `emotion`, bank aizuchi + natychmiastowe odtwarzanie (M2-06 ✅); zostają: stany, pamięć v2, autonomia v2, docelowy awatar |
+| **M2** | Naturalność | 🟡 | Sędzia strict-v2 + pełny eval 50 scenariuszy (M2-03 ✅), 20 przykładów few-shot + reguła różnorodnych otwarć + iteracja anty-kopiowania (M2-02 ✅), character bible Kany + przegląd rejestru/otwarć z evalem (M2-01 ✅), **stany postaci — 7 nastrojów wpływających na ton, długość i wyraz twarzy z testami stabilności (M2-04 ✅)**, refy emocji po `emotion`, bank aizuchi + natychmiastowe odtwarzanie (M2-06 ✅); zostają: pamięć v2, autonomia v2, docelowy awatar |
 | **M3** | Paczki i wygoda | 🟡 | Import/eksport paczek (M3-01 ✅), edytor persony (M3-02 ✅), inspektor mapowań awatara z podglądem na żywo (M3-03 ✅), **kreator głosu w panelu — klip → normalizacja + auto-transkrypt → test syntezy → profil (M3-04 ✅)**, diagnostyka + logi/backupy pamięci (M3-07/08 ✅), drugi silnik TTS (M3-05 ✅), CHANGELOG + FAQ + SETUP (M3-09 ✅); zostaje: pakowanie AppImage/deb + autostart (M3-06) |
+
+### Stan po Sesji 11 (2026-12-28)
+
+- **Stany postaci (M2-04, ADR-040, CONTRACT v0.10 §5.10):** `character_state.py` — 7 nastrojów wyprowadzanych z 5 wartości stanu pamięci; nastrój daje sekcję promptu (ton, limit długości, preferowane/unikane emocje, emocja dla neutralnych linii, skala intensywności, podpowiedź ruchu) oraz deterministyczny wpływ na odpowiedź (limit linii w parserze, `intensity × intensityScale`, `neutral → neutralEmotion`, także w autonomii); dyrektor dostaje `MOOD:`; `memory.snapshot.mood` + karta nastroju w panelu (Pamięć) i w podglądzie promptu (Persona). 27 testów `test_character_state.py` (w tym grid stabilności i 3 E2E WS). Na żywo (scenariusz `mood`, izolowane dane, mock LLM): Kana `zirytowana · limit 2 linie · intensywność ×1.10`, prompt `Current mood: irritated (zirytowana)… never exceed 2`.
+- **Testy:** `./scripts/check.sh` → `178 passed, 1 skipped` (core, +27 testów character_state), `tsc --noEmit` OK, build OK.
+- **Zrzuty ekranu:** `M2-08`, `M2-09` (pamięć z kartą nastroju, podgląd promptu z sekcją nastroju) — subagent `docs-screenshots`; razem 52 pliki.
+- **Nadal otwarte:** testy ręczne użytkownika (mikrofon/PTT, tray/DND), klip referencyjny + odsłuch, M3-06 (AppImage/autostart + onboarding), M2-07/08/10, opcjonalnie kolejny eval.
 
 ### Stan po Sesji 10 (2026-12-28)
 
