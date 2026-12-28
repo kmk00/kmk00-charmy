@@ -4722,6 +4722,95 @@ async function runStreamScenario(client, dir) {
     JSON.stringify(client.events.map((ev) => ({ type: ev.type, payload: ev.payload })), null, 2)
   );
 }
+async function runDiagnosticsScenario(client, dir) {
+  log("[auto] scenario: diagnostics");
+  client.send("settings.update", {
+    scope: "companion",
+    companionId: "kana",
+    patch: { llm: { provider: "mock", model: "mock-1" } }
+  });
+  await sleep(700);
+  const kana = await ensureKanaGreeted(client);
+  if (!kana || !panelWin) return;
+  let idx = client.events.length;
+  client.send("user.text", { text: "A tak w og\xF3le, mam na imi\u0119 \u0141ukasz i lubi\u0119 herbat\u0119." });
+  const line = await client.waitFor(
+    "diagnostics seed line",
+    (ev) => ev.type === "utterance.line" && ev.payload?.companionId === kana.id && !String(ev.payload?.turnId || "").startsWith("greet") && !String(ev.payload?.turnId || "").startsWith("react"),
+    6e4,
+    idx
+  );
+  if (line) {
+    await client.waitFor("diagnostics seed end", (ev) => ev.type === "utterance.end" && ev.payload?.turnId === line.payload.turnId, 6e4, idx);
+    await sleep(1800);
+  }
+  panelWin.webContents.send("charmy:automation", { action: "ui.global", tab: "diagnostics" });
+  await sleep(1500);
+  await captureWindow(panelWin, dir, "diag-1-initial.png");
+  const modalText = async () => String(
+    await panelWin.webContents.executeJavaScript(
+      `(() => { const m = document.querySelector('.modal-body'); return m ? m.innerText : ''; })()`,
+      true
+    )
+  );
+  const clickButton = async (label, exact = false) => {
+    const clicked = await panelWin.webContents.executeJavaScript(
+      `(() => {
+        const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
+        const b = Array.from(document.querySelectorAll('button')).find((x) =>
+          ${exact ? `norm(x.textContent) === ${JSON.stringify(label)}` : `norm(x.textContent).includes(${JSON.stringify(label)})`} && !x.disabled);
+        if (b) { b.click(); return true; }
+        return false;
+      })()`,
+      true
+    );
+    log(`[auto] diagnostics click ${label}: ${clicked}`);
+    return Boolean(clicked);
+  };
+  await clickButton("Backup pami\u0119ci");
+  await sleep(1200);
+  await clickButton("Eksportuj logi");
+  await sleep(1600);
+  await captureWindow(panelWin, dir, "diag-2-after-backup-export.png");
+  const textAfterExport = await modalText();
+  const clickedImport = await clickButton("Importuj", true);
+  await sleep(350);
+  const clickedConfirm = clickedImport ? await clickButton("Potwierd\u017A import", false) : false;
+  await sleep(1600);
+  await panelWin.webContents.executeJavaScript(
+    `(() => { const m = document.querySelector('.modal-body'); if (m) m.scrollTop = m.scrollHeight; })()`,
+    true
+  );
+  await sleep(400);
+  await captureWindow(panelWin, dir, "diag-3-after-import-scrolled.png");
+  const text = await modalText();
+  const lower = text.toLowerCase();
+  const redactionMatch = textAfterExport.match(/redakcje: (\d+)/);
+  const exported = import_node_fs.default.existsSync(import_node_path.default.join(DATA_DIR, "exports")) ? import_node_fs.default.readdirSync(import_node_path.default.join(DATA_DIR, "exports")).filter((f) => f.endsWith(".zip")) : [];
+  const backups = import_node_fs.default.existsSync(import_node_path.default.join(DATA_DIR, "backups")) ? import_node_fs.default.readdirSync(import_node_path.default.join(DATA_DIR, "backups")).filter((f) => f.endsWith(".json")) : [];
+  const summary = {
+    clickedImport,
+    clickedConfirm,
+    hasSystem: lower.includes("system") && text.includes("GPU"),
+    hasStorage: lower.includes("dysk (data/)"),
+    hasCompanions: text.includes("Arima Kana") && text.includes("Fakty (aktywne)"),
+    hasExportedLogs: textAfterExport.includes("Zapisano data/exports/logs-"),
+    exportRedactions: redactionMatch ? Number(redactionMatch[1]) : null,
+    hasBackupFile: text.includes("memory-") && text.includes("fakty 2"),
+    hasImportResult: text.includes("Zaimportowano pami\u0119\u0107"),
+    exportedZips: exported,
+    backupFiles: backups,
+    modalText: text
+  };
+  log("[auto] diagnostics summary:", JSON.stringify({ ...summary, modalText: void 0 }));
+  import_node_fs.default.writeFileSync(import_node_path.default.join(dir, "diagnostics_summary.json"), JSON.stringify(summary, null, 2));
+  import_node_fs.default.writeFileSync(
+    import_node_path.default.join(dir, "events.json"),
+    JSON.stringify(client.events.map((ev) => ({ type: ev.type, payload: ev.payload })), null, 2)
+  );
+  panelWin.webContents.send("charmy:automation", { action: "ui.close" });
+  await sleep(300);
+}
 async function runAutomation() {
   const dir = process.env.CHARMY_SHOT_DIR;
   if (!dir) return;
@@ -4759,6 +4848,10 @@ async function runAutomation() {
     }
     if (scenario === "stream") {
       await runStreamScenario(client, dir);
+      return;
+    }
+    if (scenario === "diagnostics") {
+      await runDiagnosticsScenario(client, dir);
       return;
     }
     const companions = client.snapshot?.companions || [];

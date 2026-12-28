@@ -909,6 +909,180 @@ class MemoryStore:
             history.append({"turn_id": row["turn_id"], "user_text": row["user_text"], "lang": row["lang"], "lines": lines})
         return history
 
+    # ----------------------------------------------------------- backup (M3-08)
+    def export_data(self) -> dict[str, Any]:
+        """Eksportuje całą pamięć companiona do przenośnego słownika (JSON)."""
+        with self._connect() as conn:
+            facts = [
+                dict(row)
+                for row in conn.execute(
+                    "SELECT subject, predicate, value, valid_from, valid_to, confidence, importance, source_turn, created_at "
+                    "FROM facts ORDER BY id"
+                ).fetchall()
+            ]
+            episodes = [
+                dict(row)
+                for row in conn.execute("SELECT ts, summary, valence, importance, source_turns FROM episodes ORDER BY id").fetchall()
+            ]
+            loops = [
+                dict(row)
+                for row in conn.execute(
+                    "SELECT created_at, due_at, text, status, source_turn FROM open_loops ORDER BY id"
+                ).fetchall()
+            ]
+            turns = [
+                dict(row)
+                for row in conn.execute(
+                    "SELECT turn_id, ts, role, user_text, lang, ja, gloss, emotion, motion, lines_json FROM turns ORDER BY id"
+                ).fetchall()
+            ]
+        return {
+            "schema": 1,
+            "companionId": self.companion_id,
+            "exportedAt": utc_now_iso(),
+            "state": self.get_state(),
+            "facts": facts,
+            "episodes": episodes,
+            "loops": loops,
+            "turns": turns,
+        }
+
+    def import_data(self, data: dict[str, Any], *, replace: bool = True) -> dict[str, int]:
+        """Importuje pamięć z backupu (``export_data``). Domyślnie zastępuje obecną pamięć."""
+        if not isinstance(data, dict):
+            raise ValueError("Backup pamięci musi być obiektem JSON.")
+        if data.get("schema") != 1:
+            raise ValueError(f"Nieobsługiwana wersja backupu pamięci: {data.get('schema')!r}.")
+        facts = data.get("facts") or []
+        episodes = data.get("episodes") or []
+        loops = data.get("loops") or []
+        turns = data.get("turns") or []
+        state = data.get("state") or {}
+        if not all(isinstance(x, list) for x in (facts, episodes, loops, turns)) or not isinstance(state, dict):
+            raise ValueError("Backup pamięci ma niepoprawną strukturę.")
+
+        def _opt_int(value: Any) -> int | None:
+            if isinstance(value, bool) or value is None:
+                return None
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                return None
+
+        now = utc_now_iso()
+        counts = {"facts": 0, "episodes": 0, "loops": 0, "turns": 0, "state": 0}
+        with self._connect() as conn:
+            if replace:
+                for table in ("facts", "episodes", "open_loops", "state", "turns"):
+                    conn.execute(f"DELETE FROM {table}")
+            for item in facts:
+                if not isinstance(item, dict):
+                    continue
+                subject = " ".join(str(item.get("subject") or "user").strip().lower().split()) or "user"
+                predicate = " ".join(str(item.get("predicate") or "").strip().lower().split())
+                value = " ".join(str(item.get("value") or "").strip().split())
+                if not predicate or not value:
+                    continue
+                valid_to = item.get("valid_to")
+                conn.execute(
+                    "INSERT INTO facts (subject, predicate, value, valid_from, valid_to, confidence, importance, source_turn, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        subject,
+                        predicate,
+                        value,
+                        str(item.get("valid_from") or now),
+                        str(valid_to) if valid_to else None,
+                        clamp(safe_float(item.get("confidence"), 0.8), 0.0, 1.0),
+                        clamp(safe_float(item.get("importance"), 0.5), 0.0, 1.0),
+                        _opt_int(item.get("source_turn")),
+                        str(item.get("created_at") or now),
+                    ),
+                )
+                counts["facts"] += 1
+            for item in episodes:
+                if not isinstance(item, dict):
+                    continue
+                summary = " ".join(str(item.get("summary") or "").split())
+                if not summary:
+                    continue
+                valence = item.get("valence")
+                valence_f: float | None = None
+                if valence is not None and not isinstance(valence, bool):
+                    with contextlib.suppress(TypeError, ValueError):
+                        valence_f = clamp(float(valence), -1.0, 1.0)
+                source_turns = item.get("source_turns")
+                conn.execute(
+                    "INSERT INTO episodes (ts, summary, valence, importance, embedding, source_turns) VALUES (?, ?, ?, ?, NULL, ?)",
+                    (
+                        str(item.get("ts") or now),
+                        summary,
+                        valence_f,
+                        clamp(safe_float(item.get("importance"), 0.5), 0.0, 1.0),
+                        source_turns if isinstance(source_turns, str) else None,
+                    ),
+                )
+                counts["episodes"] += 1
+            for item in loops:
+                if not isinstance(item, dict):
+                    continue
+                text = " ".join(str(item.get("text") or "").split())
+                if not text:
+                    continue
+                status = str(item.get("status") or "open")
+                if status not in {"open", "done", "dropped"}:
+                    status = "open"
+                conn.execute(
+                    "INSERT INTO open_loops (created_at, due_at, text, status, source_turn) VALUES (?, ?, ?, ?, ?)",
+                    (
+                        str(item.get("created_at") or now),
+                        _safe_due(item.get("due_at")),
+                        text,
+                        status,
+                        _opt_int(item.get("source_turn")),
+                    ),
+                )
+                counts["loops"] += 1
+            for item in turns:
+                if not isinstance(item, dict):
+                    continue
+                role = str(item.get("role") or "")
+                if role not in {"user", "assistant"}:
+                    continue
+                conn.execute(
+                    "INSERT INTO turns (session_id, turn_id, ts, role, user_text, lang, ja, gloss, emotion, motion, lines_json) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        self.session_id,
+                        item.get("turn_id") if isinstance(item.get("turn_id"), str) else None,
+                        str(item.get("ts") or now),
+                        role,
+                        item.get("user_text") if isinstance(item.get("user_text"), str) else None,
+                        item.get("lang") if isinstance(item.get("lang"), str) else None,
+                        item.get("ja") if isinstance(item.get("ja"), str) else None,
+                        item.get("gloss") if isinstance(item.get("gloss"), str) else None,
+                        item.get("emotion") if isinstance(item.get("emotion"), str) else None,
+                        item.get("motion") if isinstance(item.get("motion"), str) else None,
+                        item.get("lines_json") if isinstance(item.get("lines_json"), str) else None,
+                    ),
+                )
+                counts["turns"] += 1
+            for key in STATE_KEYS:
+                if key not in state:
+                    continue
+                value = clamp(safe_float(state.get(key), DEFAULT_STATE[key]), 0.0, 1.0)
+                conn.execute(
+                    "INSERT INTO state (key, value, updated_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                    (key, f"{value:.4f}", now),
+                )
+                counts["state"] += 1
+            if self._fts_enabled(conn):
+                with contextlib.suppress(sqlite3.OperationalError):
+                    conn.execute("INSERT INTO facts_fts(facts_fts) VALUES ('rebuild')")
+                    conn.execute("INSERT INTO episodes_fts(episodes_fts) VALUES ('rebuild')")
+        return counts
+
     def end_session(self) -> None:
         """Konsolidacja przy zamykaniu: zamknięcie sesji + prosty summary, gdy brak."""
         with self._connect() as conn:

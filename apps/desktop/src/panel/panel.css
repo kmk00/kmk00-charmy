@@ -1554,3 +1554,123 @@ textarea {
     padding-bottom: 16px;
   }
 }
+
+/* Diagnostics tab (global settings, M3-07/M3-08) */
+.diag-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.diag-toolbar .field-hint {
+  margin-left: 4px;
+}
+
+.diag-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.diag-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.diag-card h4 {
+  margin: 0 0 2px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.diag-kv {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.diag-kv > span:first-child {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.diag-kv > span:last-child {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.diag-h {
+  margin: 0 0 8px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.diag-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.diag-table th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+}
+
+.diag-table td {
+  padding: 6px 8px;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.06);
+}
+
+.diag-table tr:last-child td {
+  border-bottom: none;
+}
+
+.diag-muted {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.diag-backups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.diag-backup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.diag-backup-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.diag-backup-info .mono {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

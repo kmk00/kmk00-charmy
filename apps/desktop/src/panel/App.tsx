@@ -3,6 +3,7 @@ import { CoreClient, type ConnectionStatus } from '../shared/coreClient';
 import type {
   AutonomyDecision,
   Companion,
+  DiagnosticsInfo,
   Health,
   MemorySnapshot,
   ServerEvent,
@@ -105,7 +106,7 @@ interface Toast {
   message: string;
 }
 
-type GlobalTab = 'general' | 'api' | 'autonomy' | 'engines' | 'privacy';
+type GlobalTab = 'general' | 'api' | 'autonomy' | 'engines' | 'privacy' | 'diagnostics';
 type CompanionTab = 'persona' | 'bubble' | 'voice' | 'llm' | 'autonomy' | 'memory';
 
 type ModalState =
@@ -158,6 +159,32 @@ function clamp01(v: unknown): number {
   return Math.max(0, Math.min(1, n));
 }
 
+interface DiagAction {
+  pending: boolean;
+  kind?: 'logs' | 'backup' | 'import';
+  ok?: boolean;
+  message?: string;
+}
+
+function formatBytes(bytes: number | undefined | null): string {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatUptime(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined) return '—';
+  const total = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  if (h > 0) return `${h} h ${m} min`;
+  if (m > 0) return `${m} min ${sec} s`;
+  return `${sec} s`;
+}
+
 // ---------------------------------------------------------------------------
 // App
 // ---------------------------------------------------------------------------
@@ -173,6 +200,8 @@ export function App() {
   const [llmTest, setLlmTest] = useState<TestResult | null>(null);
   const [llmModels, setLlmModels] = useState<ModelListState | null>(null);
   const [ttsTest, setTtsTest] = useState<TestResult | null>(null);
+  const [diagnostics, setDiagnostics] = useState<DiagnosticsInfo | null>(null);
+  const [diagAction, setDiagAction] = useState<DiagAction | null>(null);
 
   const clientRef = useRef<CoreClient | null>(null);
   const toastSeq = useRef(1);
@@ -192,6 +221,34 @@ export function App() {
     if (!ok) pushToast('Brak połączenia z rdzeniem.', 'error');
     return ok;
   }, [pushToast]);
+
+  const requestDiagnostics = useCallback(() => {
+    send('diagnostics.get');
+  }, [send]);
+
+  const requestExportLogs = useCallback(() => {
+    setDiagAction({ pending: true, kind: 'logs', message: 'Pakuję logi (z redakcją kluczy)…' });
+    if (!send('diagnostics.exportLogs')) {
+      setDiagAction({ pending: false, kind: 'logs', ok: false, message: 'Brak połączenia z rdzeniem.' });
+    }
+  }, [send]);
+
+  const requestMemoryBackup = useCallback(() => {
+    setDiagAction({ pending: true, kind: 'backup', message: 'Zapisuję backup pamięci wszystkich postaci…' });
+    if (!send('memory.backup')) {
+      setDiagAction({ pending: false, kind: 'backup', ok: false, message: 'Brak połączenia z rdzeniem.' });
+    }
+  }, [send]);
+
+  const requestMemoryImport = useCallback(
+    (file: string) => {
+      setDiagAction({ pending: true, kind: 'import', message: `Importuję ${file}…` });
+      if (!send('memory.import', { file })) {
+        setDiagAction({ pending: false, kind: 'import', ok: false, message: 'Brak połączenia z rdzeniem.' });
+      }
+    },
+    [send],
+  );
 
   useEffect(() => {
     const client = new CoreClient();
@@ -236,6 +293,50 @@ export function App() {
         case 'tts.test.result': {
           setTtsTest({ pending: false, ok: !!payload.ok, detail: String(payload.detail ?? ''), latencyMs: payload.latencyMs });
           pushToast(payload.ok ? 'Test głosu zlecony — posłuchaj na pulpicie.' : `Błąd głosu: ${payload.detail ?? 'nieznany'}`, payload.ok ? 'ok' : 'error');
+          break;
+        }
+        case 'diagnostics.result': {
+          setDiagnostics(payload as DiagnosticsInfo);
+          break;
+        }
+        case 'diagnostics.export.result': {
+          if (payload?.ok) {
+            const file = payload?.file ? `data/${payload.file}` : '';
+            const message = `Zapisano ${file} (${formatBytes(Number(payload?.sizeBytes) || 0)}, redakcje: ${payload?.redactions ?? 0})`;
+            setDiagAction({ pending: false, kind: 'logs', ok: true, message });
+            pushToast(`Logi wyeksportowane: ${file}`, 'ok');
+          } else {
+            const detail = String(payload?.detail ?? 'Nie udało się wyeksportować logów.');
+            setDiagAction({ pending: false, kind: 'logs', ok: false, message: detail });
+            pushToast(`Eksport logów: ${detail}`, 'error');
+          }
+          break;
+        }
+        case 'backup.result': {
+          if (payload?.ok) {
+            const message = `Backup pamięci: data/${payload.file} (${formatBytes(Number(payload?.sizeBytes) || 0)})`;
+            setDiagAction({ pending: false, kind: 'backup', ok: true, message });
+            pushToast(`Backup pamięci zapisany: data/${payload.file}`, 'ok');
+          } else {
+            const detail = String(payload?.detail ?? 'Nie udało się zapisać backupu pamięci.');
+            setDiagAction({ pending: false, kind: 'backup', ok: false, message: detail });
+            pushToast(`Backup pamięci: ${detail}`, 'error');
+          }
+          client.send('diagnostics.get', {});
+          break;
+        }
+        case 'backup.import.result': {
+          if (payload?.ok) {
+            const importedIds = Object.keys(payload?.imported ?? {}).join(', ') || '—';
+            const message = `Zaimportowano pamięć: ${importedIds} z data/${payload.file}`;
+            setDiagAction({ pending: false, kind: 'import', ok: true, message });
+            pushToast(`Pamięć przywrócona z backupu (${importedIds}).`, 'ok');
+          } else {
+            const detail = String(payload?.detail ?? 'Nie udało się zaimportować pamięci.');
+            setDiagAction({ pending: false, kind: 'import', ok: false, message: detail });
+            pushToast(`Import pamięci: ${detail}`, 'error');
+          }
+          client.send('diagnostics.get', {});
           break;
         }
         case 'autonomy.decision': {
@@ -484,6 +585,12 @@ export function App() {
           updateGlobal={updateGlobal}
           send={send}
           pushToast={pushToast}
+          diagnostics={diagnostics}
+          diagAction={diagAction}
+          onDiagnosticsRefresh={requestDiagnostics}
+          onExportLogs={requestExportLogs}
+          onMemoryBackup={requestMemoryBackup}
+          onMemoryImport={requestMemoryImport}
         />
       )}
 
@@ -658,6 +765,12 @@ function GlobalSettingsModal({
   updateGlobal,
   send,
   pushToast,
+  diagnostics,
+  diagAction,
+  onDiagnosticsRefresh,
+  onExportLogs,
+  onMemoryBackup,
+  onMemoryImport,
 }: {
   snapshot: Snapshot;
   settings: Settings;
@@ -668,15 +781,25 @@ function GlobalSettingsModal({
   updateGlobal: (patch: Record<string, unknown>) => void;
   send: (type: string, payload?: Record<string, unknown>) => boolean;
   pushToast: (message: string, level?: ToastLevel) => void;
+  diagnostics: DiagnosticsInfo | null;
+  diagAction: DiagAction | null;
+  onDiagnosticsRefresh: () => void;
+  onExportLogs: () => void;
+  onMemoryBackup: () => void;
+  onMemoryImport: (file: string) => void;
 }) {
   const [apiKey, setApiKey] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [hourly, setHourly] = useState(String(settings.autonomy?.hourlyBudget ?? 3));
   const [daily, setDaily] = useState(String(settings.autonomy?.dailyBudget ?? 12));
+  const [pendingImport, setPendingImport] = useState<string | null>(null);
   useEffect(() => {
     setHourly(String(settings.autonomy?.hourlyBudget ?? 3));
     setDaily(String(settings.autonomy?.dailyBudget ?? 12));
   }, [settings.autonomy?.hourlyBudget, settings.autonomy?.dailyBudget]);
+  useEffect(() => {
+    if (tab === 'diagnostics') onDiagnosticsRefresh();
+  }, [tab, onDiagnosticsRefresh]);
 
   const tabs: { id: GlobalTab; label: string }[] = [
     { id: 'general', label: 'Ogólne' },
@@ -684,7 +807,9 @@ function GlobalSettingsModal({
     { id: 'autonomy', label: 'Autonomia' },
     { id: 'engines', label: 'Silniki' },
     { id: 'privacy', label: 'Prywatność' },
+    { id: 'diagnostics', label: 'Diagnostyka' },
   ];
+  const diagBusy = !!diagAction?.pending;
 
   const saveKey = () => {
     const key = apiKey.trim();
@@ -906,6 +1031,215 @@ function GlobalSettingsModal({
               {confirming ? 'Potwierdź ponownie' : 'Jak czyścić dane?'}
             </button>
           </div>
+        </>
+      )}
+
+      {tab === 'diagnostics' && (
+        <>
+          <div className="diag-toolbar">
+            <button className="btn small" onClick={onDiagnosticsRefresh}>
+              Odśwież
+            </button>
+            <button className="btn small" onClick={onExportLogs} disabled={diagBusy}>
+              Eksportuj logi (ZIP)
+            </button>
+            <button className="btn small primary" onClick={onMemoryBackup} disabled={diagBusy}>
+              Backup pamięci
+            </button>
+            <span className="field-hint">Backupy i eksporty zapisują się lokalnie w <span className="mono">data/</span> (poza repozytorium).</span>
+          </div>
+          {diagAction?.message && (
+            <div className={`info-box ${diagAction.ok === false ? 'warn' : diagAction.ok ? 'ok' : ''}`}>
+              {diagAction.pending ? '⏳ ' : diagAction.ok === false ? '⚠ ' : '✓ '}
+              {diagAction.message}
+            </div>
+          )}
+          {!diagnostics ? (
+            <div className="info-box">Wczytywanie diagnostyki… kliknij „Odśwież”, jeśli dane nie pojawią się same.</div>
+          ) : (
+            <>
+              <div className="diag-grid">
+                <div className="diag-card">
+                  <h4>System</h4>
+                  <div className="diag-kv">
+                    <span>Wersja</span>
+                    <span className="mono">{diagnostics.app.version}</span>
+                  </div>
+                  <div className="diag-kv">
+                    <span>Python</span>
+                    <span className="mono">{diagnostics.app.python}</span>
+                  </div>
+                  <div className="diag-kv">
+                    <span>Platforma</span>
+                    <span className="mono">{diagnostics.app.platform}</span>
+                  </div>
+                  <div className="diag-kv">
+                    <span>Rdzeń działa od</span>
+                    <span className="mono">{formatUptime(diagnostics.app.uptimeSeconds)}</span>
+                  </div>
+                  <div className="diag-kv">
+                    <span>GPU</span>
+                    <span className="mono">
+                      {diagnostics.gpu?.available
+                        ? `${diagnostics.gpu.name} · ${diagnostics.gpu.usedMb} / ${diagnostics.gpu.totalMb} MB`
+                        : 'n/d (brak nvidia-smi)'}
+                    </span>
+                  </div>
+                </div>
+                <div className="diag-card">
+                  <h4>Dysk (data/)</h4>
+                  <div className="diag-kv">
+                    <span>Razem</span>
+                    <span className="mono">{formatBytes(diagnostics.storage.dataBytes)}</span>
+                  </div>
+                  <div className="diag-kv">
+                    <span>Cache TTS</span>
+                    <span className="mono">{formatBytes(diagnostics.storage.ttsCacheBytes)}</span>
+                  </div>
+                  <div className="diag-kv">
+                    <span>Logi</span>
+                    <span className="mono">{formatBytes(diagnostics.storage.logsBytes)}</span>
+                  </div>
+                  <div className="diag-kv">
+                    <span>Głosy (refy, próbki)</span>
+                    <span className="mono">{formatBytes(diagnostics.storage.voicesBytes)}</span>
+                  </div>
+                  <div className="diag-kv">
+                    <span>Backupy + eksporty</span>
+                    <span className="mono">
+                      {formatBytes(diagnostics.storage.backupsBytes)} + {formatBytes(diagnostics.storage.exportsBytes)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="engine-list big">
+                <EngineRow
+                  name="Mózg (LLM)"
+                  ok={diagnostics.health.llm?.ok}
+                  detail={
+                    diagnostics.health.llm
+                      ? `${providerLabel(diagnostics.health.llm.provider ?? '')} · ${diagnostics.health.llm.model ?? ''} ${diagnostics.health.llm.detail ? `— ${diagnostics.health.llm.detail}` : ''}`
+                      : 'brak danych'
+                  }
+                />
+                <EngineRow name="Głos (TTS)" ok={diagnostics.health.tts?.ok} detail={diagnostics.health.tts?.detail ?? 'brak danych'} />
+                <EngineRow name="Słuch (ASR)" ok={diagnostics.health.asr?.ok} detail={diagnostics.health.asr?.detail ?? 'brak danych'} />
+              </div>
+
+              <div>
+                <h4 className="diag-h">Postacie</h4>
+                <table className="diag-table">
+                  <thead>
+                    <tr>
+                      <th>Postać</th>
+                      <th>Fakty (aktywne)</th>
+                      <th>Epizody</th>
+                      <th>Otwarte wątki</th>
+                      <th>Baza pamięci</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {diagnostics.companions.map((c) => (
+                      <tr key={c.id}>
+                        <td>
+                          <strong>{c.name}</strong> <span className="mono diag-muted">{c.id}</span>
+                        </td>
+                        <td>
+                          {c.facts} ({c.activeFacts})
+                        </td>
+                        <td>{c.episodes}</td>
+                        <td>{c.openLoops}</td>
+                        <td>{formatBytes(c.dbBytes)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div>
+                <h4 className="diag-h">Logi w data/logs</h4>
+                {diagnostics.logs.length === 0 ? (
+                  <div className="field-hint">Brak plików logów.</div>
+                ) : (
+                  <table className="diag-table">
+                    <thead>
+                      <tr>
+                        <th>Plik</th>
+                        <th>Rozmiar</th>
+                        <th>Ostatnia zmiana (UTC)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {diagnostics.logs.map((log) => (
+                        <tr key={log.name}>
+                          <td className="mono">{log.name}</td>
+                          <td>{formatBytes(log.sizeBytes)}</td>
+                          <td className="mono diag-muted">{(log.modified ?? '—').replace('T', ' ').slice(0, 19)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              <div>
+                <h4 className="diag-h">Backupy pamięci (data/backups)</h4>
+                {diagnostics.backups.length === 0 ? (
+                  <div className="field-hint">
+                    Brak backupów — kliknij „Backup pamięci”, żeby zapisać plik <span className="mono">memory-*.json</span> z pamięcią wszystkich postaci.
+                  </div>
+                ) : (
+                  <div className="diag-backups">
+                    {diagnostics.backups.map((b) => {
+                      const totals = Object.values(b.companions).reduce(
+                        (acc, c) => ({
+                          facts: acc.facts + (c.facts || 0),
+                          episodes: acc.episodes + (c.episodes || 0),
+                          loops: acc.loops + (c.loops || 0),
+                          turns: acc.turns + (c.turns || 0),
+                        }),
+                        { facts: 0, episodes: 0, loops: 0, turns: 0 },
+                      );
+                      return (
+                        <div key={b.file} className="diag-backup-row">
+                          <div className="diag-backup-info">
+                            <div className="mono">{b.name}</div>
+                            <div className="field-hint">
+                              {b.valid
+                                ? `${formatBytes(b.sizeBytes)} · ${Object.keys(b.companions).join(', ') || 'brak postaci'} · fakty ${totals.facts}, epizody ${totals.episodes}, wątki ${totals.loops}, tury ${totals.turns}`
+                                : `Nieprawidłowy backup: ${b.error ?? 'błąd'}`}
+                            </div>
+                          </div>
+                          {b.valid && (
+                            <button
+                              className={`btn small ${pendingImport === b.name ? 'danger' : ''}`}
+                              disabled={diagBusy}
+                              onClick={() => {
+                                if (pendingImport === b.name) {
+                                  setPendingImport(null);
+                                  onMemoryImport(b.name);
+                                } else {
+                                  setPendingImport(b.name);
+                                  window.setTimeout(() => setPendingImport((cur) => (cur === b.name ? null : cur)), 4000);
+                                }
+                              }}
+                            >
+                              {pendingImport === b.name ? 'Potwierdź import (zastąpi pamięć)' : 'Importuj'}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="info-box">
+                <strong>Eksport logów</strong> pakuje pliki z <span className="mono">data/logs/</span> do ZIP w <span className="mono">data/exports/</span> i redaguje klucze API (<span className="mono">oc_…</span>, <span className="mono">sk-…</span>, Bearer, <span className="mono">opencodeApiKey</span>) do <span className="mono">[REDACTED]</span>; <span className="mono">secrets.json</span> nigdy nie trafia do paczki. <strong>Backup pamięci</strong> zapisuje fakty, epizody, otwarte wątki, stan relacji i historię rozmów wszystkich postaci.
+              </div>
+            </>
+          )}
         </>
       )}
     </ModalShell>

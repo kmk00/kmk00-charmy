@@ -138,6 +138,76 @@ export interface Snapshot {
   autonomy: AutonomyState;
 }
 
+export interface DiagnosticsAppInfo {
+  version: string;
+  python: string;
+  platform: string;
+  uptimeSeconds: number | null;
+}
+
+export interface DiagnosticsStorage {
+  dataBytes: number;
+  ttsCacheBytes: number;
+  logsBytes: number;
+  voicesBytes: number;
+  backupsBytes: number;
+  exportsBytes: number;
+}
+
+export interface DiagnosticsGpu {
+  available: boolean;
+  name?: string;
+  usedMb?: number;
+  totalMb?: number;
+}
+
+export interface DiagnosticsCompanion {
+  id: string;
+  name: string;
+  facts: number;
+  activeFacts: number;
+  episodes: number;
+  openLoops: number;
+  dbBytes: number;
+  error?: string;
+}
+
+export interface DiagnosticsLogFile {
+  name: string;
+  sizeBytes: number;
+  modified: string | null;
+}
+
+export interface DiagnosticsBackupCounts {
+  facts: number;
+  episodes: number;
+  loops: number;
+  turns: number;
+}
+
+export interface DiagnosticsBackup {
+  file: string;
+  name: string;
+  sizeBytes: number;
+  created: string | null;
+  valid: boolean;
+  exportedAt?: string | null;
+  companions: Record<string, DiagnosticsBackupCounts>;
+  error?: string;
+}
+
+export interface DiagnosticsInfo {
+  ok: boolean;
+  at: string;
+  app: DiagnosticsAppInfo;
+  health: Health;
+  storage: DiagnosticsStorage;
+  gpu: DiagnosticsGpu;
+  companions: DiagnosticsCompanion[];
+  logs: DiagnosticsLogFile[];
+  backups: DiagnosticsBackup[];
+}
+
 export interface Health {
   llm: { ok: boolean; provider?: string; model?: string; detail?: string };
   tts: { ok: boolean; detail?: string };

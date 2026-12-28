@@ -16,6 +16,7 @@ from typing import Any
 from .asr import ASRError, ASRService
 from .autonomy import AutonomyManager
 from .config import Config
+from .diagnostics import collect_diagnostics, export_logs, export_memory_backup, import_memory_backup
 from .hub import Client, Hub
 from .llm import PROVIDER_DISPLAY, ChatOptions, LLMError, LLMProvider, LLMService, TestResult
 from .memory import MemoryExtraction, MemoryManager
@@ -83,6 +84,7 @@ class Orchestrator:
         self._session_tag = f"{int(time.time()) % 100000}-{random.randint(1000, 9999)}"
         self._bg_tasks: set[asyncio.Task] = set()
         self._started = False
+        self._started_at: float | None = None
         self._log_handlers: list[logging.Handler] = []
 
         # interakcje (reakcje)
@@ -142,6 +144,7 @@ class Orchestrator:
             self.settings.set_active_companion_id(active)
         self.active_companion_id = active
         self._started = True
+        self._started_at = time.time()
         await self.autonomy.start()
         self.logger.info(
             "Charmy Core wystartował (packs=%d, active=%s, tts=%s, autonomy=%s)",
@@ -834,6 +837,10 @@ class Orchestrator:
             "memory.delete": self.handle_memory_delete,
             "memory.edit": self.handle_memory_edit,
             "memory.reset": self.handle_memory_reset,
+            "diagnostics.get": self.handle_diagnostics_get,
+            "diagnostics.exportLogs": self.handle_diagnostics_export_logs,
+            "memory.backup": self.handle_memory_backup,
+            "memory.import": self.handle_memory_import,
             "context.update": self.handle_context_update,
             "autonomy.dnd": self.handle_autonomy_dnd,
             "autonomy.mute": self.handle_autonomy_mute,
@@ -1306,6 +1313,94 @@ class Orchestrator:
         store = self.memory.store(cid)
         store.reset(scope)
         await self.hub.broadcast("memory.snapshot", store.get_snapshot())
+
+    # ------------------------------------------- diagnostics & backups (M3-07/08)
+    def _companion_list(self) -> list[dict[str, str]]:
+        return [{"id": cid, "name": pack.name} for cid, pack in sorted(self.packs.items())]
+
+    def _build_diagnostics(self) -> dict[str, Any]:
+        return collect_diagnostics(
+            self.config,
+            health=self.health,
+            companions=self._companion_list(),
+            memory_manager=self.memory,
+            started_at=self._started_at,
+        )
+
+    async def handle_diagnostics_get(self, client: Client, payload: dict[str, Any]) -> None:
+        try:
+            data = self._build_diagnostics()
+        except Exception as exc:  # pragma: no cover - defensywnie
+            self.logger.warning("diagnostics.get nieudany: %s", exc.__class__.__name__)
+            await self._error(client, "diagnostics_error", "Nie udało się zebrać diagnostyki.")
+            return
+        await self.hub.send_to(client, "diagnostics.result", data)
+
+    async def handle_diagnostics_export_logs(self, client: Client, payload: dict[str, Any]) -> None:
+        try:
+            result = export_logs(self.config)
+        except ValueError as exc:
+            await self.hub.send_to(client, "diagnostics.export.result", {"ok": False, "kind": "logs", "detail": str(exc)})
+            return
+        except Exception as exc:
+            self.logger.warning("Eksport logów nieudany: %s", exc.__class__.__name__)
+            await self.hub.send_to(
+                client,
+                "diagnostics.export.result",
+                {"ok": False, "kind": "logs", "detail": "Nie udało się wyeksportować logów."},
+            )
+            return
+        self.logger.info(
+            "Wyeksportowano logi: %s (%d B, redakcje: %d)", result["file"], result["sizeBytes"], result["redactions"]
+        )
+        await self.hub.send_to(client, "diagnostics.export.result", result)
+
+    async def handle_memory_backup(self, client: Client, payload: dict[str, Any]) -> None:
+        ids = [cid for cid in sorted(self.packs) if cid]
+        try:
+            result = export_memory_backup(self.config, self.memory, ids)
+        except ValueError as exc:
+            await self.hub.send_to(client, "backup.result", {"ok": False, "kind": "backup", "detail": str(exc)})
+            return
+        except Exception as exc:
+            self.logger.warning("Backup pamięci nieudany: %s", exc.__class__.__name__)
+            await self.hub.send_to(
+                client,
+                "backup.result",
+                {"ok": False, "kind": "backup", "detail": "Nie udało się zapisać backupu pamięci."},
+            )
+            return
+        self.logger.info("Backup pamięci: %s (%d B)", result["file"], result["sizeBytes"])
+        await self.hub.send_to(client, "backup.result", result)
+
+    async def handle_memory_import(self, client: Client, payload: dict[str, Any]) -> None:
+        file = payload.get("file")
+        if not isinstance(file, str) or not file.strip():
+            await self.hub.send_to(
+                client,
+                "backup.import.result",
+                {"ok": False, "kind": "import", "detail": "Podaj nazwę pliku backupu (pole 'file')."},
+            )
+            return
+        try:
+            result = import_memory_backup(self.config, self.memory, file, valid_ids=set(self.packs))
+        except ValueError as exc:
+            await self.hub.send_to(
+                client, "backup.import.result", {"ok": False, "kind": "import", "file": file, "detail": str(exc)}
+            )
+            return
+        except Exception as exc:
+            self.logger.warning("Import pamięci nieudany: %s", exc.__class__.__name__)
+            await self.hub.send_to(
+                client,
+                "backup.import.result",
+                {"ok": False, "kind": "import", "file": file, "detail": "Nie udało się zaimportować pamięci."},
+            )
+            return
+        self.logger.info("Zaimportowano pamięć: %s (%s)", result["file"], ", ".join(sorted(result["imported"])))
+        for cid in result["imported"]:
+            await self.hub.broadcast("memory.snapshot", self.memory.store(cid).get_snapshot())
+        await self.hub.send_to(client, "backup.import.result", result)
 
     # ----------------------------------------------------- context / autonomy
     async def handle_context_update(self, client: Client, payload: dict[str, Any]) -> None:
