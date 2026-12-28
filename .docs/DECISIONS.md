@@ -33,6 +33,8 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 | ADR-028 | NFR-01: `thinking: {"type": "disabled"}` w OpenCode Go dla rodzin deepseek/glm/qwen/mimo/minimax/kimi + reguła krótkiej pierwszej linii (5–10 morfemów) | Zaakceptowana | 2026-12-28 |
 | ADR-029 | Refy emocji VoxCPM2: placeholdery `data/voices/placeholder/emotions/<bucket>.wav+.txt`, wybór po `emotion` linii (kubełki), jawny klon użytkownika ma pierwszeństwo | Zaakceptowana | 2026-12-28 |
 | ADR-030 | Kalibracja sędziego eval: rubric `strict-v2` z kotwicami 1–5 i `anti_patterns`, fixture'y w `judge_calibration.jsonl`, tryb `--judge-calibrate`, `--judge-max-tokens` 2500 | Zaakceptowana | 2026-12-28 |
+| ADR-031 | Diagnostyka i backupy (M3-07/08): `diagnostics.get/exportLogs`, `memory.backup/import`, ZIP logów z redakcją sekretów w `data/exports`, JSON backupów pamięci w `data/backups`, tab „Diagnostyka” w panelu | Zaakceptowana | 2026-12-28 |
+| ADR-032 | Aizuchi (M2-06): gotowe klipy JP per profil w `data/voices/placeholder/aizuchi/<profile>/`, zdarzenie WS `aizuchi` na starcie tury, odtwarzanie w overlayu poza kolejką odpowiedzi | Zaakceptowana | 2026-12-28 |
 | ADR-024 | Domyślny mózg postaci: OpenCode Go (`deepseek-v4.1-flash`) w paczkach i loaderze; Ollama tylko opcjonalny provider/fallback | Zaakceptowana | 2026-12-28 |
 
 ---
@@ -240,3 +242,28 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 - `--judge-max-tokens` domyślnie 2500; naprawiono dublowanie ostatniej odpowiedzi w `build_judge_messages`.
 
 **Konsekwencje:** kalibracja na żywo PASS dla `deepseek-v4.1-flash` i `glm-5.3-flash` (good 4,20 / bad 1,00–2,00, gap 3,20 char / 2,20 nat, granice 2/2, 0 błędów). Pełny przebieg 24 scenariuszy na strict-v2 daje char 4,12 / nat 4,17 (`deepseek-v4.1-flash`) i 4,00 / 4,04 (`deepseek-v4.1-flash-fast`) zamiast nasyconych 4,9–5,0; harness rekomenduje `deepseek-v4.1-flash` jako domyślny. Sędzia nadal jest jednym modelem (deepseek) — zmiana na innego sędziego wymaga ponownej kalibracji (14 wywołań).
+
+
+## ADR-031 — Diagnostyka i backupy pamięci (M3-07/M3-08)
+
+**Kontekst:** panel nie miał ekranu zdrowia (silniki, GPU, dysk, logi) ani sposobu na backup/odtworzenie pamięci; logi w `data/logs` mogłyby zawierać klucze API, więc nie nadają się do wysyłki bez redakcji; pamięć to osobne pliki SQLite per companion.
+
+**Decyzja:**
+- Nowy moduł `services/core/charmy_core/diagnostics.py`: `collect_diagnostics` (health, app/python/platform/uptime, GPU przez opcjonalne `nvidia-smi` z env `CHARMY_GPU_PROBE=0`, rozmiary katalogów, liczniki pamięci per postać, lista logów i backupów), `sanitize_text` (znane sekrety z `secrets.json`/env + wzorce `oc_…`, `sk-…`, `Bearer …`, `"opencodeApiKey"` → `[REDACTED]`), `export_logs` (ZIP w `data/exports/logs-<ts>.zip` z `manifest.json`, pominięcie plików binarnych, truncacja > 2 MB, liczniki redakcji), `export_memory_backup`/`list_memory_backups`/`import_memory_backup` (`data/backups/memory-<ts>.json`, schema 1, walidacja nazwy/rozmiaru/schematu, częściowy import z `valid_ids`, pomijanie nieznanych postaci).
+- `MemoryStore.export_data/import_data` (fakty, epizody, otwarte wątki, stan, historia tur; FTS5 przebudowywany; embeddingi epizodów nie są eksportowane).
+- WS: `diagnostics.get` → `diagnostics.result`; `diagnostics.exportLogs` → `diagnostics.export.result`; `memory.backup` → `backup.result`; `memory.import` `{file}` → `backup.import.result` + broadcast `memory.snapshot`. Brak absolutnych ścieżek w payloadach (tylko `exports/...`, `backups/...`).
+- Panel: nowy globalny tab **Diagnostyka** (karty System/Dysk, silniki, tabela postaci, tabela logów, lista backupów z dwustopniowym „Potwierdź import (zastąpi pamięć)”, przyciski „Eksportuj logi (ZIP)”, „Backup pamięci”, „Odśwież”, pasek statusu). Automatyzacja: scenariusz `diagnostics` klika prawdziwe przyciski w UI.
+
+**Konsekwencje:** użytkownik widzi stan silników/GPU/dysku i może jednym kliknięciem wyeksportować bezpieczne logi oraz zrobić/przywrócić backup pamięci wszystkich postaci; pliki zostają lokalnie (`data/exports`, `data/backups`). Import zastępuje pamięć postaci z backupu (bez merge) — celowo, żeby uniknąć duplikatów; UI wymaga potwierdzenia. Testy: `services/core/tests/test_diagnostics.py` (11 testów: sanityzacja, GPU, rozmiary, eksport/truncacja, roundtrip z FTS/stanem/historią, walidacja/traversal, przepływ WS).
+
+
+## ADR-032 — Bank aizuchi i natychmiastowe odtwarzanie (M2-06)
+
+**Kontekst:** użytkownik czeka ~1–2 s na pierwszą linię LLM + TTS; naturalna companionka w tym momencie wydaje krótkie wtrącenie („うん”, „へえ、そう？”). Generowanie takich wtrąceń przez LLM/TTS w czasie rzeczywistym mija się z celem — muszą być gotowe lokalnie i startować natychmiast. Qwen3-TTS na bardzo krótkich tekstach bywa niestabilny (pętle/bulgot), więc bank trzeba walidować.
+
+**Decyzja:**
+- `tools/voice/aizuchi.py` generuje per profil głosu (`data/voices/placeholder/aizuchi/<profile>/`) 10 klipów (0,43–1,42 s, PCM16 mono 24 kHz, loudnorm −18 LUFS) z retry + walidacją (czas 0,4–1,5 s, RMS, clipping, opcjonalny ASR `faster-whisper` small z progiem CER ≤ 0,34) i zapisuje `manifest.json` (`clips: [{id, category, text, file, duration_s}]`) + `bench_report.md`.
+- Core (`charmy_core/aizuchi.py`, `orchestrator.py`): `load_bank`/`pick_aizuchi` filtrują niepoprawne ścieżki/brakujące WAV-y/klipy > 2,2 s; preferencja kategorii zależnie od trybu (`text`/`ptt`: `listening` → `neutral` → …), bez powtórki ostatniego klipu. Na początku tury `user.text`/`ptt.audio` (przed `state: thinking` i przed LLM) Core broadcastuje `aizuchi {companionId, turnId, id, category, text, durationMs, mime, dataBase64}`. `CHARMY_AIZUCHI=0` wyłącza; brak banku = brak zdarzenia (cichy fallback).
+- Desktop (`overlay/controller.ts`): odtwarza klip przez `HTMLAudioElement` (`data:audio/wav;base64,…`) natychmiast, poza kolejką odpowiedzi; pomija, gdy companion już mówi (`playing`/`queue`/`pending`); ucina aizuchi, gdy zaczyna się właściwa linia; `AbortError` po świadomym `pause()` jest ignorowany; log `aizuchi play <id> (<ms> ms)` / błąd.
+
+**Konsekwencje:** pierwsze wtrącenie słychać natychmiast po wysłaniu wiadomości/zwolnieniu PTT, nie konkuruje z odpowiedzią (jest uciskane, gdy startuje prawdziwe audio). Placeholdery kana/shiori mają to samo audio (Ono_Anna) — layout jest per głos, docelowo banki z klipu użytkownika/seiyuu. Walidacja: `test_aizuchi.py` (3 testy: filtr banku, wybór kategorii/bez powtórek, pełny przepływ WS z `CHARMY_AIZUCHI=0`), live Electron z TTS: `[renderer] aizuchi play hee_sou (1020 ms)`. Odsłuch ręczny pozostaje po stronie użytkownika.

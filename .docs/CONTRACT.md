@@ -1,6 +1,6 @@
 # Kontrakt integracyjny (Core ↔ Desktop ↔ TTS worker ↔ Paczki)
 
-Wersja 0.4 · 2026-12-28 · źródło prawdy dla równoległej implementacji modułów. Zmiany 0.2: `llm.models`/`llm.models.result`, drugi worker TTS (VoxCPM2) + cache dyskowy, `pat` wyprzedzający reakcję na `poke`. Zmiany 0.3: strumieniowe audio linii dla VoxCPM2 (`audio.stream.start` / `audio.stream.chunk` / `audio.stream.end` / `audio.stream.error`) zamiast `audio.line`; `CHARMY_TTS_STREAM=0` wyłącza streaming. Zmiany 0.4: NFR-01 — wyłączanie ukrytego rozumowania w OpenCode Go + reguła krótkiej pierwszej linii; M2-05 — refy emocji VoxCPM2 wybierane po `emotion` linii. Jeśli kod musi odejść od kontraktu — zmieniamy ten plik i informujemy w `PROGRESS.md`.
+Wersja 0.5 · 2026-12-28 · źródło prawdy dla równoległej implementacji modułów. Zmiany 0.2: `llm.models`/`llm.models.result`, drugi worker TTS (VoxCPM2) + cache dyskowy, `pat` wyprzedzający reakcję na `poke`. Zmiany 0.3: strumieniowe audio linii dla VoxCPM2 (`audio.stream.start` / `audio.stream.chunk` / `audio.stream.end` / `audio.stream.error`) zamiast `audio.line`; `CHARMY_TTS_STREAM=0` wyłącza streaming. Zmiany 0.4: NFR-01 — wyłączanie ukrytego rozumowania w OpenCode Go + reguła krótkiej pierwszej linii; M2-05 — refy emocji VoxCPM2 wybierane po `emotion` linii. Zmiany 0.5: M3-07/M3-08 — `diagnostics.get`, `diagnostics.exportLogs`, `memory.backup`, `memory.import` + wyniki `diagnostics.result`, `diagnostics.export.result`, `backup.result`, `backup.import.result`; M2-06 — zdarzenie `aizuchi` (natychmiastowy backchannel z banku klipów); `CHARMY_GPU_PROBE=0`, `CHARMY_AIZUCHI=0`. Jeśli kod musi odejść od kontraktu — zmieniamy ten plik i informujemy w `PROGRESS.md`.
 
 ## 1. Katalogi i własność
 
@@ -27,7 +27,7 @@ Wersja 0.4 · 2026-12-28 · źródło prawdy dla równoległej implementacji mod
 - `data/voices/<voice-profile>/` — klipy referencyjne (opcjonalne, poza repo).
 - `data/tts-cache/` — cache dyskowy wygenerowanych linii TTS (WAV, poza repo).
 
-Env Core: `CHARMY_DATA_DIR` (domyślnie `<repo>/data`), `CHARMY_REPO_ROOT` (domyślnie katalog 2 poziomy nad `services/core`), `CHARMY_TTS_DISABLE=1` (wyłącza workery TTS), `CHARMY_AUTONOMY_DISABLE=1` (wyłącza pętlę autonomii; do testów), `CHARMY_TTS_CACHE=0` (wyłącza cache dyskowy TTS), `CHARMY_TTS_STREAM=0` (wyłącza strumieniowanie audio VoxCPM2 — Core wraca do `audio.line` z pełnym WAV), `CHARMY_THINKING_DISABLED=0` (wyłącza `thinking: {"type": "disabled"}` w wywołaniach OpenCode Go).
+Env Core: `CHARMY_DATA_DIR` (domyślnie `<repo>/data`), `CHARMY_REPO_ROOT` (domyślnie katalog 2 poziomy nad `services/core`), `CHARMY_TTS_DISABLE=1` (wyłącza workery TTS), `CHARMY_AUTONOMY_DISABLE=1` (wyłącza pętlę autonomii; do testów), `CHARMY_TTS_CACHE=0` (wyłącza cache dyskowy TTS), `CHARMY_TTS_STREAM=0` (wyłącza strumieniowanie audio VoxCPM2 — Core wraca do `audio.line` z pełnym WAV), `CHARMY_THINKING_DISABLED=0` (wyłącza `thinking: {"type": "disabled"}` w wywołaniach OpenCode Go), `CHARMY_GPU_PROBE=0` (wyłącza sondę `nvidia-smi` w diagnostyce), `CHARMY_AIZUCHI=0` (wyłącza natychmiastowe aizuchi).
 
 ## 3. WebSocket Core
 
@@ -55,6 +55,10 @@ Env Core: `CHARMY_DATA_DIR` (domyślnie `<repo>/data`), `CHARMY_REPO_ROOT` (domy
 | `memory.delete` | `{companionId?, kind, id}` | `kind`: `fact`\|`episode`\|`loop`; usuwa wpis |
 | `memory.edit` | `{companionId?, kind, id, patch}` | edycja pól wpisu (np. `value`, `summary`, `text`) |
 | `memory.reset` | `{companionId?, scope: "state"\|"all"}` | reset stanu relacji albo czyszczenie całej pamięci |
+| `diagnostics.get` | `{}` | diagnostyka + lista backupów → `diagnostics.result` |
+| `diagnostics.exportLogs` | `{}` | pakuje logi z `data/logs` do ZIP w `data/exports` z redakcją sekretów → `diagnostics.export.result` |
+| `memory.backup` | `{}` | backup pamięci wszystkich postaci do `data/backups/memory-*.json` → `backup.result` |
+| `memory.import` | `{file}` | import backupu z `data/backups` (nazwa pliku, bez ścieżek); zastępuje pamięć postaci z backupu → `backup.import.result` + broadcast `memory.snapshot` |
 | `context.update` | `{idleSeconds, activeApp?, activeTitle?, music?}` | kontekst z Electrona (co ~15 s); używany przez autonomię |
 | `autonomy.dnd` | `{minutes}` | DND na N minut (0 = wyłącz) |
 | `autonomy.mute` | `{muted}` | wyciszenie mowy autonomicznej |
@@ -84,6 +88,11 @@ Env Core: `CHARMY_DATA_DIR` (domyślnie `<repo>/data`), `CHARMY_REPO_ROOT` (domy
 | `tts.test.result` | `{ok, detail, latencyMs?}` | odpowiedź na `tts.test`; desktop gra audio, jeśli przyszło jako `utterance.line`/`audio.line` z turnId `tts-test-*` |
 | `memory.snapshot` | `{companionId, facts, episodes, loops, state}` | odpowiedź na `memory.query` i po zmianach pamięci |
 | `autonomy.decision` | `{companionId, trigger, speak, reason, at}` | log decyzji autonomii |
+| `diagnostics.result` | `{ok, at, app, health, storage, gpu, companions, logs, backups}` | odpowiedź na `diagnostics.get` (patrz §5.5) |
+| `diagnostics.export.result` | `{ok, kind: "logs", file, name, sizeBytes, files, skipped, redactions, truncated, createdAt}` lub `{ok:false, kind:"logs", detail}` | wynik eksportu logów |
+| `backup.result` | `{ok, kind: "backup", file, name, sizeBytes, exportedAt, companions}` lub `{ok:false, kind:"backup", detail}` | wynik `memory.backup`; `companions[cid] = {facts, episodes, loops, turns}` |
+| `backup.import.result` | `{ok, kind: "import", file, name, imported, skipped}` lub `{ok:false, kind:"import", file?, detail}` | wynik `memory.import`; `imported[cid] = {facts, episodes, loops, turns, state}` |
+| `aizuchi` | `{companionId, turnId, id, category, text, durationMs, mime: "audio/wav", dataBase64}` | natychmiastowy krótki backchannel z banku (M2-06), wysyłany na początku tury `user.text`/`ptt.audio` przed stanem `thinking` i odpowiedzią; desktop gra go poza kolejką i ucina, gdy rusza właściwa linia; brak banku = brak zdarzenia |
 | `pong` | `{}` | odpowiedź na `ping` |
 
 Uwagi:
@@ -251,6 +260,13 @@ Wybór silnika: pole `voice.engine` w ustawieniach postaci (`qwen3-tts` — domy
 - Dla `voice.engine` zawierającego `voxcpm` i bez jawnego klipu użytkownika (`refAudio`/`refText`) Core wybiera ref po `emotion` linii (`build_synthesize_payload(..., emotion=..., data_dir=...)`): `neutral` → `neutral`; `happy`/`teasing`/`surprised` → `teasing` (z fallbackiem do `neutral`); `annoyed`/`angry`/`pout` → `angry`; `soft`/`sad`/`shy` → `soft`; `thinking` → `neutral`. Kubełki i kolejność fallbacków: `EMOTION_REF_BUCKETS` w `services/core/charmy_core/tts.py`.
 - Wybrany ref trafia do body workera jako `mode: "clone"`, `ref_audio`, `ref_text`; brak plików = dotychczasowy placeholder (`custom` + `speaker`). Jawny `refAudio` + `refText` (klon z głosu użytkownika) ma zawsze pierwszeństwo.
 - Cache dyskowy rozróżnia refy (payload + mtime `ref_audio`), a worker VoxCPM2 trzyma do 4 promptów referencyjnych w pamięci — zmiana emocji nie wymaga `/unload`.
+
+### 5.5. Diagnostyka i backupy (M3-07/M3-08)
+
+- **`diagnostics.result`**: `app = {version, python, platform, uptimeSeconds}`, `health = init.health`, `storage = {dataBytes, ttsCacheBytes, logsBytes, voicesBytes, backupsBytes, exportsBytes}`, `gpu = {available, name?, usedMb?, totalMb?}` (sonda `nvidia-smi`, graceful gdy brak), `companions = [{id, name, facts, activeFacts, episodes, openLoops, dbBytes}]`, `logs = [{name, sizeBytes, modified}]`, `backups = [{file, name, sizeBytes, created, valid, exportedAt?, companions: {cid: {facts, episodes, loops, turns}}, error?}]`.
+- **Eksport logów** (`data/exports/logs-<stamp>.zip`): pliki tekstowe z `data/logs` (`logs/<name>`), `manifest.json` (kind `charmy-logs-export`, schema 1, lista plików z liczbą redakcji, `skipped`, `redactions`). Redakcja: znane wartości z `data/secrets.json`/`OPENCODE_API_KEY` → `[REDACTED]`, wzorce `oc_…` → `oc_[REDACTED]`, `sk-…` → `sk-[REDACTED]`, `Bearer <token>` → `Bearer [REDACTED]`, `"opencodeApiKey": "…"` → `"[REDACTED]"`. Pliki > 2 MB: ucinane starsze bajty z markerem. Pliki binarne (np. `ptt-debug.wav`) pomijane i raportowane w `skipped`. `secrets.json` nigdy nie trafia do paczki.
+- **Bank aizuchi** (`data/voices/placeholder/aizuchi/<voice_profile>/manifest.json` + `<id>.wav`): `clips = [{id, category, text, file, duration_s}]`; Core (`aizuchi.py`) ładuje tylko istniejące pliki WAV o czasie 0,1–2,2 s (dłuższe/nienazwane poprawnie są pomijane), preferuje kategorię `listening` → `neutral` → … zależnie od trybu (`text`/`ptt`) i nie powtarza tego samego klipu pod rząd. `CHARMY_AIZUCHI=0` wyłącza.
+- **Backup pamięci** (`data/backups/memory-<stamp>.json`): `{schema: 1, kind: "charmy-memory-backup", appVersion, exportedAt, companions: {<cid>: {schema: 1, companionId, exportedAt, state, facts[], episodes[], loops[], turns[]}}}`. Import: nazwa pliku musi być basename w `data/backups` (`memory-*.json`, ≤ 20 MB), wersja `schema: 1`, postacie nieznane w tym rdzeniu trafiają do `skipped`; import zastępuje pamięć postaci z backupu (fakty, epizody, wątki, stan, historia tur; FTS5 przebudowywany; embeddingi epizodów nie są eksportowane — odbudują się przy kolejnych ekstrakcjach). Limit listy: 20 najnowszych backupów.
 
 ## 6. Desktop (Electron)
 

@@ -3,8 +3,8 @@
 | Pole | Wartość |
 |---|---|
 | Status projektu | **M1 — pionowy wycinek działa**: M1.1 ✅ · M1.2 🟡 · M1.3 🟡 (M0 ✅) |
-| Ostatnia aktualizacja | 2026-12-28 (Sesja 5) |
-| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2 i refy emocji), M2: character bible/examples (M2-01/02), stany postaci w tonie (M2-04), bank aizuchi (M2-06), pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika), 50 scenariuszy eval |
+| Ostatnia aktualizacja | 2026-12-28 (Sesja 6) |
+| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2, refy emocji, aizuchi), M3: import/eksport paczek (M3-01), edytor persony (M3-02), kreator głosu (M3-04), pakowanie AppImage (M3-06), dokumentacja użytkownika/CHANGELOG (M3-09); M2: character bible/examples (M2-01/02), stany postaci (M2-04), pamięć v2 (M2-07), autonomia v2 (M2-08), pełny eval na 50 scenariuszach, docelowy awatar (M2-10 — wymaga użytkownika) |
 | Dokumenty powiązane | [`PROJECT.md`](PROJECT.md) · [`CHECKLIST.md`](CHECKLIST.md) · [`PROGRESS.md`](PROGRESS.md) · [`screenshots/`](screenshots/README.md) |
 
 ## Jak czytamy i aktualizujemy ten plan
@@ -25,8 +25,18 @@
 | **M1.2** | Głos i pamięć | 🟡 | PTT/ASR działa (ścieżka `ptt.audio` zweryfikowana WAV-em JA, 1,9 s); pamięć i panel działają; brak testu z fizycznym mikrofonem i hotkeyem hold |
 | **M1.3** | VRM, przełączanie LLM, reakcje, autonomia | 🟡 | VRM 3D + przełączanie działają; OpenCode Go ↔ Ollama w UI + lista modeli live z `/v1/models` (test czatu z kluczem do wykonania); reakcje na poke/pat/drag i autonomia zweryfikowane automatyzacją na żywo (zrzuty w galerii) |
 | **M1** | Cienki plaster wszystkiego | 🟡 | Automatyczny E2E tekst→głos→dymek→pamięć→VRM przechodzi; streaming VoxCPM2 wpięty; **NFR-01 spełniony** (ciepły E2E 1,23–1,41 s z `deepseek-v4.1-flash`, 0,68–1,00 s z `-fast`); autonomia `active_app`/`idle` potwierdzona na żywo; zostają tylko testy ręczne użytkownika (mikrofon, tray/DND) |
-| **M2** | Naturalność | 🟡 | Sędzia skalibrowany (strict-v2, PASS), pełna ewaluacja 2 modeli, refy emocji VoxCPM2 z wyborem po `emotion` (placeholdery); zostają: 50 scenariuszy, character bible/examples, aizuchi, pamięć v2, autonomia v2, docelowy awatar |
-| **M3** | Paczki i wygoda | ⬜ | Import/eksport paczek, edytor persony, inspektor mapowań, kreator głosu, AppImage/autostart, diagnostyka |
+| **M2** | Naturalność | 🟡 | Sędzia skalibrowany (strict-v2, PASS), pełna ewaluacja 2 modeli, refy emocji VoxCPM2 z wyborem po `emotion`, **bank aizuchi 10 klipów + natychmiastowe odtwarzanie (M2-06 ✅)**, 50 scenariuszy eval (dry-run OK); zostają: pełny eval 50, character bible/examples, stany, pamięć v2, autonomia v2, docelowy awatar |
+| **M3** | Paczki i wygoda | 🟡 | **Diagnostyka + eksport logów z redakcją i backupy/import pamięci (M3-07/08 ✅)**, drugi silnik TTS w ustawieniach głosu (M3-05 ✅); zostają: import/eksport paczek, edytor persony, inspektor mapowań, kreator głosu, AppImage/autostart, dokumentacja użytkownika/CHANGELOG |
+
+### Stan po Sesji 6 (2026-12-28)
+
+- **Diagnostyka (M3-07, ADR-031):** globalny tab „Diagnostyka” (system/Python/uptime/GPU, rozmiary dysku, silniki, pamięć per postać, logi) + eksport logów do ZIP z redakcją sekretów (`data/exports/`, `redactions` w manifeście) + `diagnostics.get`/`diagnostics.exportLogs`. Na żywo: `exportRedactions=2` na syntetycznym logu, tokeny zredagowane w ZIP.
+- **Backupy pamięci (M3-08, ADR-031):** `memory.backup`/`memory.import` + lista w Diagnostyce z dwustopniowym potwierdzeniem; backup `data/backups/memory-*.json` (fakty, epizody, wątki, stan, historia), roundtrip z FTS w testach, na żywo backup + import przez UI.
+- **Bank aizuchi (M2-06, ADR-032):** `tools/voice/aizuchi.py` → 10 klipów per profil (0,43–1,42 s, 10/10 OK, ASR 10/10); Core broadcastuje `aizuchi` na starcie tury (przed LLM/TTS), Desktop gra natychmiast przez `HTMLAudioElement` poza kolejką; na żywo `[renderer] aizuchi play hee_sou (1020 ms)`.
+- **Ewaluacja (M2-03):** 50 scenariuszy (25+25, 62 tury, 24 kategorie) — `--dry-run` OK; pełny przebieg 50 jeszcze do odpalenia. Sędzia strict-v2 i wyniki 24-scenariuszowe z Sesji 5 bez zmian.
+- **Testy:** `./scripts/check.sh` → `129 passed, 1 skipped` (core: +11 testów diagnostyki/backupów, +3 testy aizuchi), `tsc --noEmit` OK, build OK.
+- **Zrzuty ekranu:** `M3-01`…`M3-03` (Diagnostyka: start, po eksporcie logów i backupie, po imporcie) + `M2-05-aizuchi-bank.png` — subagent `docs-screenshots`.
+- **Nadal otwarte:** testy ręczne użytkownika (mikrofon/PTT, tray/DND), klip referencyjny i odsłuch (refy emocji, aizuchi), M3-01/02/04/06/09, M2-01/02/04/07/08/10, pełny eval 50.
 
 ### Stan po Sesji 5 (2026-12-28)
 

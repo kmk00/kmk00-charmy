@@ -24,6 +24,35 @@ Chronologiczny zapis pracy nad projektem. Każdy wpis: data, zrobione, decyzje, 
 
 ---
 
+## 2026-12-28 — Sesja 6: diagnostyka i backupy pamięci (M3-07/08), 50 scenariuszy eval (M2-03) i bank aizuchi (M2-06)
+
+**Zrobione:**
+- **Diagnostyka (M3-07, ADR-031):** nowy moduł `services/core/charmy_core/diagnostics.py` — `collect_diagnostics` (health silników, wersja/Python/platforma/uptime, GPU przez opcjonalne `nvidia-smi` z env `CHARMY_GPU_PROBE=0`, rozmiary `data/`, cache TTS, logów, głosów, backupów, liczniki pamięci per postać, lista logów i backupów), `sanitize_text` (znane wartości z `secrets.json`/`OPENCODE_API_KEY` + wzorce `oc_…`, `sk-…`, `Bearer …`, `"opencodeApiKey"` → `[REDACTED]`), `export_logs` (ZIP w `data/exports/logs-<ts>.zip` z `manifest.json`, pomijanie plików binarnych, truncacja plików > 2 MB, liczniki redakcji). WS: `diagnostics.get` → `diagnostics.result`, `diagnostics.exportLogs` → `diagnostics.export.result`. Panel: nowy globalny tab **Diagnostyka** (karty System/Dysk, status silników, tabela postaci, tabela logów, przyciski „Odśwież”, „Eksportuj logi (ZIP)”, „Backup pamięci”, pasek statusu). Scenariusz automatyzacji `diagnostics` klika prawdziwe przyciski w UI.
+- **Backupy pamięci (M3-08, ADR-031):** `MemoryStore.export_data/import_data` (fakty, epizody, otwarte wątki, stan relacji, historia tur; FTS5 przebudowywany; embeddingi epizodów nieeksportowane), `export_memory_backup`/`list_memory_backups`/`import_memory_backup` (`data/backups/memory-<ts>.json`, schema 1, walidacja nazwy/ścieżek/rozmiaru/schematu, częściowy import z `valid_ids`, pomijanie nieznanych postaci, limit 20 na liście). WS: `memory.backup` → `backup.result`, `memory.import {file}` → `backup.import.result` + broadcast `memory.snapshot`. UI: lista backupów z licznikami i dwustopniowym „Potwierdź import (zastąpi pamięć)”.
+- **Testy (M3-07/08):** `services/core/tests/test_diagnostics.py` — 11 testów (sanityzacja znanych sekretów i wzorców, sonda GPU, rozmiary/liczniki, eksport logów z redakcją i pominięciem WAV, truncacja, roundtrip backupu z faktami/epizodami/wątkami/stanem/historią i FTS, walidacja/traversal/zły schemat/częściowy import, pełny przepływ WS).
+- **Na żywo (Electron, izolowany `CHARMY_DATA_DIR`, TTS Qwen włączony, mock LLM):** scenariusz `diagnostics` — wszystkie kliknięcia `true`, `hasSystem/hasStorage/hasCompanions/hasExportedLogs/hasBackupFile/hasImportResult` = `true`; eksport ZIP z syntetycznym logiem (`Bearer FAKE…`, `oc_FAKE…`) → **`exportRedactions: 2`**, w ZIP `logs/core.log` ma `Authorization: Bearer [REDACTED] (oc_[REDACTED])` (tokeny nieobecne), `manifest.json` z licznikami; backup `memory-20261228-180742.json` utworzony i zaimportowany przez UI; `data/exports` i `data/backups` zapisane lokalnie.
+- **M2-03 — 50 scenariuszy (subagent):** `tools/evals/scenarios.jsonl` rozszerzone z 24 do **50** (25 kana + 25 shiori, 62 tury, 24 kategorie, 12 scenariuszy dwuturowych; nowe kategorie m.in. `insult`, `correction`, `memory_conflict`, `multi_turn`, `jealousy_friend`, `health`, `work_study`, `food`, `weather`, `goodnight`, `roleplay_request`, `meta_ai`); `--dry-run`: `scenarios=50 turns=62`, 62 gen + ≤50 judge na model (dla 2 modeli `--max-calls 250`); README zaktualizowane. Pełny przebieg na 50 scenariuszach — do odpalenia.
+- **M2-06 — bank aizuchi (subagent + Core/Desktop, ADR-032):** `tools/voice/aizuchi.py` (Qwen3-TTS 0.6B CustomVoice `Ono_Anna`, retry + walidacja długości/RMS/clipping + ASR small; `CHARMY_TTS_MAX_NEW_TOKENS=24` przy `--start-worker` chroni przed pętlami krótkich fraz) → 10 klipów per profil (`data/voices/placeholder/aizuchi/{kana,shiori}/`, 0,43–1,42 s, RMS −16,8…−19,0 dBFS, **10/10 OK, ASR 10/10 w progu CER ≤ 0,34**); `bench_report.md`. Core: `aizuchi.py` (`load_bank`/`pick_aizuchi`, filtr złych ścieżek/klipów > 2,2 s, preferencja `listening`/`neutral` wg trybu, bez powtórki) + `orchestrator._maybe_aizuchi` broadcastuje `aizuchi` na starcie `user.text`/`ptt.audio` przed `state: thinking` i LLM; `CHARMY_AIZUCHI=0` wyłącza. Desktop: `controller.ts` gra klip od razu przez `HTMLAudioElement` poza kolejką, pomija gdy postać mówi, ucina przy starcie właściwej linii, ignoruje `AbortError` po świadomym `pause()`, loguje `aizuchi play <id> (<ms> ms)`. Testy `test_aizuchi.py` (3). Na żywo w Electronie z TTS: `[renderer] aizuchi play hee_sou (1020 ms)`; `ensureKanaGreeted` czeka teraz na koniec odtwarzania powitania (żeby aizuchi nie było pomijane).
+- **Dokumentacja:** `CONTRACT.md` v0.5 (diagnostics/backup §5.5, aizuchi §5.5/§3.2, env `CHARMY_GPU_PROBE`/`CHARMY_AIZUCHI`), ADR-031/032, CHECKLIST (M2-06 ✅, M2-03 50 scenariuszy, M3-05/07/08 ✅), PLAN, README. `./scripts/check.sh` → **`129 passed, 1 skipped`**, `tsc --noEmit` OK.
+
+**Wnioski / problemy:**
+- Qwen3-TTS 0.6B/1.7B na bardzo krótkich tekstach („うん、うん。”, „ふーん。”) często wpada w pętle/bulgot (4–17 s); `aizuchi.py` radzi sobie retry + walidacją + limitem tokenów, ale dobór stabilnych fraz jest ważny (10/10 dopiero po zamianie tekstów). Odsłuch ręczny nadal potrzebny.
+- Import backupu pamięci zastępuje pamięć postaci z backupu (bez merge) — celowo; UI wymaga dwustopniowego potwierdzenia.
+- Redakcja logów nie zna przyszłych formatów kluczy — wzorce + znane wartości z `secrets.json` pokrywają obecne (`oc_…`, `sk-…`, Bearer, `opencodeApiKey`).
+
+**Screenshoty (subagent `docs-screenshots`):**
+- `M3-01-panel-diagnostics.png` — globalny tab „Diagnostyka”: karty System/Dysk, status silników (z TTS Qwen gotowym), tabela postaci, logi.
+- `M3-02-panel-diagnostics-export.png` — po „Backup pamięci” i „Eksportuj logi (ZIP)”: status z `data/exports/logs-….zip (redakcje: 2)` + toast.
+- `M3-03-panel-diagnostics-import.png` — lista backupów pamięci + potwierdzenie importu i toast „Pamięć przywrócona z backupu (kana, shiori)”.
+- `M2-05-aizuchi-bank.png` — raport banku aizuchi (10/10 klipów OK, czasy/RMS/ASR/CER).
+
+**Następny krok:**
+- M3: import/eksport paczek (M3-01), edytor persony (M3-02), kreator głosu (M3-04), pakowanie AppImage (M3-06), CHANGELOG/FAQ (M3-09).
+- M2: character bible + 20+ przykładów (M2-01/02), stany postaci (M2-04), pamięć v2 (M2-07), autonomia v2 (M2-08), pełny eval na 50 scenariuszach, docelowy awatar (M2-10 — wymaga użytkownika).
+- Testy ręczne użytkownika: fizyczny mikrofon (PTT), tray/DND, odsłuch (klip referencyjny, refy emocji, aizuchi).
+
+---
+
 ## 2026-12-28 — Sesja 5: NFR-01 (wyłączone myślenie + krótka pierwsza linia), kalibracja sędziego (strict-v2) i refy emocji VoxCPM2 (M2-05)
 
 **Zrobione:**
