@@ -35,7 +35,7 @@ Chronologiczny zapis pracy nad projektem. Każdy wpis: data, zrobione, decyzje, 
 - **Wpięcie refów emocji w Core:** `build_synthesize_payload(..., emotion=..., data_dir=...)` dla `voice.engine` z `voxcpm` i bez jawnego `refAudio`/`refText` wybiera kubełek wg `EMOTION_REF_BUCKETS` (thinking→neutral, teasing→teasing, annoyed/angry/pout→angry, soft/sad/shy→soft, …; fallback neutral) i wysyła `mode: clone` z `ref_audio`+`ref_text`; brak plików → placeholder `Ono_Anna`; jawny klon użytkownika pierwszy; cache rozróżnia refy. `TTSManager.synthesize/stream` i orkiestrator przekazują `emotion` linii. Testy: `test_build_payload_emotion_refs_for_voxcpm2` + rozszerzony `test_ws_turn_streams_audio_for_voxcpm2_pack`. Na żywo (mock→linie thinking/teasing, VoxCPM2, skopiowane refy): obie linie zsyntetyzowane bez błędów (3,20 s i 2,88 s), 2 różne wpisy cache, 0 ostrzeżeń.
 - **Dokumentacja:** `CONTRACT.md` v0.4 (NFR-01 + §5.4 refy emocji), ADR-028/029/030, `RESEARCH.md` §8.12–8.14, PLAN (M2 🟡), CHECKLIST (TTS-14, M2-03, M2-05, QA-05, M2-11), README. `tools/evals/README.md` opisuje strict-v2, kalibrację i poprawione limity promptu.
 
-**Testy:** `./scripts/check.sh` → `116 passed, 1 skipped` (core), `tsc --noEmit` OK, build main + Vite OK.
+**Testy:** `./scripts/check.sh` → `115 passed, 1 skipped` (core), `tsc --noEmit` OK, build main + Vite OK.
 
 **Wnioski / problemy:**
 - NFR-01 spełniony z domyślnym modelem (1,23–1,41 s) i z zapasem na `deepseek-v4.1-flash-fast` (0,68–1,00 s); wąskim gardłem pozostaje zmienny ogon gatewaya OpenCode Go (pojedyncze wywołania 80+ s) i zimny start VoxCPM2 (15–20 s przy pierwszym uruchomieniu procesu TTS — w normalnym starcie powitanie rozgrzewa silnik).
