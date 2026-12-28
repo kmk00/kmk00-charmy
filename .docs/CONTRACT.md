@@ -1,6 +1,6 @@
 # Kontrakt integracyjny (Core ↔ Desktop ↔ TTS worker ↔ Paczki)
 
-Wersja 0.1 · 2026-12-28 · źródło prawdy dla równoległej implementacji modułów. Jeśli kod musi odejść od kontraktu — zmieniamy ten plik i informujemy w `PROGRESS.md`.
+Wersja 0.2 · 2026-12-28 · źródło prawdy dla równoległej implementacji modułów. Zmiany 0.2: `llm.models`/`llm.models.result`, drugi worker TTS (VoxCPM2) + cache dyskowy, `pat` wyprzedzający reakcję na `poke`. Jeśli kod musi odejść od kontraktu — zmieniamy ten plik i informujemy w `PROGRESS.md`.
 
 ## 1. Katalogi i własność
 
@@ -8,7 +8,9 @@ Wersja 0.1 · 2026-12-28 · źródło prawdy dla równoległej implementacji mod
 |---|---|---|
 | `services/core/` | Rdzeń Python: WS, orkiestrator, LLM, pamięć, paczki, autonomia, klient TTS/ASR, testy | moduł Core |
 | `services/tts-qwen/` | Worker TTS (Qwen3-TTS), własne env `uv` | moduł TTS |
+| `services/tts-voxcpm/` | Worker TTS (VoxCPM2) + `bench.py`, własne env `uv` | moduł TTS |
 | `tools/voice/` | Skrypty bake-offu, prep_ref | moduł TTS |
+| `tools/evals/` | Harness ewaluacji persony (M2-03) | moduł QA |
 | `packs/companions/<id>/` | `pack.yaml`, `persona.md`, `examples.jsonl`, `events.yaml` | moduł Packs |
 | `apps/desktop/` | Electron + React (panel, overlay, sceny, audio) | Desktop |
 | `data/` | lokalne dane (runtime, DB, logi, głosy, modele); **poza git** | runtime |
@@ -23,8 +25,9 @@ Wersja 0.1 · 2026-12-28 · źródło prawdy dla równoległej implementacji mod
 - `data/companions/<id>/memory.db` — pamięć (SQLite).
 - `data/logs/` — `core.log`, `latency.jsonl`, `autonomy.jsonl`.
 - `data/voices/<voice-profile>/` — klipy referencyjne (opcjonalne, poza repo).
+- `data/tts-cache/` — cache dyskowy wygenerowanych linii TTS (WAV, poza repo).
 
-Env Core: `CHARMY_DATA_DIR` (domyślnie `<repo>/data`), `CHARMY_REPO_ROOT` (domyślnie katalog 2 poziomy nad `services/core`), `CHARMY_TTS_DISABLE=1` (wyłącza worker TTS), `CHARMY_AUTONOMY_DISABLE=1` (wyłącza pętlę autonomii; do testów).
+Env Core: `CHARMY_DATA_DIR` (domyślnie `<repo>/data`), `CHARMY_REPO_ROOT` (domyślnie katalog 2 poziomy nad `services/core`), `CHARMY_TTS_DISABLE=1` (wyłącza workery TTS), `CHARMY_AUTONOMY_DISABLE=1` (wyłącza pętlę autonomii; do testów), `CHARMY_TTS_CACHE=0` (wyłącza cache dyskowy TTS).
 
 ## 3. WebSocket Core
 
@@ -46,6 +49,7 @@ Env Core: `CHARMY_DATA_DIR` (domyślnie `<repo>/data`), `CHARMY_REPO_ROOT` (domy
 | `interaction` | `{companionId?, kind, zone?}` | `kind`: `poke`\|`pat`\|`drag_start`\|`drag_end`; `zone`: `head`\|`cheek`\|`body` |
 | `stage.ready` | `{companionId, renderer, model}` | overlay załadował scenę; Core może wysłać powitanie |
 | `llm.test` | `{provider, model, apiKey?}` | test połączenia (bez zapisu klucza) |
+| `llm.models` | `{provider?}` | lista modeli providera (OpenCode Go: `/v1/models`) |
 | `tts.test` | `{companionId?, text?}` | test syntezy głosu aktywnej/podanej postaci |
 | `memory.query` | `{companionId?}` | prosi o `memory.snapshot` |
 | `memory.delete` | `{companionId?, kind, id}` | `kind`: `fact`\|`episode`\|`loop`; usuwa wpis |
@@ -72,6 +76,7 @@ Env Core: `CHARMY_DATA_DIR` (domyślnie `<repo>/data`), `CHARMY_REPO_ROOT` (domy
 | `error` | `{code, message, hint?, turnId?}` | błąd; desktop pokazuje toast |
 | `toast` | `{level: "info"\|"warn"\|"error", message}` | komunikat informacyjny |
 | `llm.test.result` | `{ok, detail, latencyMs?}` | odpowiedź na `llm.test` |
+| `llm.models.result` | `{provider, ok, models, detail?}` | odpowiedź na `llm.models`; `models` to lista identyfikatorów |
 | `tts.test.result` | `{ok, detail, latencyMs?}` | odpowiedź na `tts.test`; desktop gra audio, jeśli przyszło jako `utterance.line`/`audio.line` z turnId `tts-test-*` |
 | `memory.snapshot` | `{companionId, facts, episodes, loops, state}` | odpowiedź na `memory.query` i po zmianach pamięci |
 | `autonomy.decision` | `{companionId, trigger, speak, reason, at}` | log decyzji autonomii |
@@ -102,6 +107,8 @@ Uwagi:
 }
 ```
 
+`voice.engine`: `qwen3-tts` (domyślny) albo `voxcpm2`.
+
 **Settings** (`snapshot.settings`):
 
 ```json
@@ -125,6 +132,7 @@ Uwagi:
 ### 3.4. Limity i zachowanie
 
 - `user.text` / `ptt.audio` w trakcie trwającej tury: anuluj bieżącą turę (nowy `turnId`) i zacznij nową.
+- `interaction`: podczas aktywnej tury użytkownika nowe interakcje są ignorowane, z wyjątkiem `pat` (3 szybkie kliknięcia w głowę/policzek w 1,6 s), które może wyprzedzić trwającą reakcję `react-*` na pierwszego `poke` — anuluje ją i odtwarza własną reakcję.
 - Błąd LLM: `error` + `state: idle` + `utterance.end` (jeśli turn był rozpoczęty).
 - Brak TTS: każda linia dostaje `audio.none` z `reason` (np. `"tts_unavailable"`, `"tts_error"`), turn kończy się normalnie.
 - Odpowiedź LLM zawsze przechodzi przez parser linii (`ja`, `gloss`, `emotion`, `intensity`, `motion`); fallback tekstowy gdy model nie zwróci JSON.
@@ -195,7 +203,11 @@ reactions:
 
 Cooldowny i warianty (min. 3 na klucz) są wymagane dla wszystkich sześciu kluczy.
 
-## 5. TTS worker (Qwen3-TTS)
+## 5. TTS workery (Qwen3-TTS, VoxCPM2)
+
+Wybór silnika: pole `voice.engine` w ustawieniach postaci (`qwen3-tts` — domyślne, albo `voxcpm2`). Core trzyma jeden aktywny proces workera: przy zmianie silnika wyładowuje poprzedni model i zatrzymuje proces (zwolnienie VRAM), a nowy worker startuje leniwie przy pierwszej syntezie. `init.health.tts` raportuje oba dostępne workery (`Workery TTS gotowe: qwen3-tts, voxcpm2 …`).
+
+### 5.1. Qwen3-TTS (`services/tts-qwen/`)
 
 - Katalog `services/tts-qwen/` (własne env `uv`, Python 3.12); uruchomienie:
   `uv run --project services/tts-qwen python worker.py --host 127.0.0.1 --port <port>` (cwd = katalog repo).
@@ -207,6 +219,23 @@ Cooldowny i warianty (min. 3 na klucz) są wymagane dla wszystkich sześciu kluc
 - Błędy: `4xx/5xx` z JSON `{"detail": "..."}`; ładowanie modeli lazy (pierwszy request może trwać dłużej); opcjonalnie `POST /unload`.
 - Worker wybiera model 0.6B (szybkość) albo 1.7B (jakość) przez env `CHARMY_TTS_MODEL`; domyślnie 0.6B.
 - Klipy referencyjne i wygenerowane próbki lądują w `data/voices/` (poza repo).
+
+### 5.2. VoxCPM2 (`services/tts-voxcpm/`)
+
+- Katalog `services/tts-voxcpm/` (własne env `uv`, Python 3.12, `voxcpm==2.0.3`, `torch==2.11.0+cu130`); uruchomienie:
+  `uv run --project services/tts-voxcpm python services/tts-voxcpm/worker.py --host 127.0.0.1 --port <port>` (cwd = katalog repo).
+- `GET /health` → `{"ok": true, "engine": "voxcpm2", "loaded": bool, "models": {...}}`.
+- `POST /synthesize` — to samo body co Qwen (`language`, `mode`, `speaker` ignorowany, `instruct` opcjonalny prefiks stylu w nawiasie, `ref_audio`, `ref_text`); model nie ma wbudowanych mówców, więc `placeholder` używa domyślnego `data/voices/placeholder/ref_ja.wav` + transkryptu. Odpowiedź: `audio/wav` PCM16 mono **48 kHz** + nagłówki `X-Synth-Ms`, `X-Gen-Ms`, `X-Clone-Prompt-Ms`, `X-Total-Ms`, `X-Sample-Rate`, `X-Engine: voxcpm2`, `X-Audio-Seconds`.
+- `POST /synthesize_stream` — `Transfer-Encoding: chunked`, `Content-Type: application/octet-stream`, nagłówki `X-Charmy-Stream: v1`, `X-Stream-Protocol: charmy-stream-v1`; ciało to protokół `CHARMY_STREAM_V1`: pierwsza linia `CHARMY_STREAM_V1 {json header}\n`, potem ramki `<u8 type><u32 BE length><payload>` (`0x01` PCM16LE mono, `0x02` JSON meta/koniec, `0x03` JSON błąd). Benchmark `bench.py` mierzy TTFA na tym endpoincie.
+- `POST /unload` — zwalnia model i cache promptów referencyjnych (VRAM).
+- Env: `CHARMY_VOXCPM_MODEL` (domyślnie `openbmb/VoxCPM2`), `CHARMY_VOXCPM_DEVICE`, `CHARMY_VOXCPM_OPTIMIZE`, `CHARMY_VOXCPM_TIMESTEPS` (10), `CHARMY_VOXCPM_CFG_VALUE` (2.0), `CHARMY_VOXCPM_PRELOAD`, `CHARMY_VOXCPM_PLACEHOLDER_AUDIO/TEXT` itd. (pełna lista w docstringu workera).
+- `bench.py`: `--suite required|bakeoff`, zapisuje WAV-y, `timings.json` i `report.md` (poza repo, w `data/`).
+
+### 5.3. Cache dyskowy TTS (Core)
+
+- `TTSManager` przed startem workera sprawdza `data/tts-cache/<hash>.wav` (klucz: payload syntezy + `engine` + `CHARMY_TTS_MODEL` + rozmiar/mtime klipu referencyjnego). Trafienie zwraca WAV natychmiast (powitania, reakcje, powtarzane linie).
+- `CHARMY_TTS_CACHE=0` wyłącza cache; cache można bezpiecznie wyczyścić (`rm -rf data/tts-cache`).
+- Wyniki syntez nadal zapisują się do `data/voices/` (próbki) i `data/tts-cache/` — oba poza repo.
 
 ## 6. Desktop (Electron)
 

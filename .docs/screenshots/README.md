@@ -36,5 +36,43 @@ Zrzuty ekranu z kolejnych kamieni milowych i widocznych zmian w UI. Każdy plik 
 | [`M1-07-panel-switched-to-shiori.png`](M1-07-panel-switched-to-shiori.png) | M1.3 | 2026-12-28 | Panel po przełączeniu: aktywna Shiori (VRM 3D), Kana nieaktywna; statusy i autonomiczne logi | `UI-05`, `PACK-02` |
 | [`M1-08-panel-global-settings.png`](M1-08-panel-global-settings.png) | M1.1 | 2026-12-28 | Ustawienia globalne → Ogólne: język dymka, język ASR, klawisz PTT, opis działania | `UI-03`, `UI-10` |
 | [`M1-09-panel-chat.png`](M1-09-panel-chat.png) | M1.1 | 2026-12-28 | Panel w trakcie rozmowy (stan „po chacie”) — układ kart i silników bez zmian | `UI-01` |
+| [`M1-10-panel-opencode-models.png`](M1-10-panel-opencode-models.png) | M1.3 | 2026-12-28 | Ustawienia postaci Kany → Mózg: provider OpenCode Go, lista 42 modeli pobrana z `/v1/models`, wybrany `deepseek-v4.1-flash`, przycisk „↻ Odśwież” | `LLM-04`, `UI-06` |
+| [`M1-11-panel-opencode-models-no-key.png`](M1-11-panel-opencode-models-no-key.png) | M1.3 | 2026-12-28 | Ten sam ekran bez klucza API: komunikat „Brak klucza API — pokazuję przykładowe modele…” i fallback lista modeli (odświeżanie zablokowane) | `LLM-04`, `UI-06` |
+| [`M1-12-panel-voice-voxcpm.png`](M1-12-panel-voice-voxcpm.png) | M1.3 | 2026-12-28 | Ustawienia postaci Kany → Głos: silnik TTS „VoxCPM2 (lokalnie, klon z klipu)”, tryb Placeholder, hint o klipie referencyjnym i prywatności | `TTS-04`, `TTS-11`, `UI-06` |
+| [`M1-13-overlay-kana-poke.png`](M1-13-overlay-kana-poke.png) | M1.3 | 2026-12-28 | Overlay po kliknięciu (poke) w policzek — dymek reakcji Kany („Mm... I said cut it out.”) i pasek postępu linii | `OVL-02`, `L2D-07`, `AUTO-01` |
+| [`M1-14-overlay-kana-drag.png`](M1-14-overlay-kana-drag.png) | M1.3 | 2026-12-28 | Overlay po przeciągnięciu (drag) — reakcja „Don't you think you're being a little rough with people?” z dymkiem i paskiem postępu | `OVL-02`, `L2D-07`, `AUTO-01` |
+| [`M1-15-overlay-kana-pat.png`](M1-15-overlay-kana-pat.png) | M1.3 | 2026-12-28 | Overlay po potrójnym kliknięciu w głowę (pat) — reakcja „Ow... What do you think you're doing?!”; dowód, że `pat` wygrywa z trwającym `poke` | `OVL-02`, `L2D-07`, `AUTO-01` |
+| [`M1-16-overlay-kana-autonomy.png`](M1-16-overlay-kana-autonomy.png) | M1.3 | 2026-12-28 | Overlay z proaktywną linią autonomii (trigger `return`, prawdziwy LLM + TTS): „You're back? Don't just stare at the screen — rest your eyes for a bit” | `AUTO-04`…`AUTO-06`, `AUTO-08` |
+| [`M1-17-panel-autonomy-live.png`](M1-17-panel-autonomy-live.png) | M1.3 | 2026-12-28 | Panel po przebiegu autonomii — w sekcji Autonomia decyzja „odezwała się” (trigger `return`) z uzasadnieniem dyrektora; statusy silników | `AUTO-04`…`AUTO-06`, `AUTO-08` |
+| [`M1-18-voxcpm-benchmark-report.png`](M1-18-voxcpm-benchmark-report.png) | M1.3 | 2026-12-28 | Raport benchmarku VoxCPM2 (suite `required`, 5/5 ok): podsumowanie RTF ~0,347, 48 kHz, VRAM ~6,9 GB i tabela pomiarów `/synthesize` | `TTS-04`, `TTS-11` |
+| [`M2-01-persona-eval-report.png`](M2-01-persona-eval-report.png) | M2 | 2026-12-28 | Fragment raportu ewaluacji persony (`tools/evals/persona_eval.py`, live run `deepseek-v4.1-flash`, 2 scenariusze `kana-01`/`shiori-01`, `--no-judge`): nagłówek i tabele podsumowania modeli | `M2-03` |
 
-> Uwaga: zrzuty `M1-02`, `M1-03`, `M1-04`, `M1-06` to zrzuty overlayu z kanałem alfa złożone na ciemnym tle. Surowe pliki z automatyzacji (w tym `events.json` z pełnym zapisem zdarzeń WS) są generowane lokalnie do katalogu wskazanego przez `CHARMY_SHOT_DIR` i nie są commitowane (zawierają treści rozmów).
+> Uwaga: zrzuty `M1-02`, `M1-03`, `M1-04`, `M1-06` oraz `M1-13`…`M1-16` to zrzuty overlayu z kanałem alfa złożone na ciemnym tle. Surowe pliki z automatyzacji (w tym `events.json` z pełnym zapisem zdarzeń WS) są generowane lokalnie do katalogu wskazanego przez `CHARMY_SHOT_DIR` i nie są commitowane (zawierają treści rozmów).
+
+## Galeria
+
+### Panel — mózg (OpenCode Go) i głos (VoxCPM2)
+
+| Lista modeli z `/v1/models` (42 modele) | Bez klucza API — fallback lista |
+|---|---|
+| ![OpenCode Go — lista modeli](M1-10-panel-opencode-models.png) | ![OpenCode Go — brak klucza](M1-11-panel-opencode-models-no-key.png) |
+
+| Głos: VoxCPM2 (lokalnie, klon z klipu) | Benchmark VoxCPM2 — raport |
+|---|---|
+| ![Głos VoxCPM2](M1-12-panel-voice-voxcpm.png) | ![Raport benchmarku VoxCPM2](M1-18-voxcpm-benchmark-report.png) |
+
+### Overlay — reakcje na dotyk
+
+| Poke w policzek | Drag |
+|---|---|
+| ![Poke — reakcja](M1-13-overlay-kana-poke.png) | ![Drag — reakcja](M1-14-overlay-kana-drag.png) |
+
+| Pat (potrójne kliknięcie w głowę) | Autonomia na żywo — proaktywna linia |
+|---|---|
+| ![Pat — reakcja](M1-15-overlay-kana-pat.png) | ![Autonomia — dymek](M1-16-overlay-kana-autonomy.png) |
+
+### Autonomia i ewaluacja persony
+
+| Panel po autonomii na żywo | Ewaluacja persony — podsumowanie modeli |
+|---|---|
+| ![Panel — decyzje autonomii](M1-17-panel-autonomy-live.png) | ![Raport ewaluacji persony](M2-01-persona-eval-report.png) |

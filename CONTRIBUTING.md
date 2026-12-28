@@ -34,7 +34,7 @@ Zakres (`scope`): `core`, `desktop`, `overlay`, `panel`, `tts`, `packs`, `docs`,
 
 1. Odhacz zadania w `.docs/CHECKLIST.md` (`[x]`, `[~]` z krótkim stanem, `[!]` z powodem).
 2. Dopisz wpis w `.docs/PROGRESS.md` (data, zrobione, weryfikacja, problemy, następny krok).
-3. Dodaj zrzuty ekranu do `.docs/screenshots/` i wpis w indeksie, jeśli zmieniło się UI.
+3. Dodaj zrzuty ekranu do `.docs/screenshots/` i wpis w indeksie, jeśli zmieniło się UI — **zawsze przez subagenta `docs-screenshots`** (`.opencode/agents/docs-screenshots.md`), który robi zrzuty, osadza je w `.docs/screenshots/README.md` i podglądzie `README.md` (widoczne wprost na GitHubie).
 4. Nowa decyzja architektoniczna → `.docs/DECISIONS.md`; nowy research/pomiar → `.docs/RESEARCH.md`; zmiana protokołu → `.docs/CONTRACT.md`.
 5. `scripts/check.sh` (pytest + typecheck + build) i commit + push.
 

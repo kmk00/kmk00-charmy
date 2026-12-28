@@ -24,6 +24,9 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 | ADR-018 | Zrzuty overlayu: prawdziwy `capturePage` z kanałem alfa + kompozycja na tle tylko do dokumentacji | Zaakceptowana | 2026-12-28 |
 | ADR-019 | MVP: mapowania awatarów i profile głosu w kodzie; pliki `avatar.yaml`/`profile.yaml` odłożone | Zaakceptowana | 2026-12-28 |
 | ADR-020 | Placeholderowy klip referencyjny generowany z Ono_Anna i trzymany w `data/voices/` (poza repo) | Zaakceptowana | 2026-12-28 |
+| ADR-021 | Drugi silnik TTS VoxCPM2 obok Qwen3-TTS (wybór per postać) + cache dyskowy TTS w Core | Zaakceptowana | 2026-12-28 |
+| ADR-022 | Dokumentacja wizualna zawsze przez dedykowanego subagenta `docs-screenshots` (zrzuty osadzone w README/indeksie) | Zaakceptowana | 2026-12-28 |
+| ADR-023 | Budżet promptu: pełna persona do 20 000 znaków, do 20 przykładów + zakaz kopiowania przykładów i spójność rejestru (po ewaluacji `M2-03`) | Zaakceptowana | 2026-12-28 |
 
 ---
 
@@ -133,3 +136,27 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 **Decyzja:** M1 dzielimy na M1.1 (tekst → LLM → dymek → TTS → Live2D), M1.2 (PTT/ASR + pamięć), M1.3 (VRM + przełączanie LLM + reakcje/autonomia). Każda bramka ma demo i DoD; pełne szlify w M2/M3.
 
 **Konsekwencje:** wcześniej działające demo i szybsze wykrywanie problemów; „wszystko działa” oznacza end-to-end w wersji minimalnej, nie finalnej.
+
+## ADR-021 — VoxCPM2 jako drugi silnik TTS + cache dyskowy TTS
+
+**Kontekst:** Qwen3-TTS 0.6B jest wolny (RTF ~0,75, pierwszy dźwięk ~4,2–4,7 s) i nie ma streamingu; VoxCPM2 (2B, 48 kHz) wypadł w benchmarku ~2× szybciej (RTF ~0,347) i ma streaming TTFA ~39 ms. Użytkownik chce móc wybierać silnik bez restartu i bez powtarzania syntezy tych samych linii (powitania, reakcje, testy głosu).
+
+**Decyzja:** VoxCPM2 żyje jako osobny worker `services/tts-voxcpm/` (własne env `uv`), wybierany per postać polem `voice.engine` (`qwen3-tts` | `voxcpm2`). Core trzyma jeden aktywny proces workera, przy zmianie silnika wyładowuje poprzedni model i zatrzymuje proces (VRAM). Domyślnym silnikiem pozostaje Qwen3-TTS 0.6B (ADR-014). `TTSManager` dokłada cache dyskowy `data/tts-cache/<hash>.wav` (klucz: payload + engine + model + rozmiar/mtime klipu referencyjnego; `CHARMY_TTS_CACHE=0` wyłącza), sprawdzany przed startem workera. Benchmark VoxCPM2 jest w `services/tts-voxcpm/bench.py` (nie w `tools/voice/bakeoff.py`).
+
+**Konsekwencje:** +~6 GB `.venv` i ~7 GB VRAM, gdy VoxCPM2 jest aktywny; na 16 GB z równoległymi procesami bardzo długa linia może dostać CUDA OOM (bakeoff 08_long). Powitania/reakcje/powtórzone linie serwują się natychmiast z cache; cache jest bezpieczny do usunięcia. Odsłuch i finalny wybór silnika nadal po klipie użytkownika (`TTS-08`).
+
+## ADR-022 — Dedykowany subagent `docs-screenshots` do dokumentacji wizualnej
+
+**Kontekst:** użytkownik wymaga, żeby **każda** dodana rzecz miała zrzut ekranu w dokumentacji i była widoczna wprost z GitHuba; wcześniej zrzuty robione ręcznie bywały pomijane przy mniejszych zmianach.
+
+**Decyzja:** w repo żyje definicja subagenta `.opencode/agents/docs-screenshots.md` (`mode: subagent`), którego jedynym zadaniem jest: zrobienie zrzutów nowych funkcji (panel/overlay/raporty), złożenie overlayu na ciemne tło zgodnie z konwencją, zapis PNG w `.docs/screenshots/`, dopisanie wierszy w indeksie `.docs/screenshots/README.md`, osadzenie obrazków `![...](...)` w `.docs/screenshots/README.md` i w podglądzie root `README.md`. Zasada jest wpisana w `CONTRIBUTING.md` (rytuał końca sesji, pkt 3).
+
+**Konsekwencje:** spójna nazwa i wygląd zrzutów, brak sekretów na obrazkach (subagent pracuje na izolowanym `CHARMY_DATA_DIR` w `/tmp`), galerie są czytelne na GitHubie. Koszt: dodatkowy krok/subagent w każdej sesji ze zmianą widoczną dla użytkownika.
+
+## ADR-023 — Budżet promptu: pełna character bible i więcej przykładów
+
+**Kontekst:** pełna ewaluacja persony (24 scenariusze, 2 modele OpenCode Go) wykazała, że `build_chat_messages` ucinał `persona.md` Kany z 12 724 do 9 000 znaków (ginęły anty-wzorce, przykłady zachowań, pamięć, autonomia i zasady linii) oraz wysyłał tylko 6 z 14 przykładów; modele kopiowały linie przykładów dosłownie.
+
+**Decyzja:** podnieść `MAX_PERSONA_CHARS` do 20 000 i `MAX_EXAMPLES` do 20; dodać do zasad promptu jawne instrukcje: nie powtarzaj linii z przykładów ani wcześniejszych odpowiedzi, zmieniaj początki zdań, trzymaj zaimki i rejestr postaci z character bible. Testy w `test_prompts.py` pilnują pełnej persony i limitu przykładów.
+
+**Konsekwencje:** prompt rośnie o ~4–5 tys. znaków persony + 8 przykładów (więcej tokenów wejścia na turę i większy kontekst, w tym przy OpenCode Go); zachowanie persony i format pozostają w normie w powtórce eval (`deepseek-v4.1-flash`: 100% JSON/JA/gloss, 0 assistant-speak, char 4,96 / nat 4,88), ale sędzia jest nasycony i potrzebny jest przegląd ludzki/kalibracja. Jeśli kontekst lub koszt staną się problemem, alternatywą jest skrócenie `persona.md` zamiast podnoszenia limitu.

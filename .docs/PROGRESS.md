@@ -24,6 +24,61 @@ Chronologiczny zapis pracy nad projektem. Każdy wpis: data, zrobione, decyzje, 
 
 ---
 
+## 2026-12-28 — Sesja 2: VoxCPM2 + cache TTS, interakcje i autonomia na żywo, eval persony, TEST_PLAN, subagent docs-screenshots
+
+**Zrobione:**
+- **TTS / VoxCPM2 (`TTS-04`, `TTS-11`):** nowy worker `services/tts-voxcpm/` (voxcpm 2.0.3, `torch==2.11.0+cu130`; `/health`, `/synthesize`, `/synthesize_stream` w protokole `CHARMY_STREAM_V1`, `/unload`; 48 kHz, zero-shot clone z placeholderem `data/voices/placeholder/ref_ja.wav`), `bench.py` (suite `required` 5/5, `bakeoff` 7/8 — `08_long` dostał CUDA OOM na 16 GB), wybór silnika per postać w panelu („Głos → Silnik TTS”: Qwen3-TTS / VoxCPM2), Core przełącza workery i zwalnia VRAM poprzedni.
+- **Cache dyskowy TTS (`TTS-12`):** `TTSManager` sprawdza `data/tts-cache/<hash>.wav` przed startem workera (klucz: payload + engine + model + rozmiar/mtime klipu referencyjnego); `CHARMY_TTS_CACHE=0` wyłącza; test `test_tts_disk_cache_serves_repeated_line_without_worker_call`.
+- **OpenCode Go (`LLM-03/04`):** `llm.models` → `llm.models.result`, lista 42 modeli na żywo w panelu (dropdown + „↻ Odśwież” + status), fallback przykładowych modeli bez klucza; mapowanie 401 `api_key_expired` i 404 z podpowiedzią o modelach Ollama; testy `test_llm.py` i integracyjny `llm.models`.
+- **Interakcje (`OVL-02/03`, `L2D-07`, `AUTO-01`):** overlay rozróżnia poke / 3 szybkie kliknięcia w głowę = pat / drag; Core pozwala `pat` wyprzedzić trwającą reakcję na `poke` (`test_pat_after_poke_is_delivered_not_dropped`); scenariusz automatyzacji `interact` używa prawdziwego kursora X11 (`xdotool`) — poke w policzek, drag okna (-30,-9 px), pat — zrzuty + `events.json`.
+- **Autonomia na żywo (`AUTO-04…06`):** scenariusz automatyzacji `autonomy` wymusza triggery `return`/`active_app`/`idle` przez `context.update`, zapisuje decyzje i dymek/panel; panel pokazuje log decyzji.
+- **Ewaluacja persony (`M2-03`, `LLM-09`):** `tools/evals/persona_eval.py` + 24 scenariusze (`tools/evals/scenarios.jsonl`, kana/shiori, 12 kategorii), metryki protokołu/persony (JSON, JA, gloss, assistant-speak, boundary, powtórki, few-shot copy), opcjonalny sędzia LLM, raport Markdown do `data/evals/` (poza repo; klucz maskowany); opis i wnioski w `tools/evals/README.md`. Pełny przebieg na żywo 2 modeli (deepseek-v4.1-flash, glm-5.3-flash; 104/120 wywołań) wykrył m.in. ucinanie persony Kany do 9000 znaków i kopiowanie przykładów.
+- **Poprawka budżetu promptu (`TURN-11`, ADR-023):** `MAX_PERSONA_CHARS=9000 → 20000` (pełna character bible), `MAX_EXAMPLES=6 → 20` (wszystkie 14 przykładów paczki), instrukcje „nie powtarzaj linii z przykładów/wcześniejszych odpowiedzi” i „trzymaj zaimki/rejestr postaci”; nowe testy w `test_prompts.py`; powtórka pełnego eval deepseek-v4.1-flash (52/120 wywołań): 100% JSON/JA/gloss, 0 assistant-speak, 0 błędów, char 4,96 / nat 4,88 (sędzia nadal nasycony).
+- **Dokumentacja:** `services/tts-voxcpm/README.md` (API, streaming, benchmarki, troubleshooting), `tools/evals/README.md` (scenariusze, metryki, wyniki, rekomendacje).
+- **Plan testów M1:** `.docs/TEST_PLAN.md` (etapy 0–6, scenariusze A/P0/D/L/AU/R, dane izolowane `/tmp/charmy-test-data`, kryteria wyjścia, szablon raportu).
+- **Dokumentacja wizualna (`DOC-10`, ADR-022):** subagent `.opencode/agents/docs-screenshots.md` — od teraz każdą nową rzecz screenshotuje i osadza w `.docs/screenshots/README.md` + podglądzie root `README.md`; wpisane w `CONTRIBUTING.md`. `scripts/shoot.sh` przyjmuje scenariusz (`m1|interact|autonomy`).
+
+**Weryfikacja:**
+- `./scripts/check.sh`: pytest `106 passed, 1 skipped` (było 101+1), `tsc --noEmit` OK, build main + Vite OK.
+- VoxCPM2 `required`: 5/5 OK, RTF śr. 0,347, cold start 16,1 s, 48 kHz, VRAM workera ~6,97 GB, streaming TTFA śr. 39,0 ms. `bakeoff`: 7/8 OK, RTF śr. 0,347, `08_long` → CUDA OOM przy GPU 15,8/16,3 GB (baseline bez kontencji VRAM wg `services/tts-voxcpm/README.md`: 8/8, RTF 0,376).
+- Interakcje: scenariusz `interact` zakończony (poke `react-5`, drag `react-6` z przesunięciem okna -30,-9 px, pat `react-7` wygrywa z trwającym poke; reakcje w `events.json`).
+- Autonomia: scenariusz `autonomy` z prawdziwym OpenCode Go + Qwen TTS — trigger `return` dał `speak=true` i dymek (zrzut `M1-16`), panel pokazał decyzję (zrzut `M1-17`); trigger `active_app` zwrócił `speak=false:parse_error` (dyrektor LLM zwrócił nieparsowalną odpowiedź → bezpieczna cisza; do poprawy).
+- Ewaluacja: pełny przebieg live 2 modeli × 24 scenariusze (patrz `tools/evals/README.md`), po poprawce promptu powtórka deepseek (52/120 wywołań, 0 błędów); mały przebieg 2 scenariuszy na zrzucie `M2-01-persona-eval-report.png`.
+
+**Zmienione pliki / zadania (CHECKLIST):**
+- `TTS-04`, `TTS-07`, `TTS-11`, `TTS-12`, `TURN-11`, `LLM-03`, `LLM-04`, `LLM-09`, `OVL-02`, `OVL-03`, `L2D-07`, `AUTO-01`, `AUTO-04…06`, `QA-04`, `QA-09`, `M2-03`, `DOC-10`; zaktualizowane `CORE-09`, `SETUP.md`, `CONTRACT.md` (v0.2), `RESEARCH.md` §8.6–8.8, `DECISIONS.md` (ADR-021, ADR-022, ADR-023), `PLAN.md`, `TEST_PLAN.md`, `README.md`, `.docs/screenshots/README.md` i indeks/galeria.
+
+**Screenshoty (`.docs/screenshots/`, galeria w `screenshots/README.md`):**
+- `M1-10-panel-opencode-models.png`, `M1-11-panel-opencode-models-no-key.png` — lista modeli OpenCode Go z kluczem i fallback bez klucza.
+- `M1-12-panel-voice-voxcpm.png` — wybór silnika VoxCPM2 w panelu.
+- `M1-13-overlay-kana-poke.png`, `M1-14-overlay-kana-drag.png`, `M1-15-overlay-kana-pat.png` — reakcje na dotyk/przeciąganie/pat (prawdziwy kursor X11).
+- `M1-16-overlay-kana-autonomy.png`, `M1-17-panel-autonomy-live.png` — autonomiczna linia i log decyzji w panelu.
+- `M1-18-voxcpm-benchmark-report.png` — raport benchmarku VoxCPM2.
+- `M2-01-persona-eval-report.png` — raport ewaluacji persony.
+
+**Następny krok:**
+- Testy ręczne: fizyczny mikrofon/PTT, tray, DND, toolbar pod kursorem; pełny scenariusz L-02 z kluczem (czat OpenCode Go + zmiana modelu); odsłuch VoxCPM2/Qwen i wybór silnika po klipie użytkownika; podłączenie streamingu VoxCPM2 do Core (NFR-01); 50 scenariuszy eval + kalibracja sędziego; zbadać `parse_error` dyrektora autonomii przy `active_app`.
+
+---
+
+## 2026-12-28 — Lista modeli OpenCode Go w panelu
+
+**Zrobione:**
+- **Core:** nowy komunikat WS `llm.models` → `llm.models.result` (`{provider, ok, models, detail?}`) — pobiera listę modeli providera przez `list_models()` z timeoutem 15 s i czytelnym mapowaniem błędów.
+- **Panel:** w „Ustawieniach postaci → Mózg” dla OpenCode Go dropdown z modelami pobieranymi na żywo z `/v1/models`, przycisk „Odśwież”, status pobierania/błędu; bez klucza lub przy błędzie fallback do przykładowych modeli. Bieżący model spoza listy jest zachowany z dopiskiem „(poza listą)”. Ollama nadal ma wpis ręczny + presety.
+- **Testy:** integracyjny test `llm.models` dla `mock` / `opencode-go` bez klucza / nieznanego providera.
+
+**Weryfikacja:** na żywo z zapisanym kluczem OpenCode Go zwrócono 42 modele (od `deepseek-v4.1-flash` do `subq-savant-1.5`).
+
+**Screenshoty:**
+- `M1-10-panel-opencode-models.png` — panel, Ustawienia postaci → Mózg: OpenCode Go, dropdown z modelami pobranymi z `/v1/models`, status „Pobrano 42 modeli z OpenCode Go”, przycisk „↻ Odśwież”.
+- `M1-11-panel-opencode-models-no-key.png` — ten sam ekran bez klucza: komunikat o braku klucza i przykładowe modele (fallback).
+
+**Następny krok:**
+- Test ręczny scenariusza L-02 z kluczem (test połączenia, czat, zmiana modelu) oraz `scripts/check.sh`. (check.sh przeszedł w kolejnym wpisie: 106 passed, 1 skipped)
+
+---
+
 ## 2026-12-28 — Sesja 1: implementacja pionowego wycinka M1 (prawdziwy głos, pamięć, Live2D + VRM, panel)
 
 **Podział pracy (subagenci):**

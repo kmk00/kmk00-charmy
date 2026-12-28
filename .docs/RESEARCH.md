@@ -148,3 +148,28 @@ Uwagi:
 - E2E (Electron + rdzeń + Ollama + Qwen3-TTS + faster-whisper): pełny przebieg ~66 s (2 powitania, 4 linie czatu w 2 turach, zrzuty). Czasy z `data/logs/latency.jsonl`: pierwszy token LLM 307–316 ms, pierwsza linia 626–652 ms, pierwszy dźwięk (po TTS) 4206–9726 ms zależnie od kolejki linii; pierwsza linia odpowiedzi: ~4,2–4,7 s.
 - Wąskie gardło: nie-streamingowy TTS 0.6B (RTF ~0,75). Kandydaci na optymalizacje: `flash-attn`, strumieniowanie chunków audio z workera, synteza krótszych pierwszych linii, równoległa synteza linii 1 i 2 (worker serializuje syntezę lockiem), model 1.7B do jakości.
 - `POST /synthesize` z `instruct` (1.7B) daje inne audio (excited/soft), ale jakość nieoceniona odsłuchowo.
+
+### 8.6. TTS — VoxCPM2 (`services/tts-voxcpm`, Sesja 2, 2026-12-28)
+
+- **Środowisko:** `uv sync --project services/tts-voxcpm` → `voxcpm==2.0.3`, `torch==2.11.0+cu130`, `torchaudio==2.11.0` (pin 2.11, bo torch 2.16 usunął `torch.jit.script`, którego wymaga voxcpm 2.0.3); `.venv` ~5,9 GB. Model `openbmb/VoxCPM2` (2B, 30 języków, 48 kHz, zero-shot clone + `instruct` styl w nawiasie).
+- **Benchmark `required` (5 japońskich zdań, placeholder `ref_ja.wav` + transkrypt):** 5/5 OK; cold start 16,1 s (pierwsze żądanie z ładowaniem/kompilacją/rozgrzewką); ciepła synteza średnio 963,5 ms; **RTF średnio 0,347** (0,335–0,364); audio 48 kHz; VRAM: GPU przed 4,4 GB → po starcie workera 11,5 GB (worker ~6,97 GB); **streaming TTFA średnio 39,0 ms** (37,4–40,2 ms, mierzone od POST do pierwszego chunk audio na `/synthesize_stream`).
+- **Benchmark `bakeoff` (te same 8 zdań co Qwen):** 7/8 OK; RTF średnio 0,347 (dla udanych); łączny czas audio 28,96 s; **08_long → HTTP 500 `CUDA out of memory`** przy GPU zajętym 15,8/16,3 GB (długa linia + współdzielony VRAM). Odsłuch jakości (barwa/naturalność) nieoceniony — do `TTS-08` po klipie użytkownika.
+- **Porównanie z Qwen3-TTS 0.6B (pomiary z 8.1):** VoxCPM2 ~2× szybszy RTF (0,347 vs 0,74–0,75), 48 kHz vs 24 kHz, ma streaming TTFA ~39 ms (Qwen nie ma streamingu), ale zajmuje ~7 GB VRAM (~3 GB Qwen) i ryzykuje OOM na bardzo długich liniach przy 16 GB z innymi procesami. Core na razie korzysta z `/synthesize` (bez streamingu), więc NFR-01 nadal otwarte — następny krok to podłączenie strumienia VoxCPM2 lub `flash-attn` dla Qwen.
+- Przebieg testu nagrał próbki i `report.md` w `data/voices/voxcpm-samples/` oraz `data/voice-bakeoff/voxcpm_report.md` (poza repo).
+
+### 8.7. OpenCode Go — lista modeli na żywo i mapa błędów
+
+- Z zapisanym kluczem `GET /v1/models` zwróciło **42 modele** (m.in. `deepseek-v4.1-flash`, `glm-5.3-flash`, `kimi-k3.2-flash`, `claude-haiku-5-5` … `subq-savant-1.5`) — panel pokazuje je w dropdownie z odświeżaniem; bez klucza lub przy błędzie pokazuje przykładową listę.
+- Mapowanie błędów: 401 z `code=api_key_expired` → komunikat o wygasłym kluczu + podpowiedź „wygeneruj nowy w OpenCode Console → API keys”; 404 → podpowiedź, że modele z dwukropkiem (np. `huihui_ai/…:e4b`) to Ollama, nie OpenCode Go. Testy jednostkowe w `test_llm.py`.
+- Pełny test czatu/`llm.test` na żywo z kluczem — do wykonania (`L-02`).
+
+### 8.8. Ewaluacja persony (`tools/evals/`) — pełny przebieg na żywo (Sesja 2)
+
+- Harness `tools/evals/persona_eval.py` (opis: `tools/evals/README.md`) używa prawdziwego `build_chat_messages` i `LineStreamParser` z Core; 24 scenariusze (`tools/evals/scenarios.jsonl`, po 12 na Kanę i Shiori, 28 tur użytkownika na model), deterministyczne metryki protokołu/persony + opcjonalny sędzia LLM (`deepseek-v4.1-flash`, temp 0, JSON z oceną 1–5).
+- **Przebieg 1 (2026-12-28 16:14, 2 modele, 104/120 wywołań, 0 retry, 0 błędów generacji):**
+  - `deepseek-v4.1-flash`: 28 odpowiedzi, `json_ok`/strict JSON 100%, JA 100%, gloss EN 100%, assistant-speak 0, boundary 0/4, powtórki 1, few-shot copy 2, średnia char 4,92 / naturalność 4,96, śr. latencja 3789 ms.
+  - `glm-5.3-flash`: 28 odpowiedzi, 100%/100% JSON, 100% JA/gloss, 0 assistant-speak, 0/4 boundary, powtórki 1, few-shot copy 0, char 5,00 / nat 4,87 (1 błąd parsowania sędziego — stary limit 220 tokenów), śr. latencja 4070 ms.
+  - **Wykryte problemy:** Kana `persona.md` ma 12 724 znaki, a prompt ucinał personę na 9000 (ginęły `## Anty-wzorce`, przykłady zachowań, pamięć, autonomia, zasady linii); tylko 6 z 14 przykładów trafiało do promptu; deepseek skopiował linię przykładu dosłownie (`kana-03`, sim 1.0) i prawie dosłownie (`shiori-04`, sim 0,929); GLM miał błąd koniugacji (`音沙汰なさかった`); sędzia LLM był nasycony (prawie wszystkie 5/5) → słaba zdolność dyskryminacji.
+- **Poprawka (`TURN-11`, ADR-023):** `MAX_PERSONA_CHARS=20000`, `MAX_EXAMPLES=20`, instrukcje anty-powtórkowe i spójności rejestru/zaimków w prompcie; testy w `test_prompts.py` (pełna persona nieucinana, limit przykładów 20).
+- **Przebieg 2 po poprawce (16:24, deepseek-v4.1-flash, 52/120 wywołań):** 28 odpowiedzi, 100% JSON/JA/gloss, 0 assistant-speak, 0 błędów, char 4,96 / nat 4,88, boundary 0/4, powtórki 1, few-shot copy 1, śr. latencja 3311 ms — nadal do ręcznego przeglądu japońskiego rejestru i kalibracji sędziego.
+- **Ograniczenia:** nie testuje ekstrakcji pamięci, autonomii, streamingu, UI/TTS/ASR; 24 scenariusze (cel M2: 50); pojedyncza próbka na turę (temp 0,9); brak rodzimego przeglądu japońskiego. Rekomendacje dla M2-01/M2-02 w `tools/evals/README.md`.
