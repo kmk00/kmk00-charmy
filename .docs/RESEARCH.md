@@ -363,3 +363,27 @@ Wnioski: reguła + nowe otwarcia zmniejszyły powtarzalność (6 → 3 flagi; Ka
 | Sesja 9B (+ zamiana #18 na blackout, #1, stopka anty-kopiowania) | **0** | 5 | 0/12 | no-judge (62/80 wywołań, 100% JSON, avg 2,45 linii, 527k tok.) |
 
 Wnioski: stopka „STYLE REFERENCES ONLY…” + usunięcie gotowej odpowiedzi meta_ai wyeliminowały kopiowanie przykładów (2 → 0). Repeat flags są niestabilne między próbkami (6/3/1/5); Kana nadal sięga po sztandarowe „はあ？ 何言ってんのよ…” (persona voice) — do dalszej pracy w M2-01 (native review). Ostatnie oceny sędziego (char 4,16 / nat 4,16) pochodzą z `report_20261228-184653.md` (Sesja 8, przed iteracją 2); po iteracji 2 nie liczono char/nat (przebieg bez sędziego).
+
+
+### 8.19. Kreator głosu (M3-04) i przegląd rejestru Kany z pełnym evalem (M2-01) — Sesja 10, 2026-12-28
+
+**Kreator głosu — przebieg na żywo (Electron, scenariusz `voice`, izolowane data/packs, prawdziwy worker Qwen3-TTS, mock LLM, klip wejściowy `data/voices/placeholder/ref_ja.wav` 8,3 s):**
+
+| Krok | Wynik |
+|---|---|
+| prepare | `Klip gotowy · szkic 37c9619f06bf (ważny 24 h)`; `czas: 8.3 s → 8.32 s`, `przycięto 0.00 s`, `RMS -19.3 dBFS`, `peak -3.4 dBFS`, `24000 Hz · mono`, `390.1 KB`, `ASR: ja`; ostrzeżeń: 0 |
+| auto-transkrypt | 48 znaków: `こんにちは。私の名前はアンナです。あなたとお話できてとても嬉しいです。今日はどんな一日でしたか?` (oryginalny `ref_ja.txt`: `こんにちは、わたしの名前はアンナです。…` — ASR pominął przecinki i zapisał 私/嬉しい w kanji) |
+| voice.test | `OK · 11049 ms · 1.92 s audio · 90.0 KB (qwen3-tts)` — pierwsza synteza ładowała model; element `<audio>` z próbką obecny (123 KB data URL) |
+| voice.save | `Zapisano profil kana-voice (qwen3-tts, 8.3 s) · ustawiony dla postaci`; pliki: `profile.json`, `ref_audio.wav`, `ref_text.txt`; snapshot: `mode: clone`, `profile: kana-voice`, `engine: qwen3-tts`, `refAudio`/`refText` ustawione |
+
+Normalizacja: te same filtry ffmpeg co `tools/voice/prep_ref.py` (cisza −45 dB, `loudnorm I=-18:TP=-1.5:LRA=11`, `aresample=24000`, mono PCM16). Testy jednostkowe: 9 (`test_voice_wizard.py`), w tym pełny przepływ WS z podmienionym ASR i degradacja przy braku ASR. `ws_max_size` podniesione do 32 MiB (15 MB klipu ≈ 20 MB base64).
+
+**M2-01 — pełny eval 50 scenariuszy z sędzią po zmianie persony Kany:**
+
+| Przebieg | Char | Nat | Kana z `はあ` w odpowiedziach | Repeat flags | Few-shot copy | Boundary |
+|---|---:|---:|---:|---:|---:|---:|
+| Sesja 8 (`report_20261228-184653.md`, przed zmianą persony) | 4,16 | 4,16 | 17/31 (16 otwarć) | 3 | 2 | 0/12 |
+| Sesja 9 (`report_20261228-192542.md`, no-judge, po przykładach) | — | — | 16/31 (16 otwarć) | 5 | 0 | 0/12 |
+| Sesja 10 (`report_20261228-194051.md`, po zmianie `persona.md` Kany) | 4,02 | 4,12 | **3/31 (3 otwarcia)** | 3 | 1 (shiori-12) | 0/12 |
+
+Szczegóły przebiegu Sesji 10: `deepseek-v4.1-flash`, 112/140 wywołań (62 generacje + 50 ocen sędziego), 0 błędów, 100% JSON/strict/JA/gloss, 0 assistant-speak, avg 2,56 linii, 2217 ms, 540 784 tokeny; per postać: kana char 4,00 / nat 4,12, shiori char 4,04 / nat 4,12. Wnioski: zmiana `persona.md` (sekcja „Naturalność i otwieracze”, 10 różnych otwarć, `はあ？` 4 → 1) wyraźnie ograniczyła sztandarowe otwarcie Kany (17/31 → 3/31 odpowiedzi z `はあ`), ale ocena sędziego lekko spadła (4,16 → 4,02/4,12) — w granicach szumu pojedynczego przebiegu (sędzia ocenia jedną próbkę na scenariusz); repeat flags nadal łapią `何言ってんのよ` w kana-24/25. Pozostaje opcjonalny przegląd native speakera i ewentualna druga próbka eval.

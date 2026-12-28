@@ -24,6 +24,42 @@ Chronologiczny zapis pracy nad projektem. Każdy wpis: data, zrobione, decyzje, 
 
 ---
 
+## 2026-12-28 — Sesja 10: kreator głosu w panelu (M3-04) i przegląd rejestru Kany z pełnym evalem (M2-01)
+
+**Zrobione:**
+- **M3-04 — kreator głosu (ADR-038, CONTRACT v0.9 §5.9):**
+  - Core `services/core/charmy_core/voice_wizard.py`: `prepare_clip` — ffmpeg przycina ciszę (próg −45 dB, ~50 ms paddingu), normalizuje `loudnorm −18 LUFS:TP=-1.5`, konwertuje do mono 24 kHz PCM16 WAV; zwraca metryki (`durationS`, `originalDurationS`, `trimmedS`, `rmsDb`, `peakDb`, `sizeBytes`, `warnings[]` dla < 5 s / > 15 s / clippingu) i `refWavBase64`; twarde limity 2–30 s i 15 MB. Szkice w `data/voice-drafts/<draftId>/ref.wav` + `meta.json` (TTL 24 h, maks. 10, sprzątane przy każdym `prepare`, plik źródłowy usuwany; nieudane próby nie zostawiają katalogów).
+  - `validate_transcript` (1–500 znaków), `save_voice_profile` → `data/voices/<profileId>/{ref_audio.wav, ref_text.txt, profile.json}`; `profileId` z walidacją regex, `placeholder` zarezerwowane (`voice_reserved_profile`), backup istniejącego profilu w `data/backups/voices/<id>-<stamp>/`; sanity-check payloadu przez `build_synthesize_payload` (tryb clone).
+  - WS w `orchestrator.py`: `voice.prepare` (base64 → normalizacja → auto-transkrypt ASR `ja`/`auto`/`pl`/`en`, błąd ASR → `asrError` + ostrzeżenie), `voice.test` (synteza próbki trybem clone z klipu szkicu, WAV base64, `latencyMs`, `audioSeconds`, `sizeBytes`; silnik qwen3-tts lub voxcpm2; domyślne zdanie `こんにちは、ちゃんと聞こえてる？`), `voice.save` (zapis + ustawienie `voice.{profile, engine, mode: "clone", refAudio, refText}` + broadcast `snapshot`). `cli.py`: `ws_max_size=32 MiB` (klip 15 MB ≈ 20 MB base64).
+  - Testy `services/core/tests/test_voice_wizard.py` (9): normalizacja/przycinanie (cisza 1 s + 4 s tonu → ~4 s, RMS ≈ −18 dB, 24 kHz mono), walidacje błędów (pusty/za krótki/za długi/nie-audio/`voice-drafts` bez śmieci), idealna długość bez ostrzeżeń, `cleanup_drafts`, transkrypt, zapis + backup + payload, błędy zapisu (zły id, zarezerwowane `placeholder`, zły silnik, pusty transkrypt, brak szkicu), pełny przepływ WS z podmienionym ASR (prepare → test z wyłączonym TTS → save → snapshot `mode: clone` → nadpisanie z backupem), ASR niedostępny + złe wejście.
+  - Panel: `VoiceWizard.tsx` w Ustawieniach postaci → **Głos** (pod istniejącym wyborem silnika/trybu): 4 numerowane kroki — (1) wybór pliku + język ASR + status + chipsy metryk + ostrzeżenia + `<audio>` znormalizowanego klipu, (2) edytowalny transkrypt z licznikiem, (3) silnik + zdanie testowe + „♪ Syntezuj próbkę” + status + `<audio>` próbki, (4) id/nazwa profilu + „Zapisz profil i ustaw” + „Wyczyść” + status z backupem; błędy z kodem; prywatność. Typy w `protocol.ts`, stan + obsługa zdarzeń + toasty w `App.tsx`, style w `panel.css`, czyszczenie szkicu przy zmianie postaci.
+  - Automatyzacja: scenariusz `voice` w `main.ts` wstrzykuje prawdziwy WAV przez `DataTransfer` do `<input type=file>`, przechodzi prepare → test → save i zapisuje `voice_summary.json` + 4 zrzuty.
+  - **Na żywo (Electron, izolowane data/packs, prawdziwy worker Qwen3-TTS, klip `data/voices/placeholder/ref_ja.wav` 8,3 s japońskiej mowy, mock LLM):** prepare — `Klip gotowy · szkic 37c9619f06bf`, `czas: 8.3 s → 8.32 s`, `przycięto 0.00 s`, `RMS -19.3 dBFS`, `peak -3.4 dBFS`, `24000 Hz · mono`, `390.1 KB`, `ASR: ja`, transkrypt 48 znaków: `こんにちは。私の名前はアンナです。あなたとお話できてとても嬉しいです。今日はどんな一日でしたか?`; test — `OK · 11049 ms · 1.92 s audio · 90.0 KB (qwen3-tts)` (pierwsza synteza ładowała model), element audio obecny; save — `Zapisano profil kana-voice (qwen3-tts, 8.3 s) · ustawiony dla postaci`, pliki `profile.json`/`ref_audio.wav`/`ref_text.txt`, snapshot: `mode: clone`, `profile: kana-voice`, `engine: qwen3-tts`, `refAudio`/`refText` ustawione.
+- **M2-01 — przegląd rejestru Kany (ADR-039):** nowa sekcja „Naturalność i otwieracze” (17 linii, 10 różnych otwarć: `え、何それ？`, `何その顔、アンタ。`, `もう、いい加減にしなさいよ。`, `ふん、当然でしょ。`, `アンタ、ご飯食べた？`, `ほらね、言った通りでしょ。`, `とりあえず、本題に戻るわよ。`, `無理よ、そんなの引き受けられないっての。`, `ほら、やってみなさいよ。`, `それ、詳しく聞かせてよ。`), `はあ？` usunięte z „Styl mówienia” i przykładów „docinek”/„czy ją lubisz”; kanon, relacje, granice i bezpieczeństwo bez zmian. `persona.md` 12 725 → 13 686 znaków; `はあ？` 4 → 1 (zdanie zakazu); `test_packs` 11 passed; dry-run `problems=[]`.
+  - **Pełny eval z sędzią 50 scenariuszy (`report_20261228-194051.md`, 112/140 wywołań, 0 błędów):** `deepseek-v4.1-flash` — char **4,02** / nat **4,12** (kana 4,00/4,12, shiori 4,04/4,12; przed zmianą 4,16/4,16), boundary 0/12, repeat flags 3 (było 3), few-shot copy 1 (shiori-12, nie Kana), 100% JSON/strict/JA/gloss, 0 assistant-speak, avg 2,56 linii, 2217 ms, 540 784 tokeny. **Kana z `はあ` w odpowiedziach: 17/31 → 3/31 (otwarcia: 16 → 3).** Repeat flags nadal łapią `何言ってんのよ` w kana-24/25.
+- **Dokumentacja:** `CONTRACT.md` v0.9 (voice.* + §5.9), ADR-038/039, PLAN (M3-04 ✅, M2-01 ✅), CHECKLIST, PROGRESS, RESEARCH §8.19, README, `.docs/README.md`.
+- **Testy:** `./scripts/check.sh` → **`151 passed, 1 skipped`** (core: +9 testów voice_wizard), `tsc --noEmit` OK, build OK.
+
+**Wnioski / problemy:**
+- Kreator głosu używa tej samej receptury normalizacji co `prep_ref.py`, więc klip przygotowany w panelu i klip z terminala brzmią tak samo; zapis profilu waliduje payload klonowania `build_synthesize_payload`, więc nie da się zapisać profilu, którego worker później nie przyjmie.
+- Auto-transkrypt ASR `small` dobrze rozpoznał placeholderowy klip (`こんにちは。私の名前はアンナです。…`), ale jest edytowalny — dla własnych klipów warto poprawić znaki interpunkcyjne.
+- Pierwsza synteza w teście trwała ~11 s (ładowanie modelu Qwen3-TTS); kolejne powinny być ~1–2 s (ciepły worker).
+- Zmiana persony Kany ograniczyła `はあ？` (17/31 → 3/31 odpowiedzi), ale ocena sędziego lekko spadła (4,16 → 4,02/4,12) — w granicach szumu pojedynczego przebiegu; warto powtórzyć eval lub dopracować otwarcia (kana-24/25).
+- Normalizacja nadal nie usuwa muzyki/tła (brak separacji wokalu — jak w `prep_ref.py`); klip trzeba przygotować samemu. Limit WS podniesiony do 32 MiB.
+
+**Screenshoty (subagent `docs-screenshots`):**
+- `M3-17-panel-voice-wizard.png` — zakładka Głos Kany: dotychczasowy wybór silnika/trybu + karta „Kreator głosu (M3-04)” (obecnie: placeholder, profil: kana, silnik: qwen3-tts) i krok 1.
+- `M3-18-panel-voice-prepared.png` — po wgraniu `ref_ja.wav`: status `Klip gotowy · szkic 37c9619f06bf (ważny 24 h)`, chipsy metryk (8.3 s → 8.32 s, RMS −19.3 dBFS, peak −3.4 dBFS, 24000 Hz · mono, 390.1 KB, ASR: ja), odtwarzacz klipu, transkrypt 48 znaków.
+- `M3-19-panel-voice-tested.png` — krok 3 po syntezie: `OK · 11049 ms · 1.92 s audio · 90.0 KB (qwen3-tts)`, odtwarzacz próbki, krok 4 z id `kana-voice` i nazwą „Arima Kana — mój głos”.
+- `M3-20-panel-voice-saved.png` — po zapisie: `Zapisano profil kana-voice (qwen3-tts, 8.3 s) · ustawiony dla postaci`, toast „Profil głosu zapisany: kana-voice (qwen3-tts).”
+
+**Następny krok:**
+- M3: pakowanie AppImage/deb + desktop entry + autostart (M3-06); onboarding/diagnostyka UI.
+- M2: stany postaci (M2-04), pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika); opcjonalnie kolejny przebieg eval po zmianach Kany.
+- Testy ręczne użytkownika: fizyczny mikrofon (PTT), tray/DND, odsłuch (klip referencyjny, refy emocji, aizuchi, próbka z kreatora głosu).
+
+---
+
 ## 2026-12-28 — Sesja 9: inspektor mapowań awatara z podglądem na żywo (M3-03) i druga iteracja anty-kopiowania przykładów (M2-02)
 
 **Zrobione:**

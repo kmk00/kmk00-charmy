@@ -3,8 +3,8 @@
 | Pole | Wartość |
 |---|---|
 | Status projektu | **M1 — pionowy wycinek działa**: M1.1 ✅ · M1.2 🟡 · M1.3 🟡 (M0 ✅) |
-| Ostatnia aktualizacja | 2026-12-28 (Sesja 9) |
-| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2, refy emocji, aizuchi); M3: kreator głosu (M3-04), pakowanie AppImage/autostart (M3-06), diagnostyka/onboarding; M2: character bible/native review (M2-01), stany postaci (M2-04), pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika) |
+| Ostatnia aktualizacja | 2026-12-28 (Sesja 10) |
+| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2, refy emocji, aizuchi, próbka z kreatora głosu); M3: pakowanie AppImage/deb + autostart (M3-06), onboarding/diagnostyka UI; M2: stany postaci (M2-04), pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika); opcjonalnie kolejny przebieg eval Kany |
 | Dokumenty powiązane | [`PROJECT.md`](PROJECT.md) · [`CHECKLIST.md`](CHECKLIST.md) · [`PROGRESS.md`](PROGRESS.md) · [`screenshots/`](screenshots/README.md) |
 
 ## Jak czytamy i aktualizujemy ten plan
@@ -25,8 +25,16 @@
 | **M1.2** | Głos i pamięć | 🟡 | PTT/ASR działa (ścieżka `ptt.audio` zweryfikowana WAV-em JA, 1,9 s); pamięć i panel działają; brak testu z fizycznym mikrofonem i hotkeyem hold |
 | **M1.3** | VRM, przełączanie LLM, reakcje, autonomia | 🟡 | VRM 3D + przełączanie działają; OpenCode Go ↔ Ollama w UI + lista modeli live z `/v1/models` (test czatu z kluczem do wykonania); reakcje na poke/pat/drag i autonomia zweryfikowane automatyzacją na żywo (zrzuty w galerii) |
 | **M1** | Cienki plaster wszystkiego | 🟡 | Automatyczny E2E tekst→głos→dymek→pamięć→VRM przechodzi; streaming VoxCPM2 wpięty; **NFR-01 spełniony** (ciepły E2E 1,23–1,41 s z `deepseek-v4.1-flash`, 0,68–1,00 s z `-fast`); autonomia `active_app`/`idle` potwierdzona na żywo; zostają tylko testy ręczne użytkownika (mikrofon, tray/DND) |
-| **M2** | Naturalność | 🟡 | Sędzia strict-v2 + pełny eval 50 scenariuszy (M2-03 ✅), **20 przykładów few-shot + reguła różnorodnych otwarć (M2-02 ✅)**, refy emocji po `emotion`, bank aizuchi + natychmiastowe odtwarzanie (M2-06 ✅); zostają: character bible/native review, stany, pamięć v2, autonomia v2, docelowy awatar |
-| **M3** | Paczki i wygoda | 🟡 | Import/eksport paczek (M3-01 ✅), edytor persony (M3-02 ✅), **inspektor mapowań awatara z podglądem na żywo (M3-03 ✅)**, diagnostyka + logi/backupy pamięci (M3-07/08 ✅), drugi silnik TTS (M3-05 ✅), CHANGELOG + FAQ + SETUP (M3-09 ✅); zostają: kreator głosu, pakowanie AppImage/autostart |
+| **M2** | Naturalność | 🟡 | Sędzia strict-v2 + pełny eval 50 scenariuszy (M2-03 ✅), 20 przykładów few-shot + reguła różnorodnych otwarć + iteracja anty-kopiowania (M2-02 ✅), **character bible Kany + przegląd rejestru/otwarć z evalem (M2-01 ✅; `はあ` w 3/31 odpowiedzi zamiast 17/31, char 4,02 / nat 4,12)**, refy emocji po `emotion`, bank aizuchi + natychmiastowe odtwarzanie (M2-06 ✅); zostają: stany, pamięć v2, autonomia v2, docelowy awatar |
+| **M3** | Paczki i wygoda | 🟡 | Import/eksport paczek (M3-01 ✅), edytor persony (M3-02 ✅), inspektor mapowań awatara z podglądem na żywo (M3-03 ✅), **kreator głosu w panelu — klip → normalizacja + auto-transkrypt → test syntezy → profil (M3-04 ✅)**, diagnostyka + logi/backupy pamięci (M3-07/08 ✅), drugi silnik TTS (M3-05 ✅), CHANGELOG + FAQ + SETUP (M3-09 ✅); zostaje: pakowanie AppImage/deb + autostart (M3-06) |
+
+### Stan po Sesji 10 (2026-12-28)
+
+- **Kreator głosu (M3-04, ADR-038, CONTRACT v0.9):** `voice_wizard.py` + WS `voice.prepare`/`voice.test`/`voice.save`; panelowy `VoiceWizard.tsx` w zakładce Głos (4 kroki: klip → transkrypt → test syntezy → zapis profilu). Normalizacja ffmpeg jak w `prep_ref.py` (cisza −45 dB, loudnorm −18 LUFS, 24 kHz mono), szkice w `data/voice-drafts/` (TTL 24 h), profile w `data/voices/<id>/` z backupem w `data/backups/voices/`. Na żywo (scenariusz `voice`, prawdziwy Qwen3-TTS, klip `ref_ja.wav`): prepare 8,3 → 8,32 s, RMS −19,3 dBFS, ASR `ja` (48 znaków), test `OK · 11049 ms · 1,92 s audio · 90.0 KB`, zapis `kana-voice` + snapshot `mode: clone`.
+- **M2-01 (ADR-039):** `persona.md` Kany — sekcja „Naturalność i otwieracze” (10 różnych otwarć), `はあ？` 4 → 1, przykłady „docinek”/„czy ją lubisz” bez `はあ？`; kanon/relacje/granice nietknięte. Pełny eval 50 scenariuszy z sędzią (`report_20261228-194051.md`): char 4,02 / nat 4,12, boundary 0/12, repeat 3, few-shot copy 1 (shiori-12), 100% JSON; Kana z `はあ` w 3/31 odpowiedziach zamiast 17/31.
+- **Testy:** `./scripts/check.sh` → `151 passed, 1 skipped` (core, +9 testów `test_voice_wizard.py`), `tsc --noEmit` OK, build OK.
+- **Zrzuty ekranu:** `M3-17`…`M3-20` (kreator głosu) — subagent `docs-screenshots`; razem 50 plików.
+- **Nadal otwarte:** testy ręczne użytkownika (mikrofon/PTT, tray/DND), klip referencyjny + odsłuch, M3-06 (AppImage/autostart + onboarding), M2-04/07/08/10.
 
 ### Stan po Sesji 9 (2026-12-28)
 

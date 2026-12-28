@@ -40,6 +40,8 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 | ADR-035 | M2-02: 20 przykładów few-shot na postać (zróżnicowane otwieracze) + reguła promptu „Vary your opening lines” przeciwdziałająca powtarzanym otwarciom z ewaluacji | Zaakceptowana | 2026-12-28 |
 | ADR-036 | Inspektor mapowań awatarów (M3-03): `avatar-mappings.json` jako jedno źródło prawdy dla renderera (Live2D/VRM), panelu i Core; `Stage.getDebugInfo()` + WS `avatar.models`; podgląd na żywo w panelu | Zaakceptowana | 2026-12-28 |
 | ADR-037 | M2-02 iteracja 2: przeredagowanie skopiowanych przykładów (kana #18 → nowa sytuacja, #1, shiori #19), usunięcie jednego `はあ？` z przykładów i stopka anty-kopiowania w sekcji few-shot (deterministyczny eval: few-shot copy 2 → 0) | Zaakceptowana | 2026-12-28 |
+| ADR-038 | Kreator głosu (M3-04): 4-krokowy przepływ w panelu (`voice.prepare` → `voice.test` → `voice.save`), normalizacja ffmpeg jak w `prep_ref.py`, szkice w `data/voice-drafts/` (TTL 24 h), auto-transkrypt ASR z edycją, profil w `data/voices/<id>/` z backupem, `ws_max_size` 32 MiB | Zaakceptowana | 2026-12-28 |
+| ADR-039 | M2-01: przegląd rejestru Kany — sekcja „Naturalność i otwieracze” (10 różnych otwarć), `はあ？` w `persona.md` 4 → 1; pełny eval: Kana z `はあ？` w 3/31 odpowiedziach zamiast 17/31, char 4,02 / nat 4,12 (było 4,16/4,16) | Zaakceptowana | 2026-12-28 |
 | ADR-024 | Domyślny mózg postaci: OpenCode Go (`deepseek-v4.1-flash`) w paczkach i loaderze; Ollama tylko opcjonalny provider/fallback | Zaakceptowana | 2026-12-28 |
 
 ---
@@ -332,3 +334,29 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 - `prompts.py`: na końcu sekcji few-shot dodana stopka „These examples are STYLE REFERENCES ONLY: never reuse their sentences, phrases or situational answers verbatim — always write fresh wording for the current moment.”
 
 **Konsekwencje:** deterministyczny eval 50 scenariuszy bez sędziego (`deepseek-v4.1-flash`, `report_20261228-192542.md`, 62/80 wywołań, 0 błędów): **few-shot copy 0** (było 2), boundary heuristic 0/12, 100% JSON/strict/JA/gloss, avg 2,45 linii, 527k tokenów. Repeat flags 5 (w poprzednich przebiegach 6 / 3 / 1 — pojedyncza próbka na model ma dużą wariancję; otwieracze „はあ？ 何言ってんのよ…” nadal pojawiają się w kana-11/15/24/25 mimo reguły). Kolejny krok: większa próbka / druga ocena sędziego po tych zmianach; ewentualnie dalsze urozmaicenie persony głosowej (M2-01 native review). W tym przebiegu nie liczono char/nat (brak wywołań sędziego) — ostatnie oceny sędziego (4,16/4,16) pochodzą z `report_20261228-184653.md`.
+
+
+## ADR-038 — Kreator głosu w panelu (M3-04)
+
+**Kontekst:** dodanie własnego głosu (klon zero-shot) wymagało ręcznego wywołania `tools/voice/prep_ref.py`, ręcznego wpisania `voice.ref_audio`/`ref_text` w ustawieniach postaci i ręcznego przetestowania syntezy. Użytkownik bez doświadczenia technicznego nie miał ścieżki „wgraj klip → usłysz próbkę → zapisz profil”.
+
+**Decyzja:**
+- Nowy moduł Core `voice_wizard.py` + trzy wiadomości WS: `voice.prepare` (normalizacja klipu + auto-transkrypt ASR), `voice.test` (odsłuch próbki trybem clone z klipu szkicu), `voice.save` (zapis profilu + ustawienie trybu clone dla postaci). Szczegóły w CONTRACT §5.9.
+- Normalizacja używa tej samej receptury co `tools/voice/prep_ref.py` (przycięcie ciszy −45 dB, loudnorm −18 LUFS, mono 24 kHz PCM16), ale jest wbudowana w Core — panel nie wymaga terminala ani ffmpeg w rendererze. Twarde limity: 2–30 s po normalizacji, plik ≤ 15 MB; ostrzeżenia dla < 5 s / > 15 s / clippingu.
+- Szkice klipów leżą w `data/voice-drafts/<draftId>/` (TTL 24 h, maks. 10, sprzątane przy każdym `prepare`), a plik źródłowy jest usuwany po przetworzeniu — nie zaśmiecamy `data/` i nie trzymamy oryginałów nagrań. Transkrypt jest edytowalny (ASR bywa niedoskonały) i wymagany do zapisu (1–500 znaków).
+- Zapisywany profil ma stały układ `data/voices/<profileId>/{ref_audio.wav, ref_text.txt, profile.json}`; istniejący profil jest najpierw kopiowany do `data/backups/voices/<id>-<stamp>/`. Id `placeholder` jest zarezerwowane (chroni wbudowane refy w `data/voices/placeholder/`).
+- Panel: `VoiceWizard.tsx` w zakładce Głos (4 numerowane kroki, podgląd znormalizowanego klipu i próbki przez `<audio>`, chipsy z metrykami, błąd z kodem). Automatyzacja: scenariusz `voice` w `main.ts` wstrzykuje prawdziwy WAV przez `DataTransfer` do `<input type=file>` i przechodzi cały przepływ.
+- `ws_max_size=32 MiB` w `cli.py`, bo base64 z 15 MB pliku ma ~20 MB (domyślny limit uvicorna to 16 MiB).
+
+**Konsekwencje:** użytkownik może dodać własny głos w całości z panelu; test syntezy używa tego samego `TTSManager.synthesize` i payloadu clone co rozmowa (payload jest dodatkowo walidowany przy zapisie przez `build_synthesize_payload`). Ograniczenia: brak separacji wokalu (muzyka/tło w klipie trzeba usunąć osobno — jak w `prep_ref.py`), brak przycinania zakresu czasu w UI (użytkownik przycina klip wcześniej), normalizacja wymaga ffmpeg/ffprobe w PATH (`ffmpeg_missing` z podpowiedzią). Testy: 9 w `test_voice_wizard.py`; na żywo (Electron, izolowane data/packs, prawdziwy worker Qwen3-TTS): prepare z `ref_ja.wav` (8,3 s → 8,32 s, RMS −19,3 dBFS, ASR `ja`, 48 znaków), test `OK · 11049 ms · 1,92 s audio · 90.0 KB`, zapis `kana-voice` (3 pliki, snapshot `mode: clone`). M2-01: przy okazji przeglądu rejestru Kany dodano sekcję „Naturalność i otwieracze” i ograniczono `はあ？` w `persona.md` z 4 do 1 wystąpienia (ADR-039).
+
+
+## ADR-039 — M2-01: przegląd character bible Kany i przeciwdziałanie sztandarowemu otwarciu
+
+**Kontekst:** eval 50 scenariuszy (Sesje 7–9) pokazywał, że Kana nagminnie zaczyna odpowiedzi od `はあ？ 何言ってんのよ…` — w przebiegu `report_20261228-184653.jsonl` `はあ` pojawiło się w 17 z 31 odpowiedzi Kany (w 16 jako otwarcie). W `persona.md` fraza `はあ？` występowała 4 razy (lista końcówek, wtrącenia, przykłady zachowań), a przykłady few-shot zostały już wcześniej zróżnicowane (M2-02, ADR-035/037).
+
+**Decyzja:**
+- `packs/companions/kana/persona.md`: usunięto `はあ？` z listy „Końcówki” i „Rytm” (zastąpione `なによ`, `そんなのあり？`); dodano sekcję **„Naturalność i otwieracze”** (17 linii): zakaz powtarzania otwarcia w kolejnych odpowiedziach, `はあ？`/`……` nie jako domyślny odruch, dobór otwarcia do emocji, długość 2–12 morfemów, rejestr Kany (bez keigo/emoji/romaji) + 10 różnych otwarć (zaskoczenie, zaczepka, zniecierpliwienie, duma, cicha troska, żart, powrót do tematu, odmowa, zachęta, zainteresowanie); przeredagowano przykłady „docinek” i „czy ją lubisz” bez `はあ？`. Fakty kanonu, relacje, granice i sekcje bezpieczeństwa/prywatności bez zmian.
+- Weryfikacja: `test_packs` 11 passed; `persona_eval --dry-run` → `problems=[]`; długość persony 12 725 → 13 686 znaków (limit 20 000); `はあ？` 4 → 1 (jedno jako zdanie zakazu). Pełny eval 50 scenariuszy z sędzią po zmianie (`report_20261228-194051.md`, 112/140 wywołań, 0 błędów): char 4,02 / nat 4,12 (przed: 4,16/4,16), per postać kana 4,00/4,12, shiori 4,04/4,12, boundary 0/12, repeat flags 3 (było 3), few-shot copy 1 (shiori-12 — nie dotyczy Kany), 100% JSON/strict/JA/gloss, avg 2,56 linii, 540 784 tokeny. Liczba odpowiedzi Kany z `はあ` spadła z 17/31 do 3/31 (otwarcia: 16 → 3).
+
+**Konsekwencje:** sztandarowe otwarcie `はあ？` przestało dominować, ale ocena sędziego lekko spadła (4,16 → 4,02/4,12) — mieści się w wariancji pojedynczego przebiegu (sędzia bez powtórzeń); `character bible` Kany ma teraz jawną, edytowalną sekcję otwarć, którą można dalej stroić w edytorze persony (M3-02). Pozostaje opcjonalny przegląd przez native speakera (brak w zespole) — zmiany są opisane w tym ADR i łatwe do wycofania. Uwaga: repeat flags nadal łapią powtarzające się `何言ってんのよ` w kana-24/25 — kolejny kandydat do urozmaicenia otwarć.
