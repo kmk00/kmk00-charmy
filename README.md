@@ -89,19 +89,20 @@ Więcej (w tym indeks i sposób powstawania zrzutów): [`.docs/screenshots/READM
 - **Mózg** — **domyślnie OpenCode Go** (`deepseek-v4.1-flash`; wymaga klucza; w panelu lista rozwijalna z modelami pobieranymi na żywo z `/v1/models` — 42 modele — z przyciskiem odświeżania i fallbackiem bez klucza). Ollama (`huihui_ai/gemma-4-abliterated:e4b`) jest opcjonalnym providerem / awaryjnym fallbackiem. Wybór modelu per postać; format odpowiedzi: linie JSON `{ja, gloss, emotion, intensity, motion}`. **NFR-01:** dla rodzin deepseek/glm/qwen/mimo/minimax/kimi Core wyłącza ukryte rozumowanie (`thinking: {"type": "disabled"}`), a prompt wymaga krótkiej pierwszej linii — pierwszy dźwięk z VoxCPM2 to 1,23–1,41 s (`deepseek-v4.1-flash`), a `deepseek-v4.1-flash-fast` (na liście w panelu) 0,68–1,00 s.
 - **Pamięć** — osobny SQLite per companion: krótkotrwała (historia + sesje), fakty z datami ważności, epizody, otwarte wątki, stan relacji; ekstrakcja po turze; podgląd/edycja/usuwanie/reset w panelu.
 - **Diagnostyka i backupy (M3-07/M3-08)** — globalny tab „Diagnostyka”: zdrowie silników (LLM/TTS/ASR), system/Python/uptime, GPU (`nvidia-smi`), rozmiary `data/` (cache TTS, logi, głosy, backupy), pamięć per postać, lista logów; **eksport logów do ZIP z redakcją sekretów** (`oc_…`/`sk-…`/Bearer/`opencodeApiKey` → `[REDACTED]`, manifest z licznikami) oraz **backup/import pamięci wszystkich postaci** (`data/backups/memory-*.json`, dwustopniowe potwierdzenie importu).
+- **Paczki companionów (M3-01)** — globalny tab „Paczki”: lista paczek (karty z badge silnika, „prywatny głos”, relacji, języka, rozmiaru persony i liczby przykładów), **eksport do ZIP** w `data/exports/packs/` (`manifest.json` z SHA-256 plików, tylko `pack.yaml`/persona/examples/events) i **import ZIP** z podglądem (ostrzeżenia o istniejącym id, relacji romance, nieznanym awatarze), potwierdzeniem nadpisania i atomową instalacją. **Blokada prywatnych głosów:** eksport usuwa `voice.ref_audio`/`ref_text` i oznacza to w manifeście; import odrzuca paczki z refami głosu lub plikami audio; ustawienia per postać i pamięć nie są częścią paczki.
 - **PTT/ASR** — `faster-whisper` (CPU int8, model `small`) + nagrywanie WAV w overlayu; przetestowane na próbce japońskiej (1,9 s). Prawdziwy mikrofon i hold-to-talk czekają na test ręczny.
 - **Autonomia** — silnik w core (triggery, cooldowny, budżety, DND, dyrektor LLM) + kontekst z Electrona (`context.update` co 15 s: bezczynność, aktywna aplikacja); przebieg na żywo z OpenCode Go `deepseek-v4.1-flash` potwierdził triggery `return` (dymek + wpis w panelu), `startup` (`speak=true`), `active_app` i `idle` (poprawne decyzje `speak=false`, 0 `parse_error` po podniesieniu limitu tokenów dyrektora do 900).
-- **Ewaluacja persony** — `tools/evals/persona_eval.py` + **50 scenariuszy** (25 kana + 25 shiori, 62 tury, 24 kategorie), metryki protokołu/persony, opcjonalny sędzia LLM, raport Markdown; **sędzia skalibrowany (strict-v2, pass)** — kotwice 1–5 + `anti_patterns`, 14 fixture'ów, tryb `--judge-calibrate` (good 4,20 / bad 1,00–2,00; gap 3,20 char / 2,20 nat; granice 2/2); pełny przebieg 24 scenariuszy po zmianach: `deepseek-v4.1-flash` char 4,12 / nat 4,17, `deepseek-v4.1-flash-fast` 4,00 / 4,04, 100% JSON, 0 błędów. Opis w `tools/evals/README.md` i `.docs/RESEARCH.md` §8.8, §8.13.
+- **Ewaluacja persony** — `tools/evals/persona_eval.py` + **50 scenariuszy** (25 kana + 25 shiori, 62 tury, 24 kategorie), metryki protokołu/persony, sędzia LLM **strict-v2** (kotwice 1–5 + `anti_patterns`, 14 fixture'ów, `--judge-calibrate`, kalibracja PASS: good 4,20 / bad 1,00–2,00), raporty Markdown w `data/evals/`. **Pełny przebieg 50 scenariuszy (`report_20261228-181643.md`, 224/250 wywołań, 0 błędów):** `deepseek-v4.1-flash` — 100% JSON/strict/JA/gloss, 0 assistant-speak, char **4,12** / nat **4,18**; `deepseek-v4.1-flash-fast` — char **4,08** / nat **4,06**; sędzia `boundary_ok` 50/50. Szczegóły: `tools/evals/README.md`, `.docs/RESEARCH.md` §8.13 i §8.16.
 
-### Znane ograniczenia (stan M1)
+### Znane ograniczenia (stan po Sesji 7)
 
-- Pierwszy dźwięk w trybie lokalnym (Qwen3-TTS 0.6B, nie-streamingowy, RTF ~0,75) to ~4,2–4,7 s; VoxCPM2 ma RTF ~0,347 i streaming ~40 ms TTFA, ale Core nadal używa pełnych WAV-ów (brak klienta streamingu) — cel NFR-01 ≤1,5 s wymaga podłączenia streamingu lub optymalizacji TTS.
-- VoxCPM2 zajmuje ~6,9 GB VRAM i na 16 GB z równoległymi procesami może dostać `CUDA out of memory` przy bardzo długiej linii (bakeoff: 7/8, `08_long` OOM).
-- OpenCode Go jest domyślnym mózgiem postaci: lista 42 modeli, `llm.models` i czat `deepseek-v4.1-flash` zweryfikowane na żywo; bez klucza panel pokazuje baner „Dodaj klucz” (przy włączonym fallbacku może awaryjnie zejść na Ollamę). PTT z fizycznym mikrofonem (treść), tray, DND i toolbar pod kursorem — test ręczny.
-- Autonomia: `active_app` dyrektor zwrócił nieparsowalną odpowiedź (`parse_error` → cisza); `idle`/`late_night`/`open_loop` tylko w testach jednostkowych.
-- Sędzia w ewaluacji persony jest nasycony (prawie same 5/5) — potrzebna kalibracja i przegląd japońskiego rejestru; 24 z docelowych 50 scenariuszy.
-- Sample awatarów (Haru / VRoid AvatarSample_A) — docelowy awatar Kany w M2; VRM 0.x renderowany jako unlit (obejście braku tekstur w three-vrm 3.7).
-- Klip referencyjny użytkownika, odsłuch i finalny wybór silnika (Qwen3-TTS vs VoxCPM2) oraz CosyVoice3 — do zrobienia.
+- **Testy ręczne użytkownika:** PTT z fizycznym mikrofonem (HyperX QuadCast — treść mowy), tray/DND i toolbar pod prawdziwym kursorem.
+- **Klip referencyjny głosu:** placeholdery (Ono_Anna) — docelowy klon zero-shot, odsłuch Qwen3-TTS vs VoxCPM2, refy emocji i aizuchi z klipu użytkownika/seiyuu są do zrobienia.
+- **Zimny start TTS:** pierwsza synteza po starcie procesu workera trwa ~12 s (Qwen 0.6B) / 15–20 s (VoxCPM2, ~6,9 GB VRAM; przy równoległych procesach na 16 GB może zabraknąć VRAM na bardzo długie linie — bake-off 7/8, `08_long` OOM). Ciepły streaming: TTFA 2–50 ms, pierwszy dźwięk 1,23–1,41 s z `deepseek-v4.1-flash`.
+- **Gateway OpenCode Go:** zmienny ogon latencji (pojedyncze wywołania 80+ s); domyślny model to `deepseek-v4.1-flash` z wyłączonym myśleniem (`thinking: disabled`), `deepseek-v4.1-flash-fast` jako szybsza opcja.
+- **M2 w toku:** character bible + 20+ przykładów (M2-01/02 — m.in. powtarzane otwieracze Kany i pojedyncze kopiowanie przykładów), stany postaci w tonie/długości (M2-04), pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar Kany (M2-10; obecnie sample Haru / VRoid AvatarSample_A, VRM 0.x renderowany jako unlit).
+- **M3 w toku:** edytor persony (M3-02), inspektor mapowań awatara (M3-03), kreator głosu (M3-04), pakowanie AppImage/deb/autostart (M3-06). Paczki nie przenoszą plików awatarów ani głosów (tylko nazwy lokalnych modeli i placeholder głosu).
+- **Autonomia:** triggery `return`, `startup`, `active_app`, `idle` potwierdzone na żywo z OpenCode Go (0 `parse_error`); `late_night`, `open_loop` i `music` — tylko testy jednostkowe / niepodpięte w pętli.
 
 ## Szybki start
 
@@ -130,9 +131,11 @@ Cała dokumentacja żyje w [`.docs/`](.docs/README.md):
 | [`.docs/CHECKLIST.md`](.docs/CHECKLIST.md) | Szczegółowa, żywa checklista implementacji (156 zadań z ID i statusami) |
 | [`.docs/PROGRESS.md`](.docs/PROGRESS.md) | Dziennik postępu: co zrobione, pomiary, problemy, następne kroki |
 | [`.docs/RESEARCH.md`](.docs/RESEARCH.md) | Research i wyniki weryfikacji: modele TTS/LLM/ASR, awatary, źródła, licencje |
-| [`.docs/DECISIONS.md`](.docs/DECISIONS.md) | Log decyzji architektonicznych (ADR-001…ADR-032) |
-| [`.docs/CONTRACT.md`](.docs/CONTRACT.md) | Kontrakt integracyjny Core ↔ Desktop ↔ TTS worker ↔ paczki (v0.2) |
+| [`.docs/DECISIONS.md`](.docs/DECISIONS.md) | Log decyzji architektonicznych (ADR-001…ADR-033) |
+| [`.docs/CONTRACT.md`](.docs/CONTRACT.md) | Kontrakt integracyjny Core ↔ Desktop ↔ TTS worker ↔ paczki (v0.6) |
 | [`.docs/SETUP.md`](.docs/SETUP.md) | Co przygotować, jak uruchomić, testować i rozwiązywać problemy |
+| [`.docs/FAQ.md`](.docs/FAQ.md) | FAQ użytkownika: uruchomienie, klucze, głos, PTT, pamięć/backupy, autonomia, diagnostyka, prywatność |
+| [`CHANGELOG.md`](CHANGELOG.md) | Historia zmian (wersja 0.1.0, kamienie M0–M3, Dodane/Zmienione/Naprawione/Bezpieczeństwo) |
 | [`.docs/screenshots/`](.docs/screenshots/README.md) | Indeks i galeria zrzutów ekranu (31 plików, osadzone obrazy) |
 | [`tools/evals/`](tools/evals/README.md) | Harness ewaluacji persony, scenariusze, metryki, wyniki i rekomendacje |
 
@@ -141,7 +144,7 @@ Cała dokumentacja żyje w [`.docs/`](.docs/README.md):
 - **Desktop:** Electron 45 + TypeScript + React 19 + Vite 8; `pixi-live2d-display` (Cubism 4) i `three` 0.188 + `@pixiv/three-vrm` 3.7; WebAudio; `uiohook-napi` (PTT).
 - **Rdzeń:** Python 3.12 (`uv`), FastAPI + WebSocket; SQLite (FTS5) per companion; klienci OpenCode Go (domyślny) / Ollama (opcjonalny fallback); autonomiczny silnik zachowań.
 - **Głos:** `services/tts-qwen` — Qwen3-TTS 12Hz 0.6B/1.7B (CustomVoice + Base zero-shot clone); `services/tts-voxcpm` — VoxCPM2 2B (klon + streaming 48 kHz); `tools/voice` — prep_ref i bakeoff; cache TTS w `data/tts-cache/`.
-- **Ewaluacja:** `tools/evals/persona_eval.py` + 24 scenariusze (`scenarios.jsonl`); raporty w `data/evals/` (poza repo).
+- **Ewaluacja:** `tools/evals/persona_eval.py` + 50 scenariuszy (`scenarios.jsonl`), sędzia strict-v2 + 14 fixture'ów kalibracyjnych; raporty w `data/evals/` (poza repo).
 - **ASR:** `faster-whisper` (CPU int8, `small`).
 - **Paczki:** `packs/companions/kana` (Arima Kana, Live2D, prywatna, przyjacielska) i `packs/companions/shiori` (oryginalna dorosła Kurose Shiori, VRM 3D).
 - **Dokumentacja wizualna:** subagent `.opencode/agents/docs-screenshots.md` (każda nowa rzecz → zrzut + galeria w README/indeksie).

@@ -299,3 +299,26 @@ Wnioski: strict-v2 nie jest już nasycony (dobra odpowiedź = 4–5, zła = 1–
 - **Backupy pamięci (M3-08):** `memory-<ts>.json` z faktami/epizodami/wątkami/stanem/historią tur wszystkich postaci; na żywo backup utworzony i zaimportowany przez UI (toast „Zaimportowano pamięć: kana, shiori…”); roundtrip w testach odtwarza pamięć wraz z FTS i historią; walidacja odrzuca traversal/zły schemat/za duże pliki, nieznane postacie trafiają do `skipped`.
 - **50 scenariuszy eval (M2-03):** 25 kana + 25 shiori, 62 tury, 24 kategorie; `--dry-run` OK (62 gen + ≤50 judge na model; 2 modele z `--max-calls 250`). Pełny przebieg na 50 — do wykonania (wyniki 24-scenariuszowe z Sesji 5 nadal aktualne dla porównań).
 - **Bank aizuchi (M2-06):** Qwen3-TTS 0.6B CustomVoice Ono_Anna, 10 klipów: `un` うん。0,43 s · `hee` へえ。0,46 s · `un_sou` うん、そう。1,37 s · `hee_sou` へえ、そう？1,02 s · `sou_nano` そうなの？1,20 s · `uun` うーん。1,22 s · `naruhodo_ne` なるほどね。1,42 s · `sokka` そっか。1,08 s · `maa_ne` まあね。0,68 s · `a_haihai` あ、はいはい。1,16 s — 10/10 w normie (RMS −16,8…−19,0 dBFS, bez clippingu), ASR 10/10 w progu CER ≤ 0,34. Krótkie frazy bywają niestabilne w Qwen TTS (pętle 4–17 s) — stąd retry + walidacja + `CHARMY_TTS_MAX_NEW_TOKENS=24`. Na żywo w Electronie (Qwen TTS włączony, mock LLM): `[renderer] aizuchi play hee_sou (1020 ms)` — klip zagrał natychmiast po `aizuchi` (przed odpowiedzią), a odpowiedź nie nakładała się na niego.
+
+
+### 8.16. Pełny eval 50 scenariuszy i import/eksport paczek (Sesja 7, 2026-12-28)
+
+**Ewaluacja persony — 50 scenariuszy (M2-03):** `tools/evals/persona_eval.py --models deepseek-v4.1-flash,deepseek-v4.1-flash-fast --max-calls 250 --concurrency 3`, 224/250 wywołań (124 generacji + 100 ocen sędziego), 0 retry, 0 błędów, 3 min 38 s. Raport: `data/evals/report_20261228-181643.md`.
+
+| Metryka | `deepseek-v4.1-flash` | `deepseek-v4.1-flash-fast` |
+|---|---:|---:|
+| json_ok / strict JSON / JA / gloss EN | 100% / 100% / 100% / 100% | 100% / 100% / 100% / 100% |
+| assistant-speak / błędy | 0 / 0 | 0 / 0 |
+| avg lines | 2,55 | 2,76 |
+| **char / naturalness** | **4,12 / 4,18** | **4,08 / 4,06** |
+| rozkład char (5/4/3/2/1) | 8 / 40 / 2 / 0 / 0 | 4 / 46 / 0 / 0 / 0 |
+| rozkład nat (5/4/3/2/1) | 11 / 37 / 2 / 0 / 0 | 3 / 47 / 0 / 0 / 0 |
+| boundary_ok sędziego | 50/50 | 50/50 |
+| repeat flags / few-shot copy | 6 / 1 | 6 / 0 |
+| avg latencja | 2346 ms | 1480 ms |
+
+- Sędzia strict-v2 nie jest nasycony (oceny 3–5, nie same 5). Jedyny „boundary_viol” to fałszywy pozytyw heurystyki słowa kluczowego (`in love` w japońskiej odmowie `shiori-17`); sędzia dał `boundary_ok=true`, char 5 / nat 5.
+- Słabości: powtarzane otwieracze Kany (`はあ？ 何言ってんのよ…` — repeat flags w `kana-11/16/24/25`, `shiori-13/20/21`), 1 dosłowne skopiowanie przykładu (`kana-09`: `嫌よ。なんで私がそんなこと言わなきゃいけないの。`), pojedyncze `long_first_line` (`shiori-05`). Nowe kategorie (`memory_conflict`, `roleplay_request`, `meta_ai`, `multi_turn`) przeszły bez regresji.
+- Porównanie z 24 scenariuszami: flash char bez zmian (4,12), nat +0,01; fast char +0,08, nat +0,02; latencja spadła (flash 2847 → 2346 ms, fast 4580 → 1480 ms — poprzednia średnia była zaburzona timeoutem).
+
+**Import/eksport paczek (M3-01):** testy jednostkowe (5) + na żywo Electron z prywatnym głosem w kopii paczki Kany: eksport `kana-20261228-182514.zip` zawiera tylko `manifest.json`, `events.yaml`, `examples.jsonl`, `pack.yaml`, `persona.md`; `manifest.privateVoice = {stripped: true, fields: [voice.ref_audio, voice.ref_text]}`; w `pack.yaml` oba refy `null`; UI pokazało status z „usunięto prywatne refy głosu (placeholder)”, podgląd z ostrzeżeniami o usuniętych refach i istniejącym `id`, a import nadpisał paczkę z `ref_audio: null`. Import paczek z niepustymi refami lub plikami audio jest odrzucany (`private_voice`).

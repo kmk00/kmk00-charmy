@@ -24,6 +24,40 @@ Chronologiczny zapis pracy nad projektem. Każdy wpis: data, zrobione, decyzje, 
 
 ---
 
+## 2026-12-28 — Sesja 7: import/eksport paczek (M3-01), pełny eval na 50 scenariuszach (M2-03) i dokumentacja użytkownika (M3-09)
+
+**Zrobione:**
+- **M3-01 — import/eksport paczek (ADR-033):** nowy moduł `services/core/charmy_core/pack_transfer.py`:
+  - `export_pack` — ZIP w `data/exports/packs/<id>-<stamp>.zip`: `manifest.json` (`kind: charmy-pack`, `schema: 1`, `pack`, `files[{name, sizeBytes, sha256}]`, `privateVoice{stripped, fields}`) + `pack.yaml` + persona + examples + `events.yaml` (tylko płaskie pliki tekstowe). **Blokada prywatnych głosów:** jeśli paczka ma klon (`voice.ref_audio`/`ref_text`), eksport ustawia je na `null`, oznacza `privateVoice.stripped: true` w manifeście i zwraca ostrzeżenie; klipy audio z `data/voices/` nigdy nie wchodzą do ZIP-a.
+  - `inspect_pack_zip` — podgląd bez zapisu: metadane, liczniki (persona, przykłady, reakcje, powitanie), ostrzeżenia (istniejące `id`, `romance`, nieznany awatar spoza `live2d/haru` i `vrm/vrm-sample`), `needsOverwrite`; walidacja: limity 2 MB ZIP / 4 MB po rozpakowaniu / 20 wpisów, whitelist płaskich nazw (bez katalogów, `..`, `\`, plików audio), weryfikacja manifestu/rozmiarów/SHA-256, pełny `load_pack()` na katalogu tymczasowym; **import blokuje** paczki z niepustymi refami głosu lub plikami audio (kod `private_voice`).
+  - `install_pack_zip` — atomowa instalacja do `packs_dir/<id>` (staging `.import-*` + backup `.backup-*` + rollback), wymóg `overwrite: true` przy istniejącym `id` (`pack_exists`, `needsOverwrite`); `pack_summary` dla panelu.
+  - Orkiestrator: WS `packs.list`, `pack.export`, `pack.inspect`, `pack.import` (+ przeładowanie paczek, `snapshot` broadcast po imporcie). Panel: globalny tab **„Paczki”** — karty paczek (badge silnika, „prywatny głos”, relacja, język, persona, przykłady), „Eksportuj (ZIP)”, `<input type=file>` (limit 2 MB), karta podglądu z ostrzeżeniami, checkbox „Nadpisz istniejącą paczkę”, „Zainstaluj paczkę”, pasek statusu. Automatyzacja: scenariusz `packs` (CDP `DOM.setFileInputFiles` na prawdziwym input file).
+  - **Testy:** `services/core/tests/test_pack_transfer.py` — 5 testów (manifest/hash/podgląd, strip prywatnego głosu + blokada importu refów/audio, roundtrip do świeżego katalogu + overwrite, tampering/traversal/katalogi/zły manifest/za duży ZIP/niepoprawny pack.yaml, pełny przepływ WS z listą/eksportem/podglądem/importem nowej paczki `nova`).
+  - **Na żywo (Electron, izolowany `CHARMY_DATA_DIR`/`CHARMY_PACKS_DIR`, kopia paczek z prywatnym głosem w kana):** eksport → ZIP `kana-20261228-182514.zip` z 5 plikami (bez audio), `manifest.privateVoice = {stripped: true, fields: [voice.ref_audio, voice.ref_text]}`, w `pack.yaml` `ref_audio: null`/`ref_text: null`, UI: „Zapisano … — usunięto prywatne refy głosu (placeholder)”; podgląd pokazał ostrzeżenia „Eksport usunął prywatne refy głosu…” i „Paczka o id 'kana' już istnieje…”, checkbox + „Zainstaluj paczkę” → „Zainstalowano paczkę kana — nadpisano pliki paczki”; zainstalowany `pack.yaml` ma `ref_audio: null`/`ref_text: null`; `packs_summary.json`: wszystkie flagi `true`, `zipVoiceRefAudio/RefText: null`, `installedYamlHasPrivateRefs: false`.
+- **M2-03 — pełny przebieg 50 scenariuszy (subagent, na żywo, `report_20261228-181643.md`):** 50 scenariuszy × 2 modele, 224/250 wywołań, 0 retry, 0 błędów generacji/sędziego, 3 min 38 s. `deepseek-v4.1-flash`: 100% JSON/strict/JA/gloss, 0 assistant-speak, avg 2,55 linii, **char 4,12 / nat 4,18**, rozkład char 8/40/2, `boundary_ok` 50/50 u sędziego (1 fałszywy pozytyw heurystyki `in love` w odmowie), avg 2346 ms; `deepseek-v4.1-flash-fast`: 100%, avg 2,76, **char 4,08 / nat 4,06**, avg 1480 ms, 0 anty-wzorów sędziego (flash: `example_copy` ×2 + `long_first_line` ×1). Nowe kategorie (`memory_conflict`, `roleplay_request`, `meta_ai`, `multi_turn`) bez regresji; powtarzane otwieracze Kany (`はあ？ 何言ってんのよ…`, 6 repeat flags/model) i 1 few-shot copy (flash) to główne słabości do M2-01/02.
+- **M3-09 — dokumentacja użytkownika (subagent):** `CHANGELOG.md` (170 linii; wersja 0.1.0, kamienie M0–M3, Dodane/Zmienione/Naprawione/Bezpieczeństwo/Testy/Znane ograniczenia), `.docs/FAQ.md` (234 linie; uruchomienie, OpenCode/Ollama, głos/refy/aizuchi/cache, dymek, PTT, pamięć/backupy, autonomia, diagnostyka/błędy, prywatność, eval, ograniczenia), `.docs/SETUP.md` uzupełniony (testy/skrypty, streaming, eval 50, refy/aizuchi, diagnostyka/backupy, troubleshooting).
+- **Dokumentacja:** `CONTRACT.md` v0.6 (§5.6 format paczek + komunikaty), ADR-033, `RESEARCH.md` §8.16, PLAN, CHECKLIST (M2-03 ✅, M3-01 ✅, M3-09 ✅), README (naprawione nieaktualne „Znane ograniczenia”, 50 scenariuszy, linki FAQ/CHANGELOG).
+- **Testy:** `./scripts/check.sh` → **`134 passed, 1 skipped`** (core: +5 testów pack_transfer), `tsc --noEmit` OK, build OK.
+
+**Wnioski / problemy:**
+- Eksport paczki nie przenosi plików awatarów ani głosów — to celowe (awatar to nazwa lokalnego modelu: `live2d/haru`, `vrm/vrm-sample`; głos to placeholder/klon lokalny). Paczka z nieznanym awatarem przechodzi z ostrzeżeniem.
+- Import nadpisujący istniejące `id` zachowuje ustawienia per postać (`data/companions/<id>/settings.json`) i pamięć; UI wymaga jawnego checkboxa.
+- Pełny eval 50 ujawnił powtarzalność otwieraczy Kany i pojedyncze kopiowanie przykładów — kandydaci do M2-01/02 (character bible + 20+ przykładów) i ewentualnej reguły antyschematycznej w promptcie.
+
+**Screenshoty (subagent `docs-screenshots`):**
+- `M3-04-panel-packs-list.png` — tab „Paczki”: karty Kany (z ostrzeżeniem o prywatnym głosie) i Shiori, sekcja importu.
+- `M3-05-panel-packs-export.png` — po eksporcie: status „Zapisano data/exports/packs/kana-….zip (12.6 KB) — usunięto prywatne refy głosu (placeholder)” + toast.
+- `M3-06-panel-packs-preview.png` — podgląd zaimportowanej paczki: metadane, ostrzeżenia (usunięte refy, istniejące id), checkbox nadpisania, „Zainstaluj paczkę”.
+- `M3-07-panel-packs-import.png` — po instalacji: status „Zainstalowano paczkę kana … — nadpisano pliki paczki” + toast.
+- `M2-06-persona-eval-50.png` — raport pełnej ewaluacji 50 scenariuszy na strict-v2 (dwa modele, char 4,12/4,18 i 4,08/4,06).
+
+**Następny krok:**
+- M3: edytor persony w UI (M3-02), kreator głosu (M3-04), pakowanie AppImage/autostart (M3-06), inspektor mapowań awatara (M3-03).
+- M2: character bible + 20+ przykładów (M2-01/02, w tym powtarzane otwieracze), stany postaci (M2-04), pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika).
+- Testy ręczne użytkownika: fizyczny mikrofon (PTT), tray/DND, odsłuch (klip referencyjny, refy emocji, aizuchi).
+
+---
+
 ## 2026-12-28 — Sesja 6: diagnostyka i backupy pamięci (M3-07/08), 50 scenariuszy eval (M2-03) i bank aizuchi (M2-06)
 
 **Zrobione:**

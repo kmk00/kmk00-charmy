@@ -1,6 +1,6 @@
 # Setup — co przygotować i jak uruchomić
 
-Stan na 2026-12-28 (po Sesji 2). Projekt jest w fazie M1: działa pionowy wyciek „tekst/PTT → japoński głos → dymek → pamięć → Live2D/VRM”. Część rzeczy wymaga jeszcze testów ręcznych (patrz [`CHECKLIST.md`](CHECKLIST.md)).
+Stan na 2026-12-28 (po Sesji 6). M0 ✅, pionowy wycinek M1 działa („tekst/PTT → japoński głos → dymek → pamięć → Live2D/VRM”), M2 i M3 są w toku. Część rzeczy wymaga jeszcze testów ręcznych (patrz [`CHECKLIST.md`](CHECKLIST.md)). Najczęstsze pytania: [`FAQ.md`](FAQ.md); historia zmian: [`../CHANGELOG.md`](../CHANGELOG.md).
 
 ---
 
@@ -8,7 +8,7 @@ Stan na 2026-12-28 (po Sesji 2). Projekt jest w fazie M1: działa pionowy wyciek
 
 | Rzecz | Do czego | Kiedy | Jak |
 |---|---|---|---|
-| Klip referencyjny głosu | Zero-shot klon w TTS i bake-off | M0/M2 (mile widziany) | 8–15 s czystej mowy jednej osoby, bez muzyki; WAV/FLAC/MP3; **transkrypt po japońsku** w pliku `.txt`. Opcjonalnie 2–3 dodatkowe klipy na emocje (zły, złośliwy, miękki). Wrzuć do `data/voices/<nazwa>/refs/` (poza repo) |
+| Klip referencyjny głosu | Zero-shot klon w TTS i bake-off | M0/M2 — **nadal do dostarczenia** | 8–15 s czystej mowy jednej osoby, bez muzyki; WAV/FLAC/MP3; **transkrypt po japońsku** w pliku `.txt`. Opcjonalnie 2–3 dodatkowe klipy na emocje (zły, złośliwy, miękki). Przygotuj `tools/voice/prep_ref.py`, wrzuć do `data/voices/<nazwa>/` (poza repo) i podaj ścieżkę + transkrypt w Ustawieniach postaci → Głos |
 | Klucz OpenCode | Mózg w chmurze — **domyślny provider postaci** (Go lub Console pay-as-you-go) | teraz (domyślny) | Konto na <https://opencode.ai/console> → subskrypcja Go ($10/mc) lub balance → personal API key. Klucz wpiszesz w panelu: Ustawienia globalne → Mózg i API. Uwaga: Go jest zaprojektowane pod agentów kodujących — możliwe limity przy companionie; awaryjnie Ollama |
 | Ollama | Mózg lokalny — opcjonalny tryb/fallback (nie jest już domyślny) | opcjonalnie | Usługa na `127.0.0.1:11434`; użyj, jeśli wybierzesz provider Ollama w Ustawieniach postaci → Mózg (np. `huihui_ai/gemma-4-abliterated:e4b`; `ollama pull huihui_ai/gemma-4-abliterated:e4b`). `mistral:latest` jest słabym fallbackiem (nie trzyma formatu JSON) |
 | Decyzja o docelowym awatarze Kany | Zamiast sample w M2 | M2 | VRM z VRoid Studio (darmowo) **albo** zlecony model Live2D (koszt czasowo-pieniężny) |
@@ -49,7 +49,7 @@ uv run --project services/core charmyd          # nasłuchuje na 127.0.0.1:<loso
 
 ### 3.2. Workery TTS (Qwen3-TTS, VoxCPM2)
 
-Workery są uruchamiane automatycznie przez rdzeń przy pierwszej syntezie, zgodnie z polem `voice.engine` postaci (`qwen3-tts` — domyślne, albo `voxcpm2`). Przy zmianie silnika rdzeń wyładowuje poprzedni model i zatrzymuje proces, żeby zwolnić VRAM. Pierwsza synteza trwa ~9–20 s (ładowanie modelu + rozgrzewka), kolejne ~3,5–4,3 s na krótką linię (Qwen 0.6B).
+Workery są uruchamiane automatycznie przez rdzeń przy pierwszej syntezie, zgodnie z polem `voice.engine` postaci (`qwen3-tts` — domyślne, albo `voxcpm2`). Przy zmianie silnika rdzeń wyładowuje poprzedni model i zatrzymuje proces, żeby zwolnić VRAM. Pierwsza synteza Qwen trwa ~9–20 s (ładowanie modelu + rozgrzewka), kolejne ~3,5–4,3 s na krótką linię (Qwen 0.6B). VoxCPM2 startuje zimno 15–20 s (pierwsza kiedykolwiek kompilacja `torch.compile` ~45 s, cache'owana), a potem strumieniuje z TTFA ~30–50 ms. Przed pierwszym startem warto raz zsynchronizować środowiska: `uv sync --project services/tts-qwen` i (dla VoxCPM2) `uv sync --project services/tts-voxcpm`.
 
 Powtarzane linie (powitania, reakcje, testy głosu) są serwowane z cache dyskowego `data/tts-cache/` bez wołania workera — `CHARMY_TTS_CACHE=0` wyłącza cache, `rm -rf data/tts-cache` go czyści.
 
@@ -81,7 +81,7 @@ curl -s -X POST http://127.0.0.1:8766/synthesize -H 'Content-Type: application/j
 - Benchmark (wymaga działającego workera na `127.0.0.1:8766`):
   `uv run --project services/tts-voxcpm python services/tts-voxcpm/bench.py --worker-url http://127.0.0.1:8766 --worker-pid <pid> --out-dir data/voices/voxcpm-samples --suite required`
 - Wyniki: `data/voices/voxcpm-samples/report.md` (suite `required`) i `data/voice-bakeoff/voxcpm_report.md` (suite `bakeoff`) — poza repo.
-- W panelu: Ustawienia postaci → Głos → „Silnik TTS” → `VoxCPM2 (lokalnie, klon z klipu)`. `POST /unload` zwalnia ~7 GB VRAM; po zmianie silnika poprzedni worker jest zatrzymywany automatycznie.
+- W panelu: Ustawienia postaci → Głos → „Silnik TTS” → `VoxCPM2 (lokalnie, klon z klipu)`. `POST /unload` zwalnia ~7 GB VRAM; po zmianie silnika poprzedni worker jest zatrzymywany automatycznie. Streaming jest wpięty end-to-end (`audio.stream.*` → WebAudio); `CHARMY_TTS_STREAM=0` wraca do pełnych WAV-ów. Refy emocji (`data/voices/placeholder/emotions/`) są wykrywane automatycznie po polu `emotion` linii (sekcja 3.7).
 
 ### 3.3. Aplikacja desktop (Electron)
 
@@ -97,15 +97,22 @@ npm run start:fast          # build main + vite build + electron .
 - Panel startowy: karty postaci, „Ustawienia globalne”, „Ustawienia postaci”. Overlay: awatar + dymek; po najechaniu dolną częścią okna pojawia się toolbar (💬 tekst, 🎤 PTT, ⚙ panel). Globalny hotkey PTT: domyślnie **F9** (przytrzymaj, mów, puść) — konfigurowalny w panelu.
 - W zamkniętym panelu aplikacja zostaje w tray (ikona). „Zakończ Charmy” w tray zamyka rdzeń i workery.
 
-### 3.4. Testy
+### 3.4. Testy i skrypty
 
 ```bash
+./scripts/run.sh                                # build + start Electrona (sam startuje rdzeń)
+./scripts/dev.sh                                # rdzeń + Vite HMR (5273) + Electron (autonomia wyłączona domyślnie)
 ./scripts/check.sh                              # pytest + typecheck + build
-uv run --project services/core pytest -q        # 106 passed, 1 skipped (stan 2026-12-28, po Sesji 2)
+uv run --project services/core pytest -q        # 129 passed, 1 skipped (130 testów, stan 2026-12-28, po Sesji 6)
 cd apps/desktop && npx tsc --noEmit -p tsconfig.json
 ```
 
+- `scripts/check.sh` uruchamia `pytest` w `services/core`, `tsc --noEmit` i build main + Vite w `apps/desktop`. Testy core nie wymagają sieci, Ollamy ani GPU (mock LLM, atrapy workerów TTS).
+- `scripts/dev.sh` ustawia `CHARMY_AUTONOMY_DISABLE=1` domyślnie (nadpisz, jeśli chcesz autonomiczne odzywki w dev); logi: `data/logs/core.dev.log`, `data/logs/vite.dev.log`.
+
 ### 3.5. Zrzuty ekranu / E2E (automatyzacja)
+
+Skrót: `./scripts/shoot.sh [katalog_wyjsciowy] [scenariusz]` (domyślnie `/tmp/charmy-shots` i `m1`; scenariusze: `m1`, `interact`, `autonomy`, `ptt`, `stream`, `diagnostics`, `panel`). Skrypt startuje rdzeń, jeśli nie działa (`CHARMY_AUTONOMY_DISABLE=1`), buduje desktop i uruchamia Electron z `CHARMY_AUTO_QUIT=1`. Wymaga X11, GPU dla TTS i działającego mózgu zgodnie z ustawieniami paczek (domyślnie OpenCode Go z kluczem; `interact` dodatkowo `xdotool`). Ręcznie:
 
 ```bash
 # rdzeń musi działać (lub pozwól Electronowi go wystartować: usuń CHARMY_NO_SPAWN)
@@ -121,6 +128,7 @@ CHARMY_NO_SPAWN=1 CHARMY_SHOT_DIR=/tmp/charmy-autonomy CHARMY_SHOT_SCENARIO=auto
 - Scenariusz `m1`: `M1-01-panel.png`, `M1-02-overlay-greeting.png`, …, `M1-09-panel-global.png` oraz `events.json`.
 - Scenariusz `interact` (wymaga `xdotool`, `CHARMY_SHOT_INTERACTIVE=1`): poke w policzek, przeciągnięcie okna, potrójny klik (pat) — zrzuty `M1-10-overlay-kana-poke.png`, `M1-11-…-drag.png`, `M1-12-…-pat.png`, `M1-13-panel-after-interactions.png` + `events.json`.
 - Scenariusz `autonomy`: wymusza triggery `return`/`active_app`/`idle` przez `context.update` i zapisuje dymek autonomii (`M1-10-overlay-kana-autonomy.png`), panel (`M1-11-panel-autonomy.png`) i `autonomy_summary.json`.
+- Scenariusze dodatkowe: `ptt` (hotkey `F9` + przycisk 🎤, `ptt_summary.json`), `stream` (VoxCPM2 + mock LLM: strumień i cache, `stream_summary.json`), `diagnostics` (klika przyciski w tabie Diagnostyka: eksport logów i backup/import pamięci, `diagnostics_summary.json`), `panel` (sam zrzut panelu).
 - W trybie automatyzacji overlay jest domyślnie click-through, toolbar się nie pokazuje, a okno nie przeszkadza w pracy (wyjątek: `interact` z `CHARMY_SHOT_INTERACTIVE=1`).
 - Zrzuty overlayu mają kanał alfa; do dokumentacji składamy je na ciemnym tle: `magick -size 560x760 radial-gradient:'#3b2c5c'-'#101120' bg.png shot.png -composite out.png`.
 - **Dokumentacja wizualna:** każdą nową rzecz screenshotuje i osadza w README/indeksie dedykowany subagent `docs-screenshots` (`.opencode/agents/docs-screenshots.md`) — patrz `CONTRIBUTING.md`.
@@ -131,13 +139,42 @@ CHARMY_NO_SPAWN=1 CHARMY_SHOT_DIR=/tmp/charmy-autonomy CHARMY_SHOT_SCENARIO=auto
 # sprawdzenie paczek/klucza/scenariuszy bez sieci (klucz tylko zamaskowany)
 uv run --project services/core python tools/evals/persona_eval.py --dry-run
 
-# pełny przebieg (dwa modele OpenCode Go, 24 scenariusze, sędzia LLM; raporty w data/evals/)
+# kalibracja sędziego (14 fixture'ów = 14 wywołań; bez generacji czatu)
+uv run --project services/core python tools/evals/persona_eval.py --judge-calibrate \
+  --judge-model deepseek-v4.1-flash --out data/evals
+
+# pełny przebieg (dwa modele OpenCode Go, 50 scenariuszy = 224 wywołania, sędzia LLM; raporty w data/evals/)
 uv run --project services/core python tools/evals/persona_eval.py \
-  --models deepseek-v4.1-flash,glm-5.3-flash --companions kana,shiori --out data/evals --concurrency 2
+  --models deepseek-v4.1-flash,glm-5.3-flash --companions kana,shiori \
+  --out data/evals --max-calls 250 --concurrency 2
 ```
 
-- Wymaga klucza `opencodeApiKey` w `data/secrets.json` lub `OPENCODE_API_KEY`; klucz nigdy nie trafia do raportu (maskowany).
-- Wyniki, metryki, wnioski i ograniczenia: `tools/evals/README.md`; opis w `.docs/RESEARCH.md` §8.8.
+- Wymaga klucza `opencodeApiKey` w `data/secrets.json` lub `OPENCODE_API_KEY` (env obsługuje skrypt ewaluacji; rdzeń aplikacji czyta klucz z panelu/`data/secrets.json`); klucz nigdy nie trafia do raportu (maskowany).
+- 50 scenariuszy (25 `kana` + 25 `shiori`, 62 tury, 24 kategorie). Pełny przebieg 2 modeli z sędzią to 124 generacje + ≤100 ocen = **224 wywołania** — domyślny limit `--max-calls 120` nie wystarczy, użyj `--max-calls 250`. Jeden model z sędzią = 112 wywołań. `--no-judge` liczy tylko metryki deterministyczne; `--from-results <json>` odtwarza raport bez sieci.
+- Sędzia strict-v2 (kotwice 1–5, `anti_patterns`, domyślnie `--judge-max-tokens 2500`); generacja wysyła `thinking: disabled` dla wspieranych rodzin (jak produkcja).
+- Wyniki, metryki, wnioski i ograniczenia: `tools/evals/README.md`; opis w `.docs/RESEARCH.md` §8.8/8.13; skrót w [`FAQ.md`](FAQ.md).
+
+### 3.7. Refy emocji i aizuchi — skrypty głosu (`tools/voice`)
+
+- `tools/voice/prep_ref.py` — przygotowanie klipu referencyjnego (cięcie, trim ciszy, loudnorm −18 LUFS, mono 24 kHz PCM16):
+  `python tools/voice/prep_ref.py INPUT OUTPUT.wav [--start S] [--end E] [--target-lufs -18] [--keep-silence] [--no-loudnorm]`.
+- `tools/voice/emotion_refs.py` — 4 placeholderowe refy emocji VoxCPM2 (`neutral`, `teasing`, `angry`, `soft`) + walidacja na VoxCPM2; generacja wymaga Qwen3-TTS **1.7B** (`instruct`, 0.6B go ignoruje). Workery uruchamiasz i zatrzymujesz ręcznie — najpierw Qwen na wolnym porcie (np. 51901), `POST /unload` i stop, dopiero potem VoxCPM2 (np. 51902), żeby nie zabrakło VRAM na 16 GB. Wyniki: `data/voices/placeholder/emotions/` (`<bucket>.wav` + `.txt`, `manifest.json`, `bench_report.md`).
+- `tools/voice/aizuchi.py` — 10 krótkich jp. wtrąceń per profil (`kana`, `shiori`) z retry i walidacją ASR (długość 0,4–1,5 s, RMS, clipping, CER ≤ 0,34). `--start-worker` sam uruchamia i zatrzymuje Qwen 0.6B; `--skip-existing` waliduje istniejące klipy bez workera. Wyniki: `data/voices/placeholder/aizuchi/<profil>/` + `bench_report.md`. Rdzeń odtwarza aizuchi natychmiast na starcie tury; `CHARMY_AIZUCHI=0` wyłącza.
+- `tools/voice/bakeoff.py` — 8 stałych zdań japońskich na Qwen (clone/custom, wymaga workera Qwen). `services/tts-voxcpm/bench.py` — suite `required`/`bakeoff` (wymaga workera VoxCPM2).
+- Pełne flagi, przykłady i wyniki: [`../tools/voice/README.md`](../tools/voice/README.md), [`../services/tts-voxcpm/README.md`](../services/tts-voxcpm/README.md), `services/tts-qwen/README.md` oraz [`FAQ.md`](FAQ.md).
+
+```bash
+# najprostsze odświeżenie banku aizuchi (sam startuje i zatrzymuje worker)
+uv run --project services/core python tools/voice/aizuchi.py --start-worker
+```
+
+### 3.8. Diagnostyka, backupy pamięci i prywatność
+
+- **Globalny tab „Diagnostyka”** (Ustawienia globalne → Diagnostyka): system/Python/platforma/uptime, GPU (`nvidia-smi`; wyłączane `CHARMY_GPU_PROBE=0`), rozmiary `data/` (razem, cache TTS, logi, głosy, backupy + eksporty), zdrowie silników LLM/TTS/ASR, tabela postaci (fakty aktywne, epizody, wątki, rozmiar DB), lista logów i backupów oraz przyciski „Odśwież”, „Eksportuj logi (ZIP)”, „Backup pamięci”.
+- **Eksport logów (ZIP):** `data/exports/logs-<ts>.zip` + `manifest.json`; znane wartości z `data/secrets.json`/`OPENCODE_API_KEY` oraz wzorce `oc_…`, `sk-…`, `Bearer …`, `"opencodeApiKey"` są redagowane do `[REDACTED]`; pliki binarne pomijane, pliki > 2 MB ucinane; `secrets.json` nigdy nie trafia do paczki.
+- **Backupy pamięci:** `data/backups/memory-<ts>.json` (fakty, epizody, otwarte wątki, stan relacji, historia tur; embeddingi nie są eksportowane, FTS5 przebudowywany przy imporcie). Import z listy w Diagnostyce **zastępuje** pamięć postaci z backupu (bez merge) i wymaga dwustopniowego potwierdzenia; walidacja nazwy (basename w `data/backups`), rozmiaru ≤ 20 MB i `schema: 1`; nieznane postacie są pomijane. Lista pokazuje 20 najnowszych backupów.
+- **Logi:** `data/logs/core.log`, `desktop.log`, `tts-worker.log`, `latency.jsonl`, `autonomy.jsonl`, opcjonalnie `ptt-debug.wav` (`CHARMY_PTT_DEBUG=1`); w `dev.sh` także `core.dev.log` i `vite.dev.log`.
+- **Prywatność:** klucz w `data/secrets.json` (0600), dane/klipy/pamięć w `data/` poza gitem; do chmury (OpenCode Go) trafia tylko tekst promptu. Szczegóły: `.docs/PROJECT.md` §15, `.docs/CONTRACT.md` §5.5, [`FAQ.md`](FAQ.md).
 
 ---
 
@@ -148,20 +185,25 @@ uv run --project services/core python tools/evals/persona_eval.py \
 3. Rozmawiaj: przytrzymaj **F9** i mów (PTT) albo kliknij 💬 na toolbarze i wpisz tekst. Odpowiedź: japoński głos, dymek EN/PL/JA (Ustawienia postaci → Dymek), emocja i ruch postaci.
 4. W „Ustawienia postaci” zmienisz język dymka, głos (placeholder / klon z klipu), mózg (domyślnie OpenCode Go + model, opcjonalnie Ollama), autonomię i pamięć.
 5. Jeśli wybierzesz OpenCode Go bez klucza, panel pokaże baner „Dodaj klucz” (Ustawienia globalne → Mózg i API) i przykładową listę modeli. Z zapisanym kluczem lista modeli w Ustawienia postaci → Mózg jest pobierana na żywo z `/v1/models` (przycisk „↻ Odśwież”, status „Pobrano N modeli z OpenCode Go”).
+6. W **Ustawieniach globalnych → Diagnostyka** sprawdzisz stan silników, GPU i dysku, wyeksportujesz zredagowane logi (ZIP) i zrobisz backup/import pamięci. Otwarte testy ręczne (fizyczny mikrofon PTT, tray/DND, odsłuch klipu referencyjnego i refów) opisuje [`FAQ.md`](FAQ.md) i [`CHECKLIST.md`](CHECKLIST.md).
 
 ---
 
 ## 5. Rozwiązywanie problemów
 
-- **Panel pokazuje „Core offline” / „Łączenie z rdzeniem…”** — sprawdź `data/logs/desktop.log` i `data/logs/core.log`; upewnij się, że `uv` jest dostępne i `uv sync --project services/core --extra asr` przeszło. Możesz uruchomić rdzeń ręcznie (`uv run --project services/core charmyd`) i odpalić Electron z `CHARMY_NO_SPAWN=1`.
+- **Panel pokazuje „Core offline” / „Łączenie z rdzeniem…”** — sprawdź `data/logs/desktop.log` i `data/logs/core.log`; upewnij się, że `uv` jest dostępne (`PATH`, `/usr/bin/uv`, `~/.local/bin/uv` lub `CHARMY_UV`) i `uv sync --project services/core --extra asr` przeszło. Możesz uruchomić rdzeń ręcznie (`uv run --project services/core charmyd`) i odpalić Electron z `CHARMY_NO_SPAWN=1`.
+- **Brak `uv`** — rdzeń i workery TTS nie wystartują (w logach „Nie znaleziono polecenia `uv`”); zainstaluj `uv` i zsynchronizuj środowiska (`uv sync --project services/core --extra asr`, `uv sync --project services/tts-qwen`, opcjonalnie `services/tts-voxcpm`). Nie używaj systemowego Pythona 3.14.
 - **„Model … nie jest dostępny w Ollama”** — dotyczy tylko, gdy w Ustawieniach postaci → Mózg wybrano provider Ollama. Domyślnie postacie używają OpenCode Go (`deepseek-v4.1-flash`); sprawdź klucz API i połączenie. Dla Ollama sprawdź `ollama list` i albo pobierz model, albo zmień model w panelu.
-- **Pierwsza odpowiedź trwa ~10–20 s** — worker TTS ładuje model; kolejne linie ~3,5–4,3 s (Qwen) albo ~1–2 s (VoxCPM2). Brak `flash-attn` i streamingu w kliencie Core — patrz `RESEARCH.md` §8. Powtarzane linie powinny trafić do `data/tts-cache/`; jeśli nie chcesz cache, ustaw `CHARMY_TTS_CACHE=0`.
+- **Pierwsza odpowiedź trwa dłużej** — worker TTS ładuje model: Qwen 9–20 s, VoxCPM2 15–20 s (pierwsza kompilacja `torch.compile` ~45 s). Kolejne linie: Qwen ~3,5–4,3 s, VoxCPM2 ze streamingiem pierwszy chunk ~30–50 ms (ciepły E2E z OpenCode Go 1,23–1,41 s). Powtarzane linie trafiają do `data/tts-cache/`; `CHARMY_TTS_CACHE=0` wyłącza cache. Brak `flash-attn` — patrz `RESEARCH.md` §8.
+- **TTS timeout** — sprawdź `data/logs/tts-worker.log` (pierwszy start może pobierać model HF); limity startu/syntezy: `CHARMY_TTS_START_TIMEOUT_S` (150 s) i `CHARMY_TTS_TIMEOUT_S` (180 s).
 - **Pełne logi/historię ewaluacji persony** znajdziesz w `tools/evals/README.md`; raporty z przebiegów lądują w `data/evals/` (poza repo). `uv run --project services/core python tools/evals/persona_eval.py --dry-run` sprawdza paczki/klucz/scenariusze bez sieci.
-- **VoxCPM2: `CUDA out of memory` na długiej linii** — model 2B zajmuje ~7 GB VRAM; w teście bake-offu linia 08_long (bardzo długa) nie zmieściła się przy współdzielonym GPU (16 GB). Użyj krótszych linii, zwolnij VRAM (`POST /unload` lub wyłącz inny worker) albo zostań przy Qwen3-TTS 0.6B. VoxCPM2 nie ma wbudowanych głosów — w trybie placeholder używa `data/voices/placeholder/ref_ja.wav`.
-- **Głos brzmi jak placeholder, nie jak seiyuu** — paczka używa wbudowanego głosu Ono_Anna; w Ustawienia postaci → Głos ustaw tryb „Klon zero-shot z klipu” i podaj `refAudio` (ścieżka) + `refText` (transkrypt). Klip umieść w `data/voices/`.
-- **PTT nie nagrywa** — sprawdź mikrofon w systemie i uprawnienia; błąd mikrofonu pokaże się w dymku. Hotkey wymaga X11 (`uiohook-napi`); w razie problemów użyj przycisku 🎤 na toolbarze.
+- **VoxCPM2: `CUDA out of memory` na długiej linii** — model 2B zajmuje ~7 GB VRAM (Qwen 0.6B ~4,9–5,4 GB); na 16 GB z równoległymi workerami/Ollamą/innymi procesami GPU oraz przy bardzo długiej linii (bakeoff `08_long`) może zabraknąć VRAM. Użyj krótszych linii, zwolnij VRAM (`POST /unload`, zmiana silnika w panelu, zatrzymanie równoległego workera), `CHARMY_VOXCPM_OPTIMIZE=0` albo zostań przy Qwen3-TTS 0.6B. VoxCPM2 nie ma wbudowanych głosów — w trybie placeholder używa `data/voices/placeholder/ref_ja.wav` (albo refów emocji).
+- **VoxCPM2: błąd `torch.jit` / `libtorchaudio.so`** — niezgodność torch/torchaudio po aktualizacjach; uruchom `uv sync --project services/tts-voxcpm` (piny `torch 2.11.0` / `torchaudio 2.11.0`).
+- **Głos brzmi jak placeholder, nie jak seiyuu** — paczka używa wbudowanego głosu Ono_Anna; w Ustawienia postaci → Głos ustaw tryb „Klon zero-shot z klipu” i podaj `refAudio` (ścieżka) + `refText` (transkrypt). Klip przygotuj `tools/voice/prep_ref.py` i umieść w `data/voices/`. Refy emocji i aizuchi to nadal placeholdery (sekcja 3.7).
+- **PTT nie nagrywa / `asr_empty`** — sprawdź mikrofon w systemie i uprawnienia; błąd mikrofonu pokaże się w dymku. `CHARMY_PTT_DEBUG=1` zapisuje ostatnie nagranie do `data/logs/ptt-debug.wav`, a `mic capture`/`mic stop` (RMS, peak, sample rate) trafiają do `data/logs/desktop.log`. `asr_empty` = ASR nie rozpoznał mowy (za cicho, artefakty przetwarzania Chromium); domyślne AEC/NS/AGC są włączone w `apps/desktop/src/overlay/audio/recorder.ts` i nie ma na nie przełącznika w UI (szczegóły w [`FAQ.md`](FAQ.md)). Hotkey wymaga X11 (`uiohook-napi`); w razie problemów użyj przycisku 🎤 na toolbarze.
 - **Kliknięcia w awatar nie działają / przechodzą przez okno** — overlay przełącza click-through na podstawie pozycji kursora (polling 50 ms); zgłoś, jeśli hit-test stref wymaga kalibracji dla Twojego monitora.
 - **VRM wygląda płasko** — sample VRoid VRM 0.x są renderowane jako unlit (obejście braku tekstur w three-vrm 3.7); docelowy model VRM 1.0/VRoid powinien wyglądać lepiej.
 - **Brak miejsca na VRAM w trybie lokalnym** — użyj mniejszego modelu (np. `huihui_ai/gemma-4-abliterated:e4b`) lub trybu API; `CHARMY_TTS_MODEL=0.6B`; patrz `PROJECT.md` §9.4.
 - **Klucz API odrzucony** — sprawdź, czy to klucz z aktywnej subskrypcji Go lub salda Console; przetestuj w Ustawienia postaci → Mózg → „Testuj połączenie”. Komunikat 401 z `api_key_expired` oznacza, że klucz wygasł — wygeneruj nowy w OpenCode Console → API keys (ponowne logowanie nie odnawia tego klucza). 404 przy modelu z dwukropkiem (np. `huihui_ai/…:e4b`) oznacza model Ollama wybrany przy providerze OpenCode Go — wybierz model z listy.
 - **`faster-whisper` / ASR** — zainstalowany przez `--extra asr`; działa na CPU int8 z modelem `small`. Jeśli w logach pojawi się błąd `libcublas`, upewnij się, że `CHARMY_ASR_DEVICE` nie jest ustawione na `cuda`.
+- **Diagnostyka i logi** — w Ustawieniach globalnych → Diagnostyka sprawdzisz GPU (`nvidia-smi`; wyłączysz sondę `CHARMY_GPU_PROBE=0`), silniki, dysk i logi; „Eksportuj logi (ZIP)” zapisuje zredagowaną paczkę w `data/exports/`. Nie wklejaj kluczy ręcznie — używaj eksportu. Więcej pytań: [`FAQ.md`](FAQ.md).

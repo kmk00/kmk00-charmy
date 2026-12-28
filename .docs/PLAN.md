@@ -3,8 +3,8 @@
 | Pole | Wartość |
 |---|---|
 | Status projektu | **M1 — pionowy wycinek działa**: M1.1 ✅ · M1.2 🟡 · M1.3 🟡 (M0 ✅) |
-| Ostatnia aktualizacja | 2026-12-28 (Sesja 6) |
-| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2, refy emocji, aizuchi), M3: import/eksport paczek (M3-01), edytor persony (M3-02), kreator głosu (M3-04), pakowanie AppImage (M3-06), dokumentacja użytkownika/CHANGELOG (M3-09); M2: character bible/examples (M2-01/02), stany postaci (M2-04), pamięć v2 (M2-07), autonomia v2 (M2-08), pełny eval na 50 scenariuszach, docelowy awatar (M2-10 — wymaga użytkownika) |
+| Ostatnia aktualizacja | 2026-12-28 (Sesja 7) |
+| Następny krok | Testy ręczne na pulpicie (mikrofon/PTT, tray, DND), klip referencyjny użytkownika + odsłuch (Qwen3-TTS vs VoxCPM2, refy emocji, aizuchi); M3: edytor persony (M3-02), inspektor mapowań awatara (M3-03), kreator głosu (M3-04), pakowanie AppImage/autostart (M3-06); M2: character bible + 20+ przykładów (M2-01/02 — m.in. powtarzane otwieracze), stany postaci (M2-04), pamięć v2 (M2-07), autonomia v2 (M2-08), docelowy awatar (M2-10 — wymaga użytkownika) |
 | Dokumenty powiązane | [`PROJECT.md`](PROJECT.md) · [`CHECKLIST.md`](CHECKLIST.md) · [`PROGRESS.md`](PROGRESS.md) · [`screenshots/`](screenshots/README.md) |
 
 ## Jak czytamy i aktualizujemy ten plan
@@ -25,8 +25,17 @@
 | **M1.2** | Głos i pamięć | 🟡 | PTT/ASR działa (ścieżka `ptt.audio` zweryfikowana WAV-em JA, 1,9 s); pamięć i panel działają; brak testu z fizycznym mikrofonem i hotkeyem hold |
 | **M1.3** | VRM, przełączanie LLM, reakcje, autonomia | 🟡 | VRM 3D + przełączanie działają; OpenCode Go ↔ Ollama w UI + lista modeli live z `/v1/models` (test czatu z kluczem do wykonania); reakcje na poke/pat/drag i autonomia zweryfikowane automatyzacją na żywo (zrzuty w galerii) |
 | **M1** | Cienki plaster wszystkiego | 🟡 | Automatyczny E2E tekst→głos→dymek→pamięć→VRM przechodzi; streaming VoxCPM2 wpięty; **NFR-01 spełniony** (ciepły E2E 1,23–1,41 s z `deepseek-v4.1-flash`, 0,68–1,00 s z `-fast`); autonomia `active_app`/`idle` potwierdzona na żywo; zostają tylko testy ręczne użytkownika (mikrofon, tray/DND) |
-| **M2** | Naturalność | 🟡 | Sędzia skalibrowany (strict-v2, PASS), pełna ewaluacja 2 modeli, refy emocji VoxCPM2 z wyborem po `emotion`, **bank aizuchi 10 klipów + natychmiastowe odtwarzanie (M2-06 ✅)**, 50 scenariuszy eval (dry-run OK); zostają: pełny eval 50, character bible/examples, stany, pamięć v2, autonomia v2, docelowy awatar |
-| **M3** | Paczki i wygoda | 🟡 | **Diagnostyka + eksport logów z redakcją i backupy/import pamięci (M3-07/08 ✅)**, drugi silnik TTS w ustawieniach głosu (M3-05 ✅); zostają: import/eksport paczek, edytor persony, inspektor mapowań, kreator głosu, AppImage/autostart, dokumentacja użytkownika/CHANGELOG |
+| **M2** | Naturalność | 🟡 | Sędzia strict-v2 + **pełny eval 50 scenariuszy (M2-03 ✅**: flash 4,12/4,18, fast 4,08/4,06), refy emocji + wybór po `emotion`, **bank aizuchi 10 klipów + natychmiastowe odtwarzanie (M2-06 ✅)**; zostają: character bible/examples, stany, pamięć v2, autonomia v2, docelowy awatar |
+| **M3** | Paczki i wygoda | 🟡 | **Import/eksport paczek ZIP+manifest z blokadą prywatnych głosów (M3-01 ✅)**, diagnostyka + eksport logów z redakcją i backupy/import pamięci (M3-07/08 ✅), drugi silnik TTS (M3-05 ✅), **CHANGELOG + FAQ + SETUP (M3-09 ✅)**; zostają: edytor persony, inspektor mapowań, kreator głosu, AppImage/autostart |
+
+### Stan po Sesji 7 (2026-12-28)
+
+- **Import/eksport paczek (M3-01, ADR-033):** moduł `pack_transfer.py` + WS `packs.list`/`pack.export`/`pack.inspect`/`pack.import` + globalny tab „Paczki” (karty paczek, eksport ZIP, wybór pliku, podgląd z ostrzeżeniami, checkbox nadpisania, instalacja). ZIP z `manifest.json` (SHA-256 plików), tylko płaskie pliki tekstowe; **prywatne głosy:** eksport usuwa `voice.ref_audio`/`ref_text` i oznacza to w manifeście, import odrzuca refy/pliki audio (`private_voice`); instalacja atomowa z wymogiem `overwrite`. Testy: 5 w `test_pack_transfer.py`; na żywo Electron (scenariusz `packs` z CDP file upload): eksport z prywatnym głosem usunął refy, podgląd ostrzegł, import nadpisał paczkę z `ref_audio: null`.
+- **Pełny eval 50 scenariuszy (M2-03 ✅, `report_20261228-181643.md`):** 224/250 wywołań, 0 błędów, 3 min 38 s; `deepseek-v4.1-flash` char 4,12 / nat 4,18, `-fast` 4,08 / 4,06; 100% JSON/strict/JA/gloss, sędzia `boundary_ok` 50/50 (1 FP heurystyki). Słabości: powtarzane otwieracze Kany, 1 few-shot copy (flash), pojedyncze długie pierwsze linie.
+- **Dokumentacja użytkownika (M3-09 ✅):** `CHANGELOG.md` (170 linii), `.docs/FAQ.md` (234 linie), uzupełniony `.docs/SETUP.md`; README: naprawione nieaktualne „Znane ograniczenia”, linki do FAQ/CHANGELOG, 50 scenariuszy w Stack.
+- **Testy:** `./scripts/check.sh` → `134 passed, 1 skipped` (core), `tsc --noEmit` OK, build OK.
+- **Zrzuty ekranu:** `M3-04`…`M3-07` (tab „Paczki”: lista, eksport, podgląd, import) i `M2-06-persona-eval-50.png` — subagent `docs-screenshots`.
+- **Nadal otwarte:** testy ręczne użytkownika (mikrofon/PTT, tray/DND), klip referencyjny + odsłuch, M3-02/03/04/06, M2-01/02/04/07/08/10.
 
 ### Stan po Sesji 6 (2026-12-28)
 

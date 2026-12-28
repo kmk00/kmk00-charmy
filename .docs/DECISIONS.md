@@ -35,6 +35,7 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 | ADR-030 | Kalibracja sędziego eval: rubric `strict-v2` z kotwicami 1–5 i `anti_patterns`, fixture'y w `judge_calibration.jsonl`, tryb `--judge-calibrate`, `--judge-max-tokens` 2500 | Zaakceptowana | 2026-12-28 |
 | ADR-031 | Diagnostyka i backupy (M3-07/08): `diagnostics.get/exportLogs`, `memory.backup/import`, ZIP logów z redakcją sekretów w `data/exports`, JSON backupów pamięci w `data/backups`, tab „Diagnostyka” w panelu | Zaakceptowana | 2026-12-28 |
 | ADR-032 | Aizuchi (M2-06): gotowe klipy JP per profil w `data/voices/placeholder/aizuchi/<profile>/`, zdarzenie WS `aizuchi` na starcie tury, odtwarzanie w overlayu poza kolejką odpowiedzi | Zaakceptowana | 2026-12-28 |
+| ADR-033 | Import/eksport paczek (M3-01): ZIP + manifest z SHA-256, whitelist plików, blokada prywatnych głosów (strip przy eksporcie, odrzucenie przy imporcie), podgląd + atomowa instalacja z potwierdzeniem nadpisania, tab „Paczki” | Zaakceptowana | 2026-12-28 |
 | ADR-024 | Domyślny mózg postaci: OpenCode Go (`deepseek-v4.1-flash`) w paczkach i loaderze; Ollama tylko opcjonalny provider/fallback | Zaakceptowana | 2026-12-28 |
 
 ---
@@ -267,3 +268,16 @@ Krótkie wpisy: kontekst → decyzja → konsekwencje. Status: **Zaakceptowana**
 - Desktop (`overlay/controller.ts`): odtwarza klip przez `HTMLAudioElement` (`data:audio/wav;base64,…`) natychmiast, poza kolejką odpowiedzi; pomija, gdy companion już mówi (`playing`/`queue`/`pending`); ucina aizuchi, gdy zaczyna się właściwa linia; `AbortError` po świadomym `pause()` jest ignorowany; log `aizuchi play <id> (<ms> ms)` / błąd.
 
 **Konsekwencje:** pierwsze wtrącenie słychać natychmiast po wysłaniu wiadomości/zwolnieniu PTT, nie konkuruje z odpowiedzią (jest uciskane, gdy startuje prawdziwe audio). Placeholdery kana/shiori mają to samo audio (Ono_Anna) — layout jest per głos, docelowo banki z klipu użytkownika/seiyuu. Walidacja: `test_aizuchi.py` (3 testy: filtr banku, wybór kategorii/bez powtórek, pełny przepływ WS z `CHARMY_AIZUCHI=0`), live Electron z TTS: `[renderer] aizuchi play hee_sou (1020 ms)`. Odsłuch ręczny pozostaje po stronie użytkownika.
+
+
+## ADR-033 — Import/eksport paczek companionów (M3-01)
+
+**Kontekst:** paczki companionów (`packs/companions/<id>/`: `pack.yaml`, `persona.md`, `examples.jsonl`, `events.yaml`) nie miały przenośnego formatu; przy udostępnianiu paczek trzeba chronić prywatne głosy (klon z klipu seiyuu/użytkownika — wyłącznie do użytku prywatnego) i nie pozwolić na wstrzyknięcie ścieżek/plików audio przez import.
+
+**Decyzja:**
+- Nowy moduł `services/core/charmy_core/pack_transfer.py`: `export_pack`, `inspect_pack_zip`, `install_pack_zip`, `pack_summary`. ZIP zawiera tylko płaskie pliki tekstowe paczki + `manifest.json` (`kind: charmy-pack`, `schema: 1`, `files[{name, sizeBytes, sha256}]`, `privateVoice{stripped, fields}`).
+- **Prywatne głosy:** eksport usuwa `voice.ref_audio`/`voice.ref_text` z eksportowanego `pack.yaml` (→ `null`) i zaznacza to w manifeście + ostrzeżeniu; import odrzuca paczki z niepustymi refami lub plikami audio (`private_voice`). Klipy z `data/voices/` nigdy nie wchodzą do ZIP-a.
+- **Walidacja importu:** limity (2 MB ZIP, 4 MB po rozpakowaniu, 20 wpisów), whitelist nazw (bez katalogów, `..`, `\`), weryfikacja manifestu i SHA-256, płaskie nazwy plików persony/przykładów, pełny `load_pack()` na katalogu tymczasowym; ostrzeżenia o istniejącym `id`, relacji `romance`, nieznanym awatarze. Instalacja atomowa (staging w `packs_dir/.import-*`, backup `.backup-*`, rollback), wymóg `overwrite: true` przy istniejącym `id`. Ustawienia per postać i pamięć nie są eksportowane i zostają przy nadpisaniu.
+- **WS:** `packs.list`, `pack.export`, `pack.inspect`, `pack.import` (+ wyniki, `snapshot` po imporcie). **Panel:** globalny tab „Paczki” — karty paczek z badge’ami (silnik, „prywatny głos”, relacja, język, persona, przykłady), „Eksportuj (ZIP)”, `<input type=file>` → podgląd z ostrzeżeniami, checkbox nadpisania i „Zainstaluj paczkę”; `<input type=file>` zamiast natywnego dialogu ułatwia automatyzację (CDP `DOM.setFileInputFiles`).
+
+**Konsekwencje:** paczkę można wyeksportować i zaimportować bez utraty ustawień/pamięci; prywatne głosy są bezpieczne (nie opuszczają `data/voices/`, a paczki z refami są blokowane). Eksportowane paczki nie przenoszą plików awatarów ani głosów — to świadome ograniczenie (awatar to nazwa modelu lokalnego: `live2d/haru`, `vrm/vrm-sample`). Testy: 5 w `test_pack_transfer.py` (manifest/hash, strip/blokada głosów, roundtrip/overwrite, walidacja/tampering/traversal/audio, pełny przepływ WS); na żywo w Electronie: eksport z prywatnym głosem usunął refy (manifest `stripped: true`, brak audio), podgląd pokazał ostrzeżenia, import nadpisał paczkę z `ref_audio: null`.
